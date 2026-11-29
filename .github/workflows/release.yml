@@ -6,8 +6,9 @@
 #   Actions > release > Run workflow         the same files as an artifact, no release
 #   a push that changes this file or build_setup.ps1: a test build, an artifact, no release
 #
-# The four toolsets .gitignore keeps out of git are downloaded at fixed versions and checked by sha256 (the Vulkan
-# headers by the commit of their tag).
+# What .gitignore keeps out of git - llvm-mingw, Python, SDL2, the Vulkan headers and the recompiler framework psxrecomp -
+# is downloaded at fixed versions and checked by sha256 (the Vulkan headers by the commit of their tag). With psxrecomp in
+# the payload Setup installs offline and does not show its framework block.
 name: release
 
 on:
@@ -32,6 +33,8 @@ env:
   VULKAN: v1.4.304
   VULKAN_HEADERS_COMMIT: d4a196d8c84e032d27f999adcea3075517c1c97f
   VULKAN_DEF_SHA256: 9ba339b7f5ee2df28487698a6840ecf095fac58b415c2c89ad9f161e9d316378
+  PSXRECOMP_COMMIT: f69b2dde99813a54cdc9287dd83f7c7fd035b32d   # the same as dcme_install.py and Setup.cs (checked below)
+  PSXRECOMP_SHA256: ''           # not pinned yet: the job summary of the first run shows it
 
 jobs:
   setup:
@@ -88,6 +91,11 @@ jobs:
           New-Item -ItemType Directory (Join-Path $mod 'sdl2') | Out-Null
           tar -xf $f -C (Join-Path $mod 'sdl2'); Check 'unpacking SDL2'
 
+          # mod\psxrecomp: the archive of the recompiler framework that dcme_install.py would download (PSXRECOMP_URL)
+          $f = Get-Pinned "https://github.com/mstan/psxrecomp/archive/$env:PSXRECOMP_COMMIT.zip" "psxrecomp-$env:PSXRECOMP_COMMIT.zip" $env:PSXRECOMP_SHA256
+          New-Item -ItemType Directory (Join-Path $mod 'psxrecomp') | Out-Null
+          Copy-Item $f (Join-Path $mod 'psxrecomp')
+
           # mod\vulkan: the headers (Include) and the import library of the loader (Lib\vulkan-1.lib, made from the
           # loader's .def by llvm-dlltool); vulkan-1.dll itself comes with the graphics driver
           $vkh = Join-Path $dl 'Vulkan-Headers'
@@ -110,6 +118,18 @@ jobs:
           if (-not (Test-Path "mod/sdl2/SDL2-$env:SDL2/lib/x64/SDL2.lib")) { throw 'no SDL2.lib where setup looks for it' }
           mod/tools/llvm/bin/x86_64-w64-mingw32-clang.exe --version
 
+      - name: The bundled psxrecomp is the one the mod patch is made for
+        working-directory: _source
+        run: |
+          if (-not (Select-String installer/dcme_install.py -SimpleMatch "PSXRECOMP_COMMIT = '$env:PSXRECOMP_COMMIT'" -Quiet)) { throw 'dcme_install.py pins another psxrecomp commit than PSXRECOMP_COMMIT' }
+          if (-not (Select-String installer/Setup.cs -SimpleMatch "archive/$env:PSXRECOMP_COMMIT.zip" -Quiet)) { throw 'Setup.cs (FW_URL) names another psxrecomp commit than PSXRECOMP_COMMIT' }
+          $fw = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'fw')).FullName
+          tar -xf "mod/psxrecomp/psxrecomp-$env:PSXRECOMP_COMMIT.zip" -C $fw
+          if ($LASTEXITCODE -ne 0) { throw 'the psxrecomp archive does not unpack' }
+          # the same check setup makes before it patches: the sha256 of every file the mod patch changes
+          mod/tools/python/python.exe -I mod/tools/posdiff.py check mod/patches/psxrecomp-dcme.dcpatch (Join-Path $fw "psxrecomp-$env:PSXRECOMP_COMMIT")
+          if ($LASTEXITCODE -ne 0) { throw 'the mod patch does not fit the bundled psxrecomp' }
+
       - name: Setup and the unpacked zip
         run: |
           New-Item -ItemType Directory Game -Force | Out-Null
@@ -121,6 +141,27 @@ jobs:
             Set-Content Game/SHA256SUMS.txt
           Get-Content Game/SHA256SUMS.txt
           Get-ChildItem Game | Format-Table Name, Length
+
+      - name: A picture of the Setup window
+        if: github.ref_type != 'tag'
+        continue-on-error: true          # a picture to look at, not a check
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $p = Start-Process Game/DinoCrisisME_Setup.exe -PassThru
+          Start-Sleep -Seconds 10
+          $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
+          $bmp.Save((Join-Path $PWD 'setup-window.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          Stop-Process -Id $p.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        continue-on-error: true
+        with:
+          name: setup-window
+          path: setup-window.png
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         if: github.ref_type != 'tag'

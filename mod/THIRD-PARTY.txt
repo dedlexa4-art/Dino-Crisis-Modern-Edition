@@ -1,6 +1,6 @@
 THIRD-PARTY (what the setup carries)
 
-  psxrecomp (the mod's changes to it)   PolyForm Noncommercial 1.0.0
+  psxrecomp, with the mod's changes     PolyForm Noncommercial 1.0.0
   ufbx 0.23.1                           MIT licence
   stb_truetype 1.26                     public domain
   Hash without Sine (shaders)           MIT licence

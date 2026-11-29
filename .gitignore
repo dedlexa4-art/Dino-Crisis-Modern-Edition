@@ -3,6 +3,7 @@ mod/tools/llvm/
 mod/tools/python/
 mod/sdl2/
 mod/vulkan/
+mod/psxrecomp/
 
 # Build outputs
 *.exe
