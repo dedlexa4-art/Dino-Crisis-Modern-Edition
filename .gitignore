@@ -9,3 +9,4 @@ mod/vulkan/
 *.pdb
 __pycache__/
 *.pyc
+*.part
