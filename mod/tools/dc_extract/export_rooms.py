@@ -235,7 +235,6 @@ def write_dcroom(out_path, V, UV, TP, CX, CY, RGB=None, CODE=None):
 def export_obj(room, groups, out_path, name):
     vlines = []
     vtlines = []
-    flines = []          # list of (group_idx, tpage, clut, [face index tuples])
     vmap = {}
     vtmap = {}
 
