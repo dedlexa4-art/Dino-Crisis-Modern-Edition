@@ -75,6 +75,7 @@ Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`
   - `generated/`, `versions/` - hooks into the recompiled game code, per disc version
   - `shaders/`, `assets/`, `config/`, `collision/` - shaders, the mod's own images and data, default settings, camera collision
   - `build/`, `project/`, `tools/` - build plans, the game project, the scripts Setup runs
+  - `tools/repatch.py` - after an edit of the runtime, makes the framework patch and the 19 version patches anew (`tree`, `make`, `verify`; CI runs `verify`)
 - `.github/workflows/` - `checks.yml` checks the Python scripts on every push; `release.yml` builds Setup and `DinoCrisisME_unpacked.zip` and, on a `v*` tag (`git tag v1.08 && git push origin v1.08`), publishes them as a release
 - `installer/` - the setup window (`Setup.cs`), the install script (`dcme_install.py`), the uninstaller, the README that comes with Setup
 
