@@ -1,0 +1,146 @@
+# Release of the installer: builds DinoCrisisME_Setup.exe and DinoCrisisME_unpacked.zip with installer/build_setup.ps1
+# and, on a v* tag, publishes them as a GitHub release. The game itself is never built here: that needs the player's
+# own disc, and the built game holds code recompiled from it.
+#
+#   git tag v1.08 && git push origin v1.08   a release (the tag must match dc_version.h and installer/README.txt)
+#   Actions > release > Run workflow         the same files as an artifact, no release
+#   a push that changes this file or build_setup.ps1: a test build, an artifact, no release
+#
+# The four toolsets .gitignore keeps out of git are downloaded at fixed versions and checked by sha256 (the Vulkan
+# headers by the commit of their tag).
+name: release
+
+on:
+  push:
+    tags: ['v*']                 # GitHub does not apply the path filter to tags: every v* tag is a release
+    branches: ['**']
+    paths:
+      - .github/workflows/release.yml
+      - installer/build_setup.ps1
+  workflow_dispatch:
+
+permissions:
+  contents: write                # gh release create / upload
+
+env:
+  LLVM_MINGW: '20261006'
+  LLVM_MINGW_SHA256: 317492c456aa27ee607a5919f1d2d38dcdc1112516a24d0bf4b00d078f52d17a
+  PYTHON: '3.12.10'
+  PYTHON_SHA256: ''              # not pinned yet: the job summary of the first run shows it
+  SDL2: '2.30.3'
+  SDL2_SHA256: 89999a6f3dc8f5e4fb03aaea6b4ad01747d9a81690f9f9a0674806e750483a38
+  VULKAN: v1.4.304
+  VULKAN_HEADERS_COMMIT: d4a196d8c84e032d27f999adcea3075517c1c97f
+  VULKAN_DEF_SHA256: 9ba339b7f5ee2df28487698a6840ecf095fac58b415c2c89ad9f161e9d316378
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: _source          # build_setup.ps1 writes into Game\ next to the source folder
+
+      - name: The tag matches the version of the mod
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $h = Get-Content _source/mod/src/runtime/dc_version.h -Raw
+          $r = (Get-Content _source/installer/README.txt -TotalCount 1).Trim()
+          if (-not $h.Contains(" $env:TAG`"")) { throw "mod/src/runtime/dc_version.h does not say $env:TAG" }
+          if (-not $r.EndsWith(" $env:TAG")) { throw "installer/README.txt says '$r', not $env:TAG" }
+
+      - name: The toolsets Setup carries
+        run: |
+          $ProgressPreference = 'SilentlyContinue'          # Invoke-WebRequest is many times slower with it
+          $dl = Join-Path $env:RUNNER_TEMP 'dl'
+          New-Item -ItemType Directory $dl -Force | Out-Null
+          $mod = (Resolve-Path _source/mod).Path
+          function Check([string] $what) { if ($LASTEXITCODE -ne 0) { throw "$what failed with code $LASTEXITCODE" } }
+          function Get-Pinned([string] $url, [string] $name, [string] $sha) {
+            $file = Join-Path $dl $name
+            Invoke-WebRequest $url -OutFile $file
+            $got = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "| $name | $got |" >> $env:GITHUB_STEP_SUMMARY
+            if (-not $sha) { Write-Host "::warning::$name is not pinned, its sha256: $got" }
+            elseif ($got -ne $sha) { throw "${name}: sha256 $got, expected $sha" }
+            return $file
+          }
+          "| file | sha256 |`n|---|---|" >> $env:GITHUB_STEP_SUMMARY
+
+          # mod\tools\llvm: llvm-mingw, the compiler (the archive holds one folder)
+          $f = Get-Pinned "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW/llvm-mingw-$env:LLVM_MINGW-ucrt-x86_64.zip" llvm-mingw.zip $env:LLVM_MINGW_SHA256
+          tar -xf $f -C $dl; Check 'unpacking llvm-mingw'
+          Move-Item (Join-Path $dl "llvm-mingw-$env:LLVM_MINGW-ucrt-x86_64") (Join-Path $mod 'tools/llvm')
+
+          # mod\tools\python: the embeddable Python (its files lie at the root of the archive)
+          $f = Get-Pinned "https://www.python.org/ftp/python/$env:PYTHON/python-$env:PYTHON-embed-amd64.zip" python.zip $env:PYTHON_SHA256
+          New-Item -ItemType Directory (Join-Path $mod 'tools/python') | Out-Null
+          tar -xf $f -C (Join-Path $mod 'tools/python'); Check 'unpacking Python'
+
+          # mod\sdl2\SDL2-<version>
+          $f = Get-Pinned "https://github.com/libsdl-org/SDL/releases/download/release-$env:SDL2/SDL2-devel-$env:SDL2-VC.zip" sdl2.zip $env:SDL2_SHA256
+          New-Item -ItemType Directory (Join-Path $mod 'sdl2') | Out-Null
+          tar -xf $f -C (Join-Path $mod 'sdl2'); Check 'unpacking SDL2'
+
+          # mod\vulkan: the headers (Include) and the import library of the loader (Lib\vulkan-1.lib, made from the
+          # loader's .def by llvm-dlltool); vulkan-1.dll itself comes with the graphics driver
+          $vkh = Join-Path $dl 'Vulkan-Headers'
+          git -c advice.detachedHead=false clone -q --depth 1 --branch $env:VULKAN https://github.com/KhronosGroup/Vulkan-Headers $vkh; Check 'cloning Vulkan-Headers'
+          $head = git -C $vkh rev-parse HEAD
+          if ($head -ne $env:VULKAN_HEADERS_COMMIT) { throw "Vulkan-Headers $env:VULKAN is at $head, expected $env:VULKAN_HEADERS_COMMIT" }
+          $vk = Join-Path $mod 'vulkan'
+          New-Item -ItemType Directory (Join-Path $vk 'Lib') -Force | Out-Null
+          Copy-Item (Join-Path $vkh 'include') (Join-Path $vk 'Include') -Recurse
+          Copy-Item (Join-Path $vkh 'LICENSE.md'), (Join-Path $vkh 'LICENSES') $vk -Recurse
+          $def = Get-Pinned "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/$env:VULKAN/loader/vulkan-1.def" vulkan-1.def $env:VULKAN_DEF_SHA256
+          & (Join-Path $mod 'tools/llvm/bin/llvm-dlltool.exe') -m i386:x86-64 -d $def -l (Join-Path $vk 'Lib/vulkan-1.lib'); Check 'llvm-dlltool'
+
+      - name: Setup finds every toolset where it looks
+        working-directory: _source
+        run: |
+          # the functions of dcme_install.py itself, on the Python it will run on, plus the modules the scripts import
+          mod/tools/python/python.exe -I -c "import sys; sys.path.insert(0, 'installer'); import dcme_install as d, ssl, ctypes, winreg, zlib, concurrent.futures, difflib; r = {'python': d.find_bundled_python(), 'vulkan': d.find_bundled_vulkan(), 'llvm': d.find_bundled_llvm()}; print(r); sys.exit(0 if all(r.values()) else 1)"
+          if ($LASTEXITCODE -ne 0) { throw 'setup does not find a toolset of the package' }
+          if (-not (Test-Path "mod/sdl2/SDL2-$env:SDL2/lib/x64/SDL2.lib")) { throw 'no SDL2.lib where setup looks for it' }
+          mod/tools/llvm/bin/x86_64-w64-mingw32-clang.exe --version
+
+      - name: Setup and the unpacked zip
+        run: |
+          New-Item -ItemType Directory Game -Force | Out-Null
+          Copy-Item _source/installer/README.txt Game/
+          powershell -NoProfile -ExecutionPolicy Bypass -File _source/installer/build_setup.ps1 -Payload "$PWD\Game\DinoCrisisME_unpacked.zip"
+          if ($LASTEXITCODE -ne 0) { throw "build_setup.ps1 failed with code $LASTEXITCODE" }
+          Get-FileHash Game/DinoCrisisME_Setup.exe, Game/DinoCrisisME_unpacked.zip -Algorithm SHA256 |
+            ForEach-Object { '{0}  {1}' -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf) } |
+            Set-Content Game/SHA256SUMS.txt
+          Get-Content Game/SHA256SUMS.txt
+          Get-ChildItem Game | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: DinoCrisisME
+          path: Game/
+          retention-days: 7
+          compression-level: 0   # the exe and the zip are compressed already
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $files = 'Game/DinoCrisisME_Setup.exe', 'Game/DinoCrisisME_unpacked.zip', 'Game/SHA256SUMS.txt'
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG @files --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --title "Dino Crisis - Modern Edition $env:TAG"
+          } else {
+            gh release upload $env:TAG @files --repo $env:GITHUB_REPOSITORY --clobber   # a re-run of the same tag
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh failed with code $LASTEXITCODE" }

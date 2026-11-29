@@ -75,6 +75,7 @@ Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`
   - `generated/`, `versions/` - hooks into the recompiled game code, per disc version
   - `shaders/`, `assets/`, `config/`, `collision/` - shaders, the mod's own images and data, default settings, camera collision
   - `build/`, `project/`, `tools/` - build plans, the game project, the scripts Setup runs
+- `.github/workflows/` - `checks.yml` checks the Python scripts on every push; `release.yml` builds Setup and `DinoCrisisME_unpacked.zip` and, on a `v*` tag (`git tag v1.08 && git push origin v1.08`), publishes them as a release
 - `installer/` - the setup window (`Setup.cs`), the install script (`dcme_install.py`), the uninstaller, the README that comes with Setup
 
 Not here: the compiler (llvm-mingw), Python, SDL2 and the Vulkan headers. Setup and `DinoCrisisME_unpacked.zip` carry them. The recompiler framework [psxrecomp](https://github.com/mstan/psxrecomp) is downloaded by Setup at a fixed commit. Also not here: the packaging scripts that comments in the code mention (`rebuild.ps1`, `tools/make_version.py`); the files they make (`mod/build/*.plan.json`, `mod/versions/*/version.txt`, `dc_version.h`) are committed, so they are not needed to install.
