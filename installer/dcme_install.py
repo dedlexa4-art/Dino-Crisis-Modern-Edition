@@ -18,7 +18,7 @@ What it does:
       -Toolchain msvc) - Visual Studio Build Tools and CMake through winget
    2  recognises the disc image: the sha256 of its executable against mod\\versions\\<id>\\version.txt; an unknown
       image is refused before anything is built
-   3  the psxrecomp framework at the pinned commit: downloads the archive or unpacks the one the user downloaded
+   3  the psxrecomp framework at the pinned commit: from the mod package, downloaded, or the archive the user downloaded
       (-RecompZip)
    4  applies the mod patch and puts our runtime files in
    5  SDL2 from the mod package (downloads it when the package has none)
@@ -1075,6 +1075,7 @@ def step_framework(src_root):
     # the archive stays next to the sources: a repeated install does not download it again, and the unpacking is done
     # from scratch anyway (below)
     zip_path = os.path.join(src_root, PSXRECOMP_DIR + '.zip')
+    bundled = os.path.join(MOD_DIR, 'psxrecomp', PSXRECOMP_DIR + '.zip')
     if O.recomp_zip:
         # the user downloaded the archive: any name will do ("psxrecomp-<commit>.zip" or "<commit>.zip")
         if not os.path.isfile(O.recomp_zip):
@@ -1086,6 +1087,10 @@ def step_framework(src_root):
         if not same:
             copy_file(O.recomp_zip, zip_path)
         write_log(L('using the archive you downloaded:', 'беру архив, скачанный вручную:') + ' ' + O.recomp_zip, 'ok')
+    elif os.path.isfile(bundled):
+        # 29.11.2026: the release workflow puts the same archive (PSXRECOMP_URL) into the package - nothing to download
+        copy_file(bundled, zip_path)
+        write_log(L('archive included with the mod', 'архив из пакета мода'), 'ok')
     elif os.path.exists(zip_path):
         write_log(L('archive already downloaded, skipping', 'архив уже скачан, пропускаю'), 'ok')
     else:

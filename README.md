@@ -2,7 +2,7 @@
 
 A fan mod of Dino Crisis (PS1, 1999): the game is rebuilt from your own disc into a native Windows program, made to look and play like the Resident Evil remakes.
 
-**Download:** `DinoCrisisME_Setup.exe` on the [Releases](../../releases) page.
+**Download:** `DinoCrisisME_Setup.exe` on the [Releases](https://github.com/dedlexa4-art/Dino-Crisis-Modern-Edition/releases) page.
 
 ## Install
 
@@ -28,7 +28,7 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Render resolution up to 4K, 30 to 1000 FPS
 - Many quality-of-life options
 - Keyboard and mouse or a gamepad, every button can be remapped
-- Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](../../../Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
+- Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](https://github.com/Rotmill/Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
 
 ## How it works
 
@@ -65,7 +65,7 @@ Windows 10 or 11, 64-bit, a graphics card with Vulkan.
 
 ## Reporting a problem
 
-Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`, or `install-log.txt` in the install folder if setup stopped. Attach it to an [issue](../../issues), or use the Discord link in the game's main menu.
+Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`, or `install-log.txt` in the install folder if setup stopped. Attach it to an [issue](https://github.com/dedlexa4-art/Dino-Crisis-Modern-Edition/issues), or use the Discord link in the game's main menu.
 
 ## What is in this repository
 
@@ -75,9 +75,10 @@ Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`
   - `generated/`, `versions/` - hooks into the recompiled game code, per disc version
   - `shaders/`, `assets/`, `config/`, `collision/` - shaders, the mod's own images and data, default settings, camera collision
   - `build/`, `project/`, `tools/` - build plans, the game project, the scripts Setup runs
+- `.github/workflows/` - `checks.yml` checks the Python scripts on every push; `release.yml` builds Setup and `DinoCrisisME_unpacked.zip` and, on a `v*` tag (`git tag v1.08 && git push origin v1.08`), publishes them as a release
 - `installer/` - the setup window (`Setup.cs`), the install script (`dcme_install.py`), the uninstaller, the README that comes with Setup
 
-Not here: the compiler (llvm-mingw), Python, SDL2 and the Vulkan headers. Setup and `DinoCrisisME_unpacked.zip` carry them. The recompiler framework [psxrecomp](https://github.com/mstan/psxrecomp) is downloaded by Setup at a fixed commit.
+Not here: the compiler (llvm-mingw), Python, SDL2, the Vulkan headers and the recompiler framework [psxrecomp](https://github.com/mstan/psxrecomp) at a fixed commit. Setup and `DinoCrisisME_unpacked.zip` carry them: `release.yml` puts them in (a Setup without psxrecomp downloads it). Also not here: the packaging scripts that comments in the code mention (`rebuild.ps1`, `tools/make_version.py`); the files they make (`mod/build/*.plan.json`, `mod/versions/*/version.txt`, `dc_version.h`) are committed, so they are not needed to install.
 
 ## Licence
 

@@ -67,6 +67,8 @@ public class Setup : Form
     // The framework is pinned to one commit: the mod's patch is built against
     // exactly this tree and will refuse to apply to any other.
     const string FW_URL = "https://github.com/mstan/psxrecomp/archive/f69b2dde99813a54cdc9287dd83f7c7fd035b32d.zip";
+    // 29.11.2026: the name the release workflow gives the same archive in the payload (mod/psxrecomp/psxrecomp-<commit>.zip)
+    static readonly string FW_ZIP = "psxrecomp-" + FW_URL.Substring(FW_URL.LastIndexOf('/') + 1);
     // 10.10.2026: the C++ compiler is the one program setup cannot carry (Microsoft does not allow handing it out); this
     // is its page, for installing it by hand
     const string MSVC_URL = "https://visualstudio.microsoft.com/visual-cpp-build-tools/";
@@ -695,6 +697,19 @@ public class Setup : Form
             const int up = 84;                 // the compiler block: 380 -> 464
             log.Top -= up; status.Top -= up; noteLbl.Top -= up;
             ClientSize = new Size(ClientSize.Width, ClientSize.Height - up);
+        }
+
+        // 29.11.2026: the release workflow (.github/workflows/release.yml) puts the recompiler framework into the payload
+        // too, and dcme_install.py takes it from there instead of downloading it. Then there is nothing to download or point
+        // at: the framework block (its tick, the address, the .zip line) is not shown and what lies below it moves up into
+        // its place. The address and the licence of psxrecomp stay in THIRD-PARTY.txt, and its LICENSE is in the archive.
+        if (PayloadHas("mod/psxrecomp/" + FW_ZIP)) {
+            const int fwTop = 216, fwUp = 90;  // the block: the tick at 216 to the .zip line (271 + 25); the shortcut tick at 306
+            foreach (Control c in new Control[] { fwBox, fwUrlBox, fwCopyBtn, fwZipLbl, fwZipBox, fwZipBtn })
+                c.Visible = false;
+            foreach (Control c in Controls)
+                if (c.Top >= fwTop + fwUp) c.Top -= fwUp;
+            ClientSize = new Size(ClientSize.Width, ClientSize.Height - fwUp);
         }
 
         Retranslate();
