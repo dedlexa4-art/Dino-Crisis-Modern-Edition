@@ -1,0 +1,14 @@
+# Python checks of the setup and the build tools: every script compiles, pyflakes finds nothing
+name: checks
+on: [push, pull_request]
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'   # the Python that Setup carries
+      - run: pip install pyflakes==3.2.0
+      - run: python -m compileall -q installer mod/tools
+      - run: python -m pyflakes installer mod/tools
