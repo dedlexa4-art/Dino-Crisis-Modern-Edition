@@ -69,6 +69,8 @@ data\quicksaves). To change the keys: MODERN OPTIONS > CONTROLS.
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9); setup puts it back to 0.5 on a reinstall.
+Vibration (gamepad): on or off in the OPTION screen of the game itself;
+strength: inp.rumble in data\dc_user.cfg (1 - full, 0 - off).
 Remove the game: Uninstall.exe in its folder (the saves and mods there go too).
 Mods: the mods folder next to DinoCrisisME.exe, made with Dino Crisis ME
 Studio (separate download). A downloaded mod: its folder into mods.

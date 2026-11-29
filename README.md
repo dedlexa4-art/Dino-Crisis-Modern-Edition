@@ -29,6 +29,7 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Many quality-of-life options
 - Keyboard and mouse or a gamepad, every button can be remapped
 - Aim assist on the gamepad: the stick turns the aim slower while the crosshair is on an enemy (`cam.aimassist` in `data\dc_user.cfg`, 0 - off)
+- Vibration of the gamepad, as the game drives the DualShock: on or off in the game's own OPTION screen, strength `inp.rumble` in `data\dc_user.cfg`
 - Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](https://github.com/Rotmill/Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
 
 ## How it works
