@@ -9,7 +9,8 @@
 # Результат: <пакет>\Game\DinoCrisisME_Setup.exe (рядом README.txt).
 
 # -Out <файл> (10.10.2026) - собрать установщик в другое место (проверка, пока Game\DinoCrisisME_Setup.exe открыт)
-param([string] $Out = '')
+# -Payload <файл> - ещё и копия payload.zip туда (DinoCrisisME_unpacked.zip релиза: те же файлы, что несёт Setup)
+param([string] $Out = '', [string] $Payload = '')
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -53,6 +54,7 @@ try {
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+    if ($Payload) { Copy-Item $zip $Payload -Force }
     $mb = (Get-Item $zip).Length / 1MB
     Write-Host ("payload.zip: {0:N1} MB" -f $mb)
 
