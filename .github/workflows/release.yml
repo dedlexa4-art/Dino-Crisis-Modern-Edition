@@ -34,7 +34,7 @@ env:
   VULKAN_HEADERS_COMMIT: d4a196d8c84e032d27f999adcea3075517c1c97f
   VULKAN_DEF_SHA256: 9ba339b7f5ee2df28487698a6840ecf095fac58b415c2c89ad9f161e9d316378
   PSXRECOMP_COMMIT: f69b2dde99813a54cdc9287dd83f7c7fd035b32d   # the same as dcme_install.py and Setup.cs (checked below)
-  PSXRECOMP_SHA256: ''           # not pinned yet: the job summary of the first run shows it
+  PSXRECOMP_SHA256: d0a3bdf4b9e2043ebfd531498f92b9e1701428e73807b9d51cb8b8c276c94581
 
 jobs:
   setup:
@@ -121,8 +121,8 @@ jobs:
       - name: The bundled psxrecomp is the one the mod patch is made for
         working-directory: _source
         run: |
-          if (-not (Select-String installer/dcme_install.py -SimpleMatch "PSXRECOMP_COMMIT = '$env:PSXRECOMP_COMMIT'" -Quiet)) { throw 'dcme_install.py pins another psxrecomp commit than PSXRECOMP_COMMIT' }
-          if (-not (Select-String installer/Setup.cs -SimpleMatch "archive/$env:PSXRECOMP_COMMIT.zip" -Quiet)) { throw 'Setup.cs (FW_URL) names another psxrecomp commit than PSXRECOMP_COMMIT' }
+          if (-not (Select-String -Path installer/dcme_install.py -Pattern "PSXRECOMP_COMMIT = '$env:PSXRECOMP_COMMIT'" -SimpleMatch -Quiet)) { throw 'dcme_install.py pins another psxrecomp commit than PSXRECOMP_COMMIT' }
+          if (-not (Select-String -Path installer/Setup.cs -Pattern "archive/$env:PSXRECOMP_COMMIT.zip" -SimpleMatch -Quiet)) { throw 'Setup.cs (FW_URL) names another psxrecomp commit than PSXRECOMP_COMMIT' }
           $fw = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'fw')).FullName
           tar -xf "mod/psxrecomp/psxrecomp-$env:PSXRECOMP_COMMIT.zip" -C $fw
           if ($LASTEXITCODE -ne 0) { throw 'the psxrecomp archive does not unpack' }
