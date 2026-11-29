@@ -26,7 +26,7 @@ env:
   LLVM_MINGW: '20261006'
   LLVM_MINGW_SHA256: 317492c456aa27ee607a5919f1d2d38dcdc1112516a24d0bf4b00d078f52d17a
   PYTHON: '3.12.10'
-  PYTHON_SHA256: ''              # not pinned yet: the job summary of the first run shows it
+  PYTHON_SHA256: 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
   SDL2: '2.30.3'
   SDL2_SHA256: 89999a6f3dc8f5e4fb03aaea6b4ad01747d9a81690f9f9a0674806e750483a38
   VULKAN: v1.4.304
