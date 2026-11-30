@@ -10,6 +10,8 @@ A fan mod of Dino Crisis (PS1, 1999): the game is rebuilt from your own disc int
 2. Choose your disc image (Track 1 `.bin` or `.cue`).
 3. Choose the folder where to install and press **Install**.
 
+Update: run the new Setup and install into the same folder - your saves, settings and buttons stay (`data\dc_user.cfg`); `input.ini` is replaced, the old one kept as `input.ini.bak`.
+
 Remove the game: `Uninstall.exe` in its folder.
 
 Without the setup window: download `DinoCrisisME_unpacked.zip` from Releases (the same files Setup carries), unpack it and run from that folder:

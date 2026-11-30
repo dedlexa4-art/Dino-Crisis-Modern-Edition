@@ -71,11 +71,14 @@ Quicksave: F10 save, F9 or Del load, PageUp / PageDown slot (50 slots,
 data\quicksaves). To change the keys: MODERN OPTIONS > CONTROLS.
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
-speed, 0 - off, at most 0.9); setup puts it back to 0.5 on a reinstall.
+speed, 0 - off, at most 0.9).
 Vibration (gamepad): on or off in the OPTION screen of the game itself;
 strength: inp.rumble in data\dc_user.cfg (1 - full, 0 - off).
 Shot kick: with each shot the camera jumps up a little, by the weapon;
 cam.recoil in data\dc_user.cfg (1 - default, 2 - double, 0 - off).
+Install again into the same folder (an update): the saves, the settings
+and your buttons stay (data\dc_user.cfg); input.ini is this version's,
+the old one kept as input.ini.bak.
 Remove the game: Uninstall.exe in its folder (the saves and mods there go too).
 Mods: the mods folder next to DinoCrisisME.exe, made with Dino Crisis ME
 Studio (separate download). A downloaded mod: its folder into mods.

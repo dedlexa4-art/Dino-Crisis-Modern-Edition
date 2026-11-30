@@ -772,6 +772,62 @@ def write_text(path, text):
         f.write(text)
 
 
+# 30.11.2026: keys of dc_user.cfg put anew at every install - boot.seen: after an update the start screens (the language,
+# about the mod, the controls) show again, as before
+CFG_RESET_KEYS = (b'boot.seen',)
+
+
+def merge_user_cfg(default_path, user_path):
+    """30.11.2026 (the player: "keep the settings on a reinstall"): data\\dc_user.cfg is merged, not replaced. Every
+    key of this version's defaults, in their order, with the player's value where the old file has the key; then the
+    player's own lines the defaults do not carry (custom buttons bind.*, the chosen pad...), in the old file's order.
+    The line endings are the defaults'. With no old file, or nothing usable in it, the defaults are copied as before.
+    Returns (the player's values kept, keys new in this version)."""
+    new = open(default_path, 'rb').read()
+    eol = b'\r\n' if b'\r\n' in new else b'\n'
+    old, order = {}, []
+    try:
+        raw = open(user_path, 'rb').read()
+    except OSError:
+        raw = b''
+    for line in raw.replace(b'\r', b'').split(b'\n'):
+        line = line.strip()
+        if not line or line.startswith(b'#') or b'=' not in line:
+            continue
+        k, v = line.split(b'=', 1)
+        k, v = k.strip(), v.strip()
+        if not k or k == b'version' or k in CFG_RESET_KEYS:
+            continue
+        if k not in old:
+            order.append(k)
+        old[k] = v
+    if not old:
+        copy_file(default_path, user_path)
+        return 0, 0
+    out, seen, kept, added = [], set(), 0, 0
+    for line in new.replace(b'\r', b'').split(b'\n'):
+        s = line.strip()
+        if s and not s.startswith(b'#') and b'=' in s:
+            k = s.split(b'=', 1)[0].strip()
+            if k != b'version':
+                seen.add(k)
+                if k in old:
+                    line = k + b'=' + old[k]
+                    kept += 1
+                else:
+                    added += 1
+        out.append(line)
+    while out and not out[-1]:
+        out.pop()
+    extra = [k + b'=' + old[k] for k in order if k not in seen]
+    data = eol.join(out + extra) + eol
+    if os.path.isfile(user_path):
+        os.chmod(user_path, stat.S_IWRITE | stat.S_IREAD)
+    with open(user_path, 'wb') as f:
+        f.write(data)
+    return kept + len(extra), added
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -1570,8 +1626,17 @@ def step_layout(game_dir, runtime_exe, sdl2_dir, proj):
 
     # Shaders, aim poses, menu pictures, faces and the game data (dcme_data.pak) are inside the executable. As files -
     # only what the player changes and the game executable from the player's image (V3: plus the mods folder the player fills).
-    copy_file(os.path.join(MOD_DIR, 'config', 'dc_user.cfg'), os.path.join(data, 'dc_user.cfg'))
-    copy_file(os.path.join(MOD_DIR, 'config', 'input.ini'), os.path.join(data, 'input.ini'))
+    # 30.11.2026: the player's settings and buttons stay over a reinstall (merge_user_cfg); input.ini, which is edited by
+    # hand, is this version's, the old one kept next to it as input.ini.bak when it differs
+    kept, added = merge_user_cfg(os.path.join(MOD_DIR, 'config', 'dc_user.cfg'), os.path.join(data, 'dc_user.cfg'))
+    if kept:
+        write_log(L('your settings kept: %d values, %d new in this version (data\\dc_user.cfg)' % (kept, added),
+                    'ваши настройки сохранены: значений %d, новых в этой версии %d (data\\dc_user.cfg)' % (kept, added)), 'ok')
+    old_ini, new_ini = os.path.join(data, 'input.ini'), os.path.join(MOD_DIR, 'config', 'input.ini')
+    if os.path.isfile(old_ini) and open(old_ini, 'rb').read() != open(new_ini, 'rb').read():
+        copy_file(old_ini, old_ini + '.bak')
+        write_log(L('the old input.ini kept as input.ini.bak', 'прежний input.ini сохранён как input.ini.bak'), 'ok')
+    copy_file(new_ini, old_ini)
     copy_file(os.path.join(proj, 'SLUS_009.22'), os.path.join(data, 'SLUS_009.22'))
 
     # 18.09.2026: LICENSE.txt and THIRD-PARTY.txt lie next to the game, to be seen; copies stay inside the program too
