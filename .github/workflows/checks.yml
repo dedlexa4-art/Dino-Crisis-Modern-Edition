@@ -12,3 +12,19 @@ jobs:
       - run: pip install pyflakes==3.2.0
       - run: python -m compileall -q installer mod/tools
       - run: python -m pyflakes installer mod/tools
+
+  patches:
+    # every patch of the mod still applies, as setup applies them without a disc: the framework patch over
+    # psxrecomp, the mod files, then each version patch (mod/tools/repatch.py verify)
+    runs-on: ubuntu-latest
+    env:
+      PSXRECOMP_COMMIT: f69b2dde99813a54cdc9287dd83f7c7fd035b32d   # as in release.yml
+      PSXRECOMP_SHA256: d0a3bdf4b9e2043ebfd531498f92b9e1701428e73807b9d51cb8b8c276c94581
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: curl -sSLf -o "$RUNNER_TEMP/psxrecomp.zip" "https://github.com/mstan/psxrecomp/archive/$PSXRECOMP_COMMIT.zip"
+      - run: echo "$PSXRECOMP_SHA256  $RUNNER_TEMP/psxrecomp.zip" | sha256sum -c -
+      - run: python -I mod/tools/repatch.py verify "$RUNNER_TEMP/psxrecomp.zip"

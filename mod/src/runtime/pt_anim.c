@@ -29,12 +29,44 @@ extern uint8_t *memory_get_ram_ptr(void);   /* memory.c */
 
 #define ANIM_MAX_HALF 256          /* angle halfwords we track */
 
-static int16_t s_prev[ANIM_MAX_HALF];   /* pose shown last frame */
-static int16_t s_src[ANIM_MAX_HALF];    /* pose the blend starts from */
-static int     s_have = 0, s_n = 0;
-static int     s_left = 0;              /* frames left in the blend */
-static uint32_t s_blk_lo = 0xFFFFFFFFu, s_blk_hi = 0;
-static long    s_switches = 0;
+/* 30.11.2026: the blend state is kept per CHARACTER. Every person whose movement goes through the game's state machine
+ * unpacks here - Regina, and Gail (or another person) in the same room - and the one shared state took each call of the
+ * other as a motion swap: Regina's pose was blended towards Gail's and back, the jerks "only when Gail is in the room".
+ * The key is the character's context (s0 at the hook - per disc version a different address, so no address is written
+ * here); a slot not fed for 30 game pictures starts afresh (another character in a reused context, a room change), a
+ * savestate load clears them all. */
+#define ANIM_SLOTS 8
+typedef struct {
+    uint32_t key;                       /* s0 & 0x1FFFFF; 0 - free */
+    uint64_t seen;                      /* g_gp1_flip_seq of its last frame */
+    int16_t  prev[ANIM_MAX_HALF];       /* pose shown last frame */
+    int16_t  src[ANIM_MAX_HALF];        /* pose the blend starts from */
+    int      have, n;
+    int      left;                      /* frames left in the blend */
+    uint32_t blk_lo, blk_hi;
+} AnimSlot;
+static AnimSlot s_as[ANIM_SLOTS];
+static int      s_as_loads = -1;
+static long     s_switches = 0;
+static AnimSlot *anim_slot(uint32_t key) {
+    extern uint64_t g_gp1_flip_seq;     /* gpu.c: the game's picture flips */
+    extern int g_savestate_loads;
+    const uint64_t now = g_gp1_flip_seq;
+    if (s_as_loads != g_savestate_loads) { memset(s_as, 0, sizeof s_as); s_as_loads = g_savestate_loads; }
+    AnimSlot *old = &s_as[0];
+    for (int i = 0; i < ANIM_SLOTS; i++) {
+        AnimSlot *a = &s_as[i];
+        if (a->key == key) {
+            if (now - a->seen > 30u) { a->have = 0; a->left = 0; a->blk_lo = 0xFFFFFFFFu; a->blk_hi = 0; }
+            a->seen = now;
+            return a;
+        }
+        if (!a->key || (old->key && a->seen < old->seen)) old = a;
+    }
+    memset(old, 0, sizeof *old);
+    old->key = key; old->seen = now; old->blk_lo = 0xFFFFFFFFu;
+    return old;
+}
 
 int pt_anim_smooth(void);               /* pt_renderer.c */
 
@@ -95,6 +127,7 @@ void pt_anim_frame(CPUState *cpu, uint32_t src, uint32_t dst, uint32_t nbones) {
     if (!pt_anim_smooth()) return;
     int nh = (int)nbones * 3;                 /* three angles per bone */
     if (nh <= 0 || nh > ANIM_MAX_HALF) return;
+    AnimSlot *a = anim_slot(cpu->gpr[16] & 0x1FFFFFu);   /* 30.11.2026: this character's blend */
 
     /* The unpacker writes SIX bytes per bone: a word holding two 12-bit
      * angles unpacked to 16 bits, then a halfword with the third. So the
@@ -106,7 +139,7 @@ void pt_anim_frame(CPUState *cpu, uint32_t src, uint32_t dst, uint32_t nbones) {
     for (int i = 0; i < nh; i++)
         cur[i] = (int16_t)cpu->read_half(base + (uint32_t)i * 2u);
 
-    if (s_have && s_n == nh) {
+    if (a->have && a->n == nh) {
         /* A motion swap shows up as the frame pointer leaving the block it was
          * walking through. Stepping to the next frame of the same motion moves
          * it by one frame size; a loop back to the start moves it backwards
@@ -119,32 +152,32 @@ void pt_anim_frame(CPUState *cpu, uint32_t src, uint32_t dst, uint32_t nbones) {
         uint32_t fsz = (uint32_t)(12 + ((nbones * 3 * 12 + 7) / 8));
         fsz = (fsz + 3u) & ~3u;                       /* frame size, 80B at 15 bones */
         uint32_t pad = fsz * 4u;
-        if (src + pad < s_blk_lo || src > s_blk_hi + pad) {
-            if (s_left == 0) {
-                memcpy(s_src, s_prev, sizeof(int16_t) * nh);
-                s_left = anim_frames();
-                if (s_left == 0) { s_have = 0; }   /* blending disabled */
+        if (src + pad < a->blk_lo || src > a->blk_hi + pad) {
+            if (a->left == 0) {
+                memcpy(a->src, a->prev, sizeof(int16_t) * nh);
+                a->left = anim_frames();
+                if (a->left == 0) { a->have = 0; }   /* blending disabled */
                 s_switches++;
             }
-            s_blk_lo = s_blk_hi = src;                /* new motion's block */
+            a->blk_lo = a->blk_hi = src;                /* new motion's block */
         } else {
-            if (src < s_blk_lo) s_blk_lo = src;
-            if (src > s_blk_hi) s_blk_hi = src;
+            if (src < a->blk_lo) a->blk_lo = src;
+            if (src > a->blk_hi) a->blk_hi = src;
         }
-        if (s_left > 0) {
+        if (a->left > 0) {
             int n = anim_frames();
-            float t = (float)(n - s_left + 1) / (float)n;
+            float t = (float)(n - a->left + 1) / (float)n;
             t = t * t * (3.f - 2.f * t);          /* ease in/out */
             for (int i = 0; i < nh; i++) {
-                int16_t v = blend_angle(s_src[i], cur[i], t);
+                int16_t v = blend_angle(a->src[i], cur[i], t);
                 cur[i] = v;
                 cpu->write_half(base + (uint32_t)i * 2u, (uint16_t)v);
             }
-            s_left--;
+            a->left--;
         }
     }
-    memcpy(s_prev, cur, sizeof(int16_t) * nh);
-    s_have = 1; s_n = nh;
+    memcpy(a->prev, cur, sizeof(int16_t) * nh);
+    a->have = 1; a->n = nh;
 
     /* diagnostic: how much each half-word moved this frame, and what the
      * words around the angle block look like */
@@ -165,7 +198,7 @@ void pt_anim_frame(CPUState *cpu, uint32_t src, uint32_t dst, uint32_t nbones) {
         static long q = 0;
         if (biggest > 200 || (q++ % 200) == 0)
             fprintf(stderr, "anim: src=%08X sw=%ld bl=%d maxstep=%d(bone%d) head=[%d %d %d %d %d %d]%c",
-                    src, s_switches, s_left, biggest, at < 0 ? -1 : at / 3,
+                    src, s_switches, a->left, biggest, at < 0 ? -1 : at / 3,
                     now[0], now[1], now[2], now[3], now[4], now[5], 10);
     }
 }

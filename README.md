@@ -10,6 +10,8 @@ A fan mod of Dino Crisis (PS1, 1999): the game is rebuilt from your own disc int
 2. Choose your disc image (Track 1 `.bin` or `.cue`).
 3. Choose the folder where to install and press **Install**.
 
+Update: run the new Setup and install into the same folder - your saves, settings and buttons stay (`data\dc_user.cfg`); `input.ini` is replaced, the old one kept as `input.ini.bak`.
+
 Remove the game: `Uninstall.exe` in its folder.
 
 Without the setup window: download `DinoCrisisME_unpacked.zip` from Releases (the same files Setup carries), unpack it and run from that folder:
@@ -28,6 +30,10 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Render resolution up to 4K, 30 to 1000 FPS
 - Many quality-of-life options
 - Keyboard and mouse or a gamepad, every button can be remapped
+- Smooth changes between standing, walking and running (a cross-fade of her motions; `DC_ANIM_SMOOTH=0` turns it off)
+- Aim assist on the gamepad: the stick turns the aim slower while the crosshair is on an enemy (`cam.aimassist` in `data\dc_user.cfg`, 0 - off)
+- Vibration of the gamepad, as the game drives the DualShock: on or off in the game's own OPTION screen, strength `inp.rumble` in `data\dc_user.cfg`
+- Shot kick: the camera jumps up a little with each shot, harder for the shotgun and the grenade gun (`cam.recoil` in `data\dc_user.cfg`, 0 - off)
 - Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](https://github.com/Rotmill/Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
 
 ## How it works
@@ -65,7 +71,7 @@ Windows 10 or 11, 64-bit, a graphics card with Vulkan.
 
 ## Reporting a problem
 
-Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`, or `install-log.txt` in the install folder if setup stopped. Attach it to an [issue](https://github.com/dedlexa4-art/Dino-Crisis-Modern-Edition/issues), or use the Discord link in the game's main menu.
+Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`, or `install-log.txt` in the install folder if setup stopped. For motion that jerks, start the game with `DinoCrisisME_diag.bat` from Releases (put it next to `DinoCrisisME.exe`): the log then also tells what the frames between the game's ticks did. Attach it to an [issue](https://github.com/dedlexa4-art/Dino-Crisis-Modern-Edition/issues), or use the Discord link in the game's main menu.
 
 ## What is in this repository
 
@@ -75,6 +81,7 @@ Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`
   - `generated/`, `versions/` - hooks into the recompiled game code, per disc version
   - `shaders/`, `assets/`, `config/`, `collision/` - shaders, the mod's own images and data, default settings, camera collision
   - `build/`, `project/`, `tools/` - build plans, the game project, the scripts Setup runs
+  - `tools/repatch.py` - after an edit of the runtime, makes the framework patch and the 19 version patches anew (`tree`, `make`, `verify`; CI runs `verify`)
 - `.github/workflows/` - `checks.yml` checks the Python scripts on every push; `release.yml` builds Setup and `DinoCrisisME_unpacked.zip` and, on a `v*` tag (`git tag v1.08 && git push origin v1.08`), publishes them as a release
 - `installer/` - the setup window (`Setup.cs`), the install script (`dcme_install.py`), the uninstaller, the README that comes with Setup
 
