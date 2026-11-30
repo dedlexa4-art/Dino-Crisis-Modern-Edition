@@ -37,10 +37,12 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include "dc_texmip.h"          /* 30.11.2026: the mip levels of the pictures from mods, made by the thread that decodes them */
 
 extern "C" {
 extern int g_vk_conservative;   /* pt_vulkan.cpp: GPU supports conservative raster */
 extern int g_vk_nonuniform_tex; /* pt_vulkan.cpp: 05.10 — массив текстур с номером из вершины (подмена текстур из mods) */
+extern float g_vk_aniso_max;    /* pt_vulkan.cpp: 30.11.2026 - anisotropic filtering: the device's limit, 0 - it has none */
 extern int g_vk_d3d11_share;    /* pt_vulkan.cpp: 09.10 — расширения общей с D3D11 текстуры включены */
 const unsigned short* sw_vram_base(void);
 void ptvk_upload_vram(const unsigned short*);
@@ -6145,7 +6147,7 @@ struct TRep {
     bool valid = false;
     int state = 0;            /* 0 — не грузили, 1 — в очереди, 2 — декодирована, 4 — заливается, 3 — на GPU, −1 — не читается */
     int slot = -1;
-    std::vector<uint8_t> rgba;
+    std::vector<uint8_t> rgba;        /* 30.11.2026: decoded - with all its mip levels (dc_texmip.h), w x h - level 0 */
     int w = 0, h = 0, mips = 1;
     VkImage img = VK_NULL_HANDLE;
     VkDeviceMemory mem = VK_NULL_HANDLE;
@@ -6319,6 +6321,7 @@ static void trep_worker(void) {
         std::wstring path;
         std::vector<uint8_t> png;
         unsigned gen0 = 0;
+        bool cut = true;                                           /* 30.11.2026: its alpha is a mask (not a screen) */
         {
             std::unique_lock<std::mutex> lk(s_trepMu);
             s_trepCv.wait(lk, [] { return !s_trepQ.empty(); });
@@ -6327,6 +6330,7 @@ static void trep_worker(void) {
             path = s_trep[idx].path;
             png.swap(s_trep[idx].png);
             gen0 = s_trep[idx].gen;
+            cut = s_trep[idx].tp != 0xFFFF;
         }
         const uint64_t stamp = png.empty() ? trep_stamp(path) : 0;   /* 06.10.2026: файл, каким его декодируем */
         std::vector<uint8_t> px;
@@ -6346,6 +6350,7 @@ static void trep_worker(void) {
             SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(fac->CreateFormatConverter(&conv)) &&
             SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)) &&
             SUCCEEDED(conv->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 8192 && h <= 8192) {
+            px.reserve(dc_mip_bytes((int)w, (int)h));             /* 30.11.2026: room for the levels - they are added in place */
             px.resize((size_t)w * h * 4);
             ok = SUCCEEDED(conv->CopyPixels(nullptr, w * 4, (UINT)px.size(), px.data()));
         }
@@ -6353,6 +6358,9 @@ static void trep_worker(void) {
         if (frame) frame->Release();
         if (dec) dec->Release();
         if (stm) stm->Release();
+        /* 30.11.2026: the mip levels here, off the frame: in linear light, alpha keeping its coverage (dc_texmip.h) - not by
+         * blits of the stored numbers on the GPU */
+        if (ok) ok = dc_mip_chain(px, (int)w, (int)h, cut) > 0;
         std::lock_guard<std::mutex> lk(s_trepMu);
         TRep& r = s_trep[idx];
         if (r.gen != gen0 || r.state != 1) continue;   /* 06.10.2026: перечитана или снята, пока декодировалась — не эта картинка */
@@ -6614,6 +6622,17 @@ static bool trep_gpu_init(void) {
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sci.maxLod = 16.f;
+    /* 30.11.2026: ANISOTROPIC FILTERING. The camera over the shoulder sees the floor and the walls lengthwise, at a slant: the
+     * trilinear sample took the mip level of the longest side of the pixel's footprint - a picture from mods went blurry a
+     * metre from Regina. Now up to N samples along the footprint. DC_TEX_ANISO=<n> - at most n (default 16, or the card's
+     * limit); 0 or 1 - none, as before */
+    {
+        const char* e = getenv("DC_TEX_ANISO");
+        float an = (e && *e) ? (float)atof(e) : 16.f;
+        if (an > g_vk_aniso_max) an = g_vk_aniso_max;
+        if (an > 1.f) { sci.anisotropyEnable = VK_TRUE; sci.maxAnisotropy = an; }
+        std::fprintf(stderr, "mods: textures - anisotropic filtering %s%.0fx%c", an > 1.f ? "" : "off, ", an > 1.f ? an : 1.f, 10);
+    }
     if (vkCreateSampler(C->device, &sci, nullptr, &s_trepSamp) != VK_SUCCESS) return false;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;     /* 05.10 ночь (2): меши */
     if (vkCreateSampler(C->device, &sci, nullptr, &s_trepSampRep) != VK_SUCCESS) s_trepSampRep = VK_NULL_HANDLE;
@@ -6723,21 +6742,12 @@ static uint64_t trep_budget(void) {
     } else mb = hs / 3.0;
     return mb > 64.0 ? (uint64_t)(mb * 1048576.0) : (64ull << 20);
 }
-/* картинка вдвое меньше (среднее 2x2, как мипы); false - уже не больше 64 точек */
+/* the picture twice smaller; false - already not over 64 texels. 30.11.2026: its mip levels are made (dc_texmip.h) - level 0
+ * goes, level 1 becomes it (before: a 2x2 average of the stored numbers, as the blit did) */
 static bool trep_halve(TRep& r) {
-    if (r.rgba.empty() || (r.w <= 64 && r.h <= 64)) return false;
-    const int w2 = r.w > 1 ? r.w / 2 : 1, h2 = r.h > 1 ? r.h / 2 : 1;
-    std::vector<uint8_t> o((size_t)w2 * h2 * 4);
-    for (int y = 0; y < h2; y++) {
-        const uint8_t* a = &r.rgba[(size_t)std::min(2 * y, r.h - 1) * (size_t)r.w * 4];
-        const uint8_t* b = &r.rgba[(size_t)std::min(2 * y + 1, r.h - 1) * (size_t)r.w * 4];
-        uint8_t* d = &o[(size_t)y * (size_t)w2 * 4];
-        for (int x = 0; x < w2; x++) {
-            const int x0 = std::min(2 * x, r.w - 1) * 4, x1 = std::min(2 * x + 1, r.w - 1) * 4;
-            for (int c = 0; c < 4; c++) d[x * 4 + c] = (uint8_t)((a[x0 + c] + a[x1 + c] + b[x0 + c] + b[x1 + c] + 2) >> 2);
-        }
-    }
-    r.rgba.swap(o); r.w = w2; r.h = h2; r.down++;
+    if (r.rgba.empty() || (r.w <= 64 && r.h <= 64) || r.rgba.size() != dc_mip_bytes(r.w, r.h)) return false;
+    std::vector<uint8_t>(r.rgba.begin() + (ptrdiff_t)((size_t)r.w * r.h * 4), r.rgba.end()).swap(r.rgba);
+    r.w = r.w > 1 ? r.w / 2 : 1; r.h = r.h > 1 ? r.h / 2 : 1; r.down++;
     s_trepHalved++;
     return true;
 }
@@ -6769,6 +6779,13 @@ static void trep_frame_prepare(void) {
         if (r.state == 5) { if (s_trepTick - r.wait >= 120) { r.state = 0; r.wait = 0; } continue; }   /* 01.11.2026: отдохнула */
         if (r.state != 2) continue;
         if (lru && upMB && !s_trepUpload.empty() && upBytes >= ((uint64_t)upMB << 20)) continue;   /* остальные - в следующих кадрах */
+        /* 30.11.2026: pixels without mip levels (the colour of a model's material, dcvk_rep_tex_add) - the levels here; any other
+         * size is not a picture */
+        if (r.rgba.size() == (size_t)r.w * r.h * 4 && dc_mip_levels(r.w, r.h) > 1) dc_mip_chain(r.rgba, r.w, r.h, r.tp != 0xFFFF);
+        if (r.rgba.size() != dc_mip_bytes(r.w, r.h)) {
+            r.state = -1; std::fprintf(stderr, "mods: texture %ls - its pixels are not a %dx%d picture%c", r.path.c_str(), r.w, r.h, 10);
+            continue;
+        }
         trep_release(r);                                /* 06.10.2026: перечитана — прежний образ уходит, место остаётся */
         if (r.slot < 0 && s_trepSlots >= s_trepCap && s_trepFreeSlots.empty()) {
             if (!lru) {
@@ -6790,7 +6807,7 @@ static void trep_frame_prepare(void) {
             ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R8G8B8A8_UNORM;
             ici.extent = { (uint32_t)r.w, (uint32_t)r.h, 1 };
             ici.mipLevels = (uint32_t)mips; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-            ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;   /* 30.11.2026: no blits - not a source */
             ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             if (vkCreateImage(C->device, &ici, nullptr, &r.img) != VK_SUCCESS) {   /* больше, чем берёт карта, - вдвое меньше */
                 r.img = VK_NULL_HANDLE;
@@ -6867,7 +6884,8 @@ static void trep_frame_prepare(void) {
     }
 }
 
-/* в командах кадра до прохода: промежуточный буфер → мип 0, остальные мипы — уменьшением, всё — в SHADER_READ_ONLY */
+/* in the frame's commands before the pass: the staging buffer -> every mip level (30.11.2026: the levels come ready from the
+ * decode thread, dc_texmip.h - copies, no blits), all of it to SHADER_READ_ONLY */
 static void trep_frame_upload(VkCommandBuffer cmd) {
     for (int idx : s_trepUpload) {
         TRep& r = s_trep[idx];
@@ -6877,39 +6895,20 @@ static void trep_frame_upload(VkCommandBuffer cmd) {
         b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)r.mips, 0, 1 };
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-        VkBufferImageCopy bic{};
-        bic.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        bic.imageExtent = { (uint32_t)r.w, (uint32_t)r.h, 1 };
-        vkCmdCopyBufferToImage(cmd, r.stage, r.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic);
-        int mw = r.w, mh = r.h;
-        for (int m = 1; m < r.mips; m++) {
-            VkImageMemoryBarrier s = b;
-            s.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)(m - 1), 1, 0, 1 };
-            s.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; s.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            s.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; s.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &s);
-            const int nw = mw > 1 ? mw / 2 : 1, nh = mh > 1 ? mh / 2 : 1;
-            VkImageBlit bl{};
-            bl.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)(m - 1), 0, 1 };
-            bl.srcOffsets[1] = { mw, mh, 1 };
-            bl.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)m, 0, 1 };
-            bl.dstOffsets[1] = { nw, nh, 1 };
-            vkCmdBlitImage(cmd, r.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, r.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR);
-            mw = nw; mh = nh;
+        VkBufferImageCopy bic[32]{};                    /* a side up to 8192 - 14 levels */
+        const int nm = r.mips < 32 ? r.mips : 32;
+        VkDeviceSize off = 0;
+        for (int m = 0, mw = r.w, mh = r.h; m < nm; m++) {
+            bic[m].bufferOffset = off;
+            bic[m].imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)m, 0, 1 };
+            bic[m].imageExtent = { (uint32_t)mw, (uint32_t)mh, 1 };
+            off += (VkDeviceSize)mw * (VkDeviceSize)mh * 4;
+            mw = mw > 1 ? mw / 2 : 1; mh = mh > 1 ? mh / 2 : 1;
         }
-        VkImageMemoryBarrier f[2];
-        f[0] = b; f[1] = b;
-        f[0].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)(r.mips - 1), 0, 1 };
-        f[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        f[1].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)(r.mips - 1), 1, 0, 1 };
-        f[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        for (auto& x : f) {
-            x.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            x.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
-            x.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        }
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
-                             r.mips > 1 ? 2 : 1, r.mips > 1 ? f : &f[1]);
+        vkCmdCopyBufferToImage(cmd, r.stage, r.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)nm, bic);
+        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
         s_trepFree.push_back({ r.stage, r.smem });
         r.stage = VK_NULL_HANDLE; r.smem = VK_NULL_HANDLE;
         r.state = 3;

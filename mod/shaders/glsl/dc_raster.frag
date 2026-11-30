@@ -185,6 +185,9 @@ vec3 g_col;             // цвет вершины
 vec2 g_ruv;             // место в картинке PNG из mods
 vec2 g_dUx, g_dUy;      // производные UV по пикселю
 vec2 g_dRx, g_dRy;      // производные места в картинке PNG (цикл выборок: выборка с явными производными)
+#if !defined(DC_FX_PASS) && !defined(DC_LEAN)
+bool g_repHit = false;  // 30.11.2026: the colour came from a picture from mods (metalRelief: the relief by the picture)
+#endif
 #ifdef DC_SAMPLE_LOOP
 #define TEX_D(smp, uv, dx, dy) textureGrad(smp, uv, dx, dy)
 #define TEX_0(smp, uv) textureLod(smp, uv, 0.0)
@@ -692,6 +695,9 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
                 texel_blend = (rtx & 0x8000u) != 0u;
                 t8 = rc.rgb * 255.0;
                 hifont_done = true;   // дальше — как у готового текселя
+#if !defined(DC_FX_PASS) && !defined(DC_LEAN)
+                g_repHit = true;
+#endif
             }
         } else
         if ((flags & F_HIFONT) != 0) {
@@ -839,27 +845,70 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
 }
 
 #ifndef DC_FX_PASS
+// 30.11.2026: the size of a picture's window in texels of the game from the derivatives in one direction: the place in the
+// picture is (UV of the game - corner of the window) / size, so they differ by exactly that; the direction where the picture
+// changes more. 0 - unknown (no picture, or it does not change on screen)
+float repWin(const float dU1, const float dU2, const float dR1, const float dR2) {
+    const bool first = abs(dR1) >= abs(dR2);
+    const float r = first ? dR1 : dR2;
+    return abs(r) > 1e-12 ? abs((first ? dU1 : dU2) / r) : 0.0;
+}
 // 27.09 вечер: ШЕРОХОВАТЫЙ МЕТАЛЛ - рельеф из текстуры, блеск и шероховатость текселя (см. main). 25.10.2026: текст блока main
 // без изменений, main зовёт его там, где рельеф нужен.
+// 30.11.2026: A PICTURE FROM MODS (g_repHit) - the relief and the grain follow the picture itself. Before, the neighbours were
+// the game's texels under it and the grain went by them: the steps of the old grid showed through a picture four times finer.
+// Now the neighbours come from the picture, one texel of the game away (the strength the same as with the game's texture), at
+// any point, from the mip level that holds that step (far away the step is a pixel: no shimmer); the grain - by the texels of
+// the picture of the level the pixel sees. rWin - the window of the picture in texels of the game (main, repWin).
 void metalRelief(const vec3 alb8, const vec3 v_vpt, const vec3 v_nrm, const vec3 dVx, const vec3 dVy, const vec2 dUx,
-                 const vec2 dUy, inout vec3 mN, inout float mShine, inout float mRough) {
+                 const vec2 dUy, const vec2 rWin, inout vec3 mN, inout float mShine, inout float mRough) {
         const vec2 tuv = texelUV();
         const int tu = int(floor(tuv.x)), tv = int(floor(tuv.y));
         const int iy = v_info.y, iz = v_info.z;
         const vec3 LW = vec3(0.299, 0.587, 0.114) / 255.0;
+#ifndef DC_LEAN
+        const bool hd = g_repHit;
+#else
+        const bool hd = false;
+#endif
+        const int rs = v_rep & 4095;                               // the picture's place in the array
+        vec2 rts = vec2(1.0), rst = vec2(0.0);                    // the picture: its size in texels, the step in its UV
+        float rsn = 1.0, rlod = 0.0, rgc = 1.0;                   // the step in texels of the game, its mip level; grain cell
+        if (hd) {
+            rts = vec2(textureSize(repTex[DC_REPI(rs)], 0));
+            const vec2 win = (rWin.x >= 0.5 && rWin.y >= 0.5) ? rWin : rts;   // no window (a model): a texel of the picture
+            const vec2 hpn = rts / win;                           // texels of the picture in a texel of the game
+            const float fpn = max(length(dUx), length(dUy));      // texels of the game in a pixel
+            rsn = max(1.0, fpn);
+            rst = rsn / win;
+            rlod = log2(max(rsn * max(hpn.x, hpn.y), 1.0));
+            rgc = exp2(max(0.0, ceil(log2(max(fpn * max(hpn.x, hpn.y), 1e-6)))));
+        }
         if (sh.mrg.y > 0.0) {
             const float hC = dot(alb8, LW);
-            const uint n0 = sampleWin(tu - 1, tv, iy, iz, v_info.x), n1 = sampleWin(tu + 1, tv, iy, iz, v_info.x);
-            const uint n2 = sampleWin(tu, tv - 1, iy, iz, v_info.x), n3 = sampleWin(tu, tv + 1, iy, iz, v_info.x);
-            const float hL = (n0 != 0u) ? dot(t5to8(n0), LW) : hC, hR = (n1 != 0u) ? dot(t5to8(n1), LW) : hC;
-            const float hU = (n2 != 0u) ? dot(t5to8(n2), LW) : hC, hD = (n3 != 0u) ? dot(t5to8(n3), LW) : hC;
+            float hL, hR, hU, hD;
+            if (hd) {
+                const vec3 LW1 = vec3(0.299, 0.587, 0.114);
+                const vec4 cL = textureLod(repTex[DC_REPI(rs)], g_ruv - vec2(rst.x, 0.0), rlod);
+                const vec4 cR = textureLod(repTex[DC_REPI(rs)], g_ruv + vec2(rst.x, 0.0), rlod);
+                const vec4 cU = textureLod(repTex[DC_REPI(rs)], g_ruv - vec2(0.0, rst.y), rlod);
+                const vec4 cD = textureLod(repTex[DC_REPI(rs)], g_ruv + vec2(0.0, rst.y), rlod);
+                hL = (cL.a >= 0.5) ? dot(cL.rgb, LW1) : hC; hR = (cR.a >= 0.5) ? dot(cR.rgb, LW1) : hC;
+                hU = (cU.a >= 0.5) ? dot(cU.rgb, LW1) : hC; hD = (cD.a >= 0.5) ? dot(cD.rgb, LW1) : hC;
+            } else {
+                const uint n0 = sampleWin(tu - 1, tv, iy, iz, v_info.x), n1 = sampleWin(tu + 1, tv, iy, iz, v_info.x);
+                const uint n2 = sampleWin(tu, tv - 1, iy, iz, v_info.x), n3 = sampleWin(tu, tv + 1, iy, iz, v_info.x);
+                hL = (n0 != 0u) ? dot(t5to8(n0), LW) : hC; hR = (n1 != 0u) ? dot(t5to8(n1), LW) : hC;
+                hU = (n2 != 0u) ? dot(t5to8(n2), LW) : hC; hD = (n3 != 0u) ? dot(t5to8(n3), LW) : hC;
+            }
             // базис текстуры без касательных вершин (производные точки и UV): T — куда растёт u, B — куда растёт v
             const vec3 c2 = cross(dVy, v_nrm), c1 = cross(v_nrm, dVx);
             vec3 T = c2 * dUx.x + c1 * dUy.x, B = c2 * dUx.y + c1 * dUy.y;
             const float tb = max(dot(T, T), dot(B, B));
             if (tb > 1e-24) {
                 const float im = inversesqrt(tb);
-                const float s = 1.5 * sh.mrg.y;                    // перепад яркости 0.2 между соседями — наклон ~17°
+                // перепад яркости 0.2 между соседями — наклон ~17°; 30.11.2026: a step longer than a texel - the same slope
+                const float s = 1.5 * sh.mrg.y / rsn;
                 vec3 n = normalize(v_nrm - (T * ((hR - hL) * s) + B * ((hD - hU) * s)) * im);
                 if (dot(n, normalize(-v_vpt)) > 0.05) mN = n;       // рельеф не разворачивает грань от камеры
             }
@@ -869,7 +918,12 @@ void metalRelief(const vec3 alb8, const vec3 v_vpt, const vec3 v_nrm, const vec3
         const float sat = (amx - amn) / max(amx, 1e-3);
         const float rust = clamp((a.r - max(a.g, a.b)) * 5.0, 0.0, 1.0) * smoothstep(0.12, 0.35, sat);   // рыжее — ржавчина
         const float grime = 1.0 - smoothstep(0.05, 0.28, dot(a, vec3(0.299, 0.587, 0.114)));             // тёмное — грязь
-        const uint hh = (uint(tu & 255) * 73856093u) ^ (uint(tv & 255) * 19349663u) ^ (uint(v_info.x & 0x1FF) * 83492791u);
+        uint hh;
+        if (hd) {
+            const ivec2 gc = ivec2(floor(g_ruv * rts / rgc));
+            hh = (uint(gc.x & 4095) * 73856093u) ^ (uint(gc.y & 4095) * 19349663u) ^ (uint(v_info.x & 0x1FF) * 83492791u);
+        } else
+            hh = (uint(tu & 255) * 73856093u) ^ (uint(tv & 255) * 19349663u) ^ (uint(v_info.x & 0x1FF) * 83492791u);
         const float grain = float((hh >> 7) & 1023u) / 1023.0;
         mShine = max((1.0 - clamp(sh.mrg.z, 0.0, 1.0) * max(rust, 0.7 * grime)) * (1.0 + sh.mrg.w * (grain - 0.5)), 0.0);
         mRough = clamp(sh.mrg.x, 0.0, 1.0);
@@ -902,6 +956,11 @@ void main() {
     // по текселю производные не определены)
     const vec3 dVx = dFdx(v_vpt), dVy = dFdy(v_vpt);
     const vec2 dUx = dFdx(v_uv), dUy = dFdy(v_uv);
+#ifndef DC_LEAN
+    // 30.11.2026: a picture from mods - its window in texels of the game (metalRelief)
+    const vec2 dRx = dFdx(v_repuv), dRy = dFdy(v_repuv);
+    const vec2 rWin = vec2(repWin(dUx.x, dUy.x, dRx.x, dRy.x), repWin(dUx.y, dUy.y, dRx.y, dRy.y));
+#endif
     {
         vec3 nrm = cross(dVx, dVy);
         float nl = length(nrm);
@@ -1104,7 +1163,7 @@ void main() {
     const bool metalHere = !blend_this && v_vpt.z > 1.0 && (flags & (F_ACTOR | F_CHAR)) == 0 && (flags & F_TEXTURED) != 0 &&
         (flags & (F_SUBST | F_DITHER | F_TWIN)) == 0 && texMat(flags, v_info.x) == 2 &&
         (sh.mrg.x > 0.0 || sh.mrg.y > 0.0 || sh.mrg.z > 0.0 || sh.mrg.w > 0.0);
-    if (DC_F_MATER && metalHere) metalRelief(alb8, v_vpt, v_nrm, dVx, dVy, dUx, dUy, mN, mShine, mRough);
+    if (DC_F_MATER && metalHere) metalRelief(alb8, v_vpt, v_nrm, dVx, dVy, dUx, dUy, rWin, mN, mShine, mRough);
 #endif
 
     // ===== ТЕНЬ ОТ ЛАМПЫ ИГРЫ (18.09.2026) =============================
@@ -1248,7 +1307,7 @@ void main() {
         float fd = length(toF);
         if (fd < sh.flp.w) {
 #ifndef DC_FX_PASS
-            if (!DC_F_MATER && DC_F_FLASH_RELIEF && metalHere) metalRelief(alb8, v_vpt, v_nrm, dVx, dVy, dUx, dUy, mN, mShine, mRough);
+            if (!DC_F_MATER && DC_F_FLASH_RELIEF && metalHere) metalRelief(alb8, v_vpt, v_nrm, dVx, dVy, dUx, dUy, rWin, mN, mShine, mRough);
 #endif
             float fa = 1.0 - fd / sh.flp.w;
             fa *= fa;
