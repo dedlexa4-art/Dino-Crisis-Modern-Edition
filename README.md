@@ -28,6 +28,7 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Render resolution up to 4K, 30 to 1000 FPS
 - Many quality-of-life options
 - Keyboard and mouse or a gamepad, every button can be remapped
+- Smooth changes between standing, walking and running (a cross-fade of her motions; `DC_ANIM_SMOOTH=0` turns it off)
 - Aim assist on the gamepad: the stick turns the aim slower while the crosshair is on an enemy (`cam.aimassist` in `data\dc_user.cfg`, 0 - off)
 - Vibration of the gamepad, as the game drives the DualShock: on or off in the game's own OPTION screen, strength `inp.rumble` in `data\dc_user.cfg`
 - Shot kick: the camera jumps up a little with each shot, harder for the shotgun and the grenade gun (`cam.recoil` in `data\dc_user.cfg`, 0 - off)
