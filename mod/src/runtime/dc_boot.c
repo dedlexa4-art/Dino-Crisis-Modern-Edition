@@ -170,6 +170,24 @@ static const LogKeep s_keep[] = {
 };
 #define DC_LOG_KEEP_N ((int)(sizeof s_keep / sizeof s_keep[0]))
 
+/* 30.11.2026: a diagnostic run - DC_LOG_DIAG=1, which DinoCrisisME_diag.bat of the release sets together with the
+ * DC_*_DBG switches. Then the log also takes what the frames between game ticks did on each frame (the warp of the
+ * camera, of her bones, of the enemies and of door pieces), each kind with a budget of its own, and grows up to 32 MB.
+ * Such lines are not folded as repeats (the same line twice is two frames); the masking of paths is the same. Without
+ * the switch the log is what it was. */
+static const LogKeep s_keep_diag[] = {
+    { "warp: *", 20000 }, { "armwarp: *", 20000 }, { "pairwarp: *", 20000 }, { "piecewarp: *", 20000 },
+    { "warpdump: *", 2000 },
+};
+#define DC_LOG_DIAG_N ((int)(sizeof s_keep_diag / sizeof s_keep_diag[0]))
+static int s_diag_used[DC_LOG_DIAG_N];
+static int log_diag_on(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("DC_LOG_DIAG"); v = (e && *e == '1') ? 1 : 0; }
+    return v;
+}
+
 /* '*' stands for any run of characters, everything else for itself */
 static int glob_match(const char *p, const char *s)
 {
@@ -290,8 +308,8 @@ static void log_raw(const char *s, size_t n)
 {
     DWORD put = 0;
     if (s_log_file == INVALID_HANDLE_VALUE || s_log_capped) return;
-    if (s_log_bytes + (long long)n > DC_LOG_CAP) {
-        static const char note[] = "log: 2 MB reached - the rest of this run is not written\r\n";
+    if (s_log_bytes + (long long)n > (log_diag_on() ? (32LL << 20) : (long long)DC_LOG_CAP)) {
+        static const char note[] = "log: the size limit reached - the rest of this run is not written\r\n";
         s_log_capped = 1;
         WriteFile(s_log_file, note, (DWORD)(sizeof note - 1), &put, NULL);
         return;
@@ -380,6 +398,12 @@ static void log_line(char *s)
     snprintf(r->text, sizeof r->text, "%s", s);
     s_ring_at = (s_ring_at + 1) % DC_LOG_RING;
     if (s_ring_n < DC_LOG_RING) s_ring_n++;
+    if (log_diag_on())
+        for (int k = 0; k < DC_LOG_DIAG_N; k++)
+            if (glob_match(s_keep_diag[k].pat, s)) {
+                if (s_diag_used[k] < s_keep_diag[k].budget) { s_diag_used[k]++; log_put(ms, s); }
+                return;
+            }
     int spent = -1;
     unsigned long long h = 0;
     for (int k = 0; k < DC_LOG_KEEP_N; k++) {

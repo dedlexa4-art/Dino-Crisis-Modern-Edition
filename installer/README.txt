@@ -62,6 +62,9 @@ PROBLEMS
   github.com/Rotmill/Dino-Crisis-Modern-Edition/issues):
   DinoCrisisME_log.txt next to DinoCrisisME.exe, or install-log.txt in
   the install folder if setup stopped.
+  Motion that jerks: put DinoCrisisME_diag.bat (Releases) next to
+  DinoCrisisME.exe, start the game with it, play 10-20 seconds there and
+  send the log it wrote.
 
 
 Quicksave: F10 save, F9 or Del load, PageUp / PageDown slot (50 slots,

@@ -68,7 +68,7 @@ Windows 10 or 11, 64-bit, a graphics card with Vulkan.
 
 ## Reporting a problem
 
-Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`, or `install-log.txt` in the install folder if setup stopped. Attach it to an [issue](https://github.com/dedlexa4-art/Dino-Crisis-Modern-Edition/issues), or use the Discord link in the game's main menu.
+Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`, or `install-log.txt` in the install folder if setup stopped. For motion that jerks, start the game with `DinoCrisisME_diag.bat` from Releases (put it next to `DinoCrisisME.exe`): the log then also tells what the frames between the game's ticks did. Attach it to an [issue](https://github.com/dedlexa4-art/Dino-Crisis-Modern-Edition/issues), or use the Discord link in the game's main menu.
 
 ## What is in this repository
 
