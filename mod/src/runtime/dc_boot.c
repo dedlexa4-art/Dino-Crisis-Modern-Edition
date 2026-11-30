@@ -156,6 +156,7 @@ static const LogKeep s_keep[] = {
     /* 23.10.2026: does the machine keep up - frames per second, frames skipped to stay in real time, the sound running dry */
     { "perf: *", 30 }, { "audio: queue*", 12 }, { "preload: *", 1 },
     { "async: *", 34 }, { "[VKR] async*", 2 },   /* 29.10.2026: frames without waiting for the GPU (DC_VK_ASYNC=1) - next to every perf: line */
+    { "cpu: overclock*", 1 },          /* 30.11.2026: DC_CPU_OC - the game's CPU runs faster than the console's (psx_cycles.c) */
     { "tick frames: *", 16 },          /* 01.11.2026: at 120+ the tick frames go by the present job when the GPU does not keep up, and back (DC_HZ_JOB, main.cpp) */
     /* the gamepads */
     { "pad: SDL sees *", 2 }, { "pad:   [*", 8 }, { "pad: the chosen gamepad*", 4 }, { "pad: gamecontrollerdb*", 1 },
