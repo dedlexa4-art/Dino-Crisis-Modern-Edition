@@ -810,6 +810,17 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "TAB/Q 标签   方向键/WASD 选择   ENTER 更改   ESC 返回   |   L1/R1   ×   ○",
       "TAB/Q schede   frecce/WASD scegli   INVIO cambia   ESC indietro   |   L1/R1   Croce   Cerchio",
       "TAB/Q تبويب   الأسهم/WASD اختيار   ENTER تغيير   ESC رجوع   |   L1/R1   إكس   دائرة" },
+    /* 01.12.2026: the same line of the text menu when the gamepad was the last thing pressed */
+    { "L1/R1 tabs   D-pad select   Left/Right change   Cross/A confirm   Circle/B back",
+      "L1/R1 вкладки   крестовина выбор   влево/вправо изменить   Крест/A подтвердить   Круг/B назад",
+      "L1/R1 Reiter   Steuerkreuz Auswahl   links/rechts ändern   Kreuz/A bestätigen   Kreis/B zurück",
+      "L1/R1 pestañas   cruceta elegir   izquierda/derecha cambiar   Cruz/A confirmar   Círculo/B atrás",
+      "L1/R1 onglets   croix choisir   gauche/droite modifier   Croix/A valider   Rond/B retour",
+      "L1/R1 abas   direcional escolher   esquerda/direita mudar   X/A confirmar   Círculo/B voltar",
+      "L1/R1 タブ   十字キー 選択   左右 変更   ×/A 決定   ○/B 戻る",
+      "L1/R1 标签   方向键 选择   左右 更改   ×/A 确认   ○/B 返回",
+      "L1/R1 schede   croce scegli   sinistra/destra cambia   Croce/A conferma   Cerchio/B indietro",
+      "L1/R1 تبويب   أزرار الاتجاه اختيار   يسار/يمين تغيير   إكس/A تأكيد   دائرة/B رجوع" },
     /* подсказка пропуска сцены */
     { "Skip", "Пропустить", "Überspringen", "Omitir", "Passer", "Pular", "スキップ", "跳过", "Salta", "تخطي" },
     { "Skipping...", "Пропускаем...", "Wird übersprungen...", "Omitiendo...", "Passage...", "Pulando...",
@@ -1418,6 +1429,22 @@ typedef struct { int x, y, w, h, idx; } DcHit;
 static DcHit s_row_hit[64];   int s_row_hits;
 static DcHit s_tab_hit[12];   int s_tab_hits;
 static int   s_val_x, s_val_x2;   /* зона значения: левая стрелка и правая */
+/* 01.12.2026 (player: "the scrollbar does not work; and there may be a gamepad"): the text menu (now the page GRAPHICS >
+ * Experimental) as the styled one has it since 20.10 - a thick scrollbar taken by the mouse and dragged while the left button
+ * is held, a click on the bar puts the thumb under the mouse; the list follows the selected row only when the selection
+ * changed (keys, gamepad, wheel, hover), else a drag would be undone the next frame. main.cpp asks dc_menu_mouse every frame
+ * with the cursor where it is: a cursor resting on a row took the selection back from the keys, the gamepad and the wheel
+ * each frame - the list did not move. Hover now needs the mouse to move, as in the styled menu (dc_menu_ui_mouse). */
+static int   s_sb_on, s_sb_x0, s_sb_x1, s_sb_y0, s_sb_h, s_sb_ty, s_sb_th, s_sb_n, s_sb_fit;   /* the scrollbar drawn */
+static int   s_sb_drag, s_sb_grab;
+static int   s_sel_seen = -2, s_page_seen = -1;   /* the selection the list last followed */
+static int   s_mx, s_my, s_mprimed;               /* where the mouse was: hover only when it moves */
+static void sb_to(int my) {
+    const int span = s_sb_h - s_sb_th;
+    float f = span > 0 ? (float)(my - s_sb_grab - s_sb_y0) / (float)span : 0.0f;
+    f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    s_scroll = (int)lroundf(f * (float)(s_sb_n - s_sb_fit));
+}
 
 /* Сообщение внизу («Настройки сохранены», «Применится после перезапуска»). */
 static char  s_note[128];
@@ -1890,6 +1917,7 @@ void dc_menu_toggle(void) {
     s_open = 1;
     if (s_sel < 0 || s_sel >= s_count || !opt_on_page(s_sel)) s_sel = page_first();
     s_scroll = 0;
+    s_mprimed = 0; s_sb_drag = 0; s_sel_seen = -2;   /* 01.12.2026: where the mouse stands at opening is not a move */
 }
 
 void dc_menu_open_sub(int page) {
@@ -2067,15 +2095,27 @@ void dc_menu_draw(void) {
     int visible = 0;
     for (int i = 0; i < s_count; i++) if (opt_on_page(i)) visible++;
 
-    /* прокрутка так, чтобы выбранная строка была на экране */
+    /* прокрутка так, чтобы выбранная строка была на экране - 01.12.2026: только когда выбор сменился (полосу прокрутки тянут
+     * мышью - список стоит, где его поставили) */
     int idx_of_sel = 0, k = 0;
     for (int i = 0; i < s_count; i++) {
         if (!opt_on_page(i)) continue;
         if (i == s_sel) idx_of_sel = k;
         k++;
     }
-    if (idx_of_sel < s_scroll)                 s_scroll = idx_of_sel;
-    if (idx_of_sel >= s_scroll + rows_fit)     s_scroll = idx_of_sel - rows_fit + 1;
+    if (s_sel != s_sel_seen || s_page != s_page_seen) {
+        s_sel_seen = s_sel; s_page_seen = s_page;
+        /* up: the headers right above the row come into view with it (the first group's title was left above the edge) */
+        int idx_top = idx_of_sel;
+        for (int i = s_sel - 1, j = idx_of_sel - 1; i >= 0 && j >= 0; i--) {
+            if (!opt_on_page(i)) continue;
+            if (s_opts[i].type != DC_OPT_HEADER) break;
+            idx_top = j--;
+        }
+        if (idx_top < s_scroll)                    s_scroll = idx_top;
+        if (idx_of_sel >= s_scroll + rows_fit)     s_scroll = idx_of_sel - rows_fit + 1;
+    }
+    if (s_scroll > visible - rows_fit) s_scroll = visible - rows_fit;
     if (s_scroll < 0) s_scroll = 0;
 
     int y = list_top;
@@ -2139,13 +2179,20 @@ void dc_menu_draw(void) {
         y += row;
     }
 
+    s_sb_on = 0;
     if (visible > rows_fit) {
-        /* полоска прокрутки */
-        int track_h = list_bot - list_top;
+        /* полоска прокрутки - 01.12.2026: толстая, бегунок тянется мышью, щелчок по полосе ставит его под мышь (s_sb_*) */
+        const int track_h = list_bot - list_top;
         int bar_h = track_h * rows_fit / visible;
-        int bar_y = list_top + track_h * s_scroll / visible;
-        dc_ui_rect(x1 + 10, list_top, 2, track_h, COL_LINE);
-        dc_ui_rect(x1 + 9,  bar_y, 4, bar_h, COL_VALUE);
+        if (bar_h < 16) bar_h = 16;
+        const int span = visible - rows_fit;
+        const int bar_y = list_top + (track_h - bar_h) * s_scroll / span;
+        const int sx = x1 + 14, sw = 6;
+        dc_ui_rect(sx, list_top, sw, track_h, COL_LINE);
+        dc_ui_rect(sx, bar_y, sw, bar_h, s_sb_drag ? COL_ITEM_ON : COL_VALUE);
+        s_sb_on = 1;
+        s_sb_x0 = sx - 6; s_sb_x1 = sx + sw + 6; s_sb_y0 = list_top; s_sb_h = track_h;
+        s_sb_ty = bar_y; s_sb_th = bar_h; s_sb_n = visible; s_sb_fit = rows_fit;
     }
 
     /* Подсказка к выбранной строке (до двух строк, перенос по словам — ничего
@@ -2191,8 +2238,10 @@ void dc_menu_draw(void) {
          * языки; русская не влезала и раньше) — снимаем группы с конца целиком,
          * а не режем посреди слова краем экрана. */
         char help[256];
+        /* 01.12.2026: the gamepad was the last thing pressed (dc_menu_set_dev) - its buttons, as the styled menu shows them */
         snprintf(help, sizeof help, "%s",
-                 dc_tr("TAB/Q tabs   arrows/WASD select   ENTER change   ESC back   |   L1/R1   Cross   Circle"));
+                 dc_tr(dc_menu_dev() ? "L1/R1 tabs   D-pad select   Left/Right change   Cross/A confirm   Circle/B back"
+                                 : "TAB/Q tabs   arrows/WASD select   ENTER change   ESC back   |   L1/R1   Cross   Circle"));
         while (help[0] && dc_font_text_width(help) > (x1 - x0)) {
             char *cut = NULL;
             for (char *p = strstr(help, "   "); p; p = strstr(p + 1, "   ")) cut = p;
@@ -2224,13 +2273,28 @@ int dc_menu_mouse(int x, int y, int click, int wheel) {
         return 1;
     }
 
+    /* 01.12.2026: the scrollbar - a click on it takes the thumb (on the bar beside it - the thumb comes under the mouse), and it
+     * follows the mouse while the left button is held (main.cpp passes only the click, the button is asked from SDL) */
+    const int held = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0;
+    if (s_sb_drag && (!held || !s_sb_on)) s_sb_drag = 0;
+    if (s_sb_drag) { sb_to(y); s_mx = x; s_my = y; return 1; }
+    if (click && s_cap_opt < 0 && s_sb_on && x >= s_sb_x0 && x < s_sb_x1 && y >= s_sb_y0 && y < s_sb_y0 + s_sb_h) {
+        s_sb_grab = (y >= s_sb_ty && y < s_sb_ty + s_sb_th) ? y - s_sb_ty : s_sb_th / 2;
+        s_sb_drag = 1;
+        sb_to(y);
+        s_mx = x; s_my = y; s_mprimed = 1;
+        dc_menu_set_dev(0);
+        return 1;
+    }
+    /* 01.12.2026: a cursor at rest takes nothing - the keys, the gamepad and the wheel keep their row */
+    const int moved = s_mprimed && (x != s_mx || y != s_my);
+    s_mx = x; s_my = y; s_mprimed = 1;
+    if (!moved && !click) return 1;
+    dc_menu_set_dev(0);                               /* мышь - подсказки клавиатуры */
+
     int tab = hit_test(s_tab_hit, s_tab_hits, x, y);
     if (tab >= 0) {
-        if (click && tab != s_page) {
-            s_page = tab;
-            s_sel = page_first();
-            s_scroll = 0;
-        }
+        if (click) dc_menu_set_page(tab);             /* 01.12.2026: from a subpage too (back to the tab first) */
         return 1;
     }
 
