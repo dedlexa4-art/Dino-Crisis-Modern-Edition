@@ -85,6 +85,7 @@ Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`
   - `shaders/`, `assets/`, `config/`, `collision/` - shaders, the mod's own images and data, default settings, camera collision
   - `build/`, `project/`, `tools/` - build plans, the game project, the scripts Setup runs
   - `tools/repatch.py` - after an edit of the runtime, makes the framework patch and the 19 version patches anew (`tree`, `make`, `verify`; CI runs `verify`)
+  - `tools/texpack_check.py` - a review of an HD texture pack (`mods\<pack>\textures\index.txt`, `screens\index.txt`): lines the game skips, missing PNGs, scale, alpha, colour against the textures exported from the game, duplicates, textures not replaced yet (`python mod/tools/texpack_check.py PACK --originals DIR --csv report.csv`; Pillow makes it faster, not needed)
 - `.github/workflows/` - `checks.yml` checks the Python scripts on every push; `release.yml` builds Setup and `DinoCrisisME_unpacked.zip` and, on a `v*` tag (`git tag v1.08 && git push origin v1.08`), publishes them as a release
 - `installer/` - the setup window (`Setup.cs`), the install script (`dcme_install.py`), the uninstaller, the README that comes with Setup
 
