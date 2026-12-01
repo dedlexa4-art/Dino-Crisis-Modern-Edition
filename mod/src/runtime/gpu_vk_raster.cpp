@@ -38,6 +38,7 @@
 #include <unordered_map>
 #include <vector>
 #include "dc_texmip.h"          /* 30.11.2026: the mip levels of the pictures from mods, made by the thread that decodes them */
+#include "dc_texdump.h"         /* 01.12.2026: texdump - the game's textures as PNG with their lines of index.txt (trep_tri) */
 
 extern "C" {
 extern int g_vk_conservative;   /* pt_vulkan.cpp: GPU supports conservative raster */
@@ -6590,6 +6591,210 @@ extern "C" void dcvk_screen_begin(int x, int y, int w, int h) {
 }
 extern "C" void dcvk_screen_end(void) { s_scrNow = -1; }
 
+// ===================================================================================================================
+// 01.12.2026 - THE GAME'S TEXTURES AS PNG (texdump; player: "Dino Crisis ME Studio does not start - how do we go on?").
+// A folder texdump next to DinoCrisisME.exe (or DC_TEX_DUMP=1, which makes it; DC_TEX_DUMP=0 - off even with the folder):
+// every texture the game draws goes to texdump\textures\<room>\tpXXXX_cxN_cyN_uA-B_vC-D.png with its line in
+// texdump\textures\index.txt - a line of textures\index.txt of a mod, its key made by trep_key_vram, the function a picture
+// from mods is checked with here. A pack drawn over these pictures (the same names, 2, 4 ... times bigger) is taken as it
+// is, and mod/tools/texpack_check.py takes the folder as the originals. The windows grow from the polygons drawn
+// (dc_texdump.h): a picture is written once its window did not grow for 15 frames, its content checked again; one that grew
+// later is written anew and takes the place of the smaller one. All of it runs on the emulation thread (trep_tri) -
+// dcvk_render only counts the frames (it may run on the present thread). The PNGs are written by a thread of their own (WIC).
+// ===================================================================================================================
+extern "C" int dc_room_effective(void);          /* pt_renderer.c: the room by the disc, else by the room library; -1 */
+extern "C" const char* dc_room_name(int room);   /* pt_renderer.c: "ST103"; "?" - not known */
+static int s_tdOn = -1;                          /* -1 - not decided yet */
+static std::wstring s_tdDir;                     /* ...\texdump\textures\ */
+static DcTexDump s_td;
+static std::atomic<uint32_t> s_tdTick{ 0 };      /* frames drawn (dcvk_render) */
+static uint32_t s_tdFrame = 0;                   /* the frame the windows were last looked at */
+static std::string s_tdRoom;                     /* the room of the pictures not told in the log yet */
+static int s_tdSaid = 0;
+static uint32_t s_tdSaidAt = 0;
+struct TdJob { int kind = 0; std::wstring path; std::vector<uint8_t> px; int w = 0, h = 0; std::string text; };   /* 0 PNG, 1 remove, 2 index */
+static std::mutex s_tdMu;
+static std::condition_variable s_tdCv;
+static std::deque<TdJob> s_tdQ;
+/* the PNG container and 32-bit BGRA of WIC: here, not taken from a library at the link */
+static const GUID TD_PNG = { 0x1b7cfaf4, 0x713f, 0x473c, { 0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf } };
+static const GUID TD_BGRA = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f } };
+
+static std::wstring td_path(const std::string& rel) {
+    std::wstring p = s_tdDir;
+    for (char ch : rel) p += (wchar_t)(unsigned char)(ch == '/' ? '\\' : ch);
+    return p;
+}
+static bool td_png(IWICImagingFactory* fac, const std::wstring& path, const std::vector<uint8_t>& rgba, int w, int h) {
+    std::vector<uint8_t> px(rgba.size());
+    for (size_t i = 0; i + 3 < px.size(); i += 4) { px[i] = rgba[i + 2]; px[i + 1] = rgba[i + 1]; px[i + 2] = rgba[i]; px[i + 3] = rgba[i + 3]; }
+    const std::wstring tmp = path + L".part";
+    IWICStream* stm = nullptr;
+    IWICBitmapEncoder* enc = nullptr;
+    IWICBitmapFrameEncode* fr = nullptr;
+    IPropertyBag2* bag = nullptr;
+    WICPixelFormatGUID fmt = TD_BGRA;
+    bool ok = fac && SUCCEEDED(fac->CreateStream(&stm)) && SUCCEEDED(stm->InitializeFromFilename(tmp.c_str(), GENERIC_WRITE)) &&
+              SUCCEEDED(fac->CreateEncoder(TD_PNG, nullptr, &enc)) && SUCCEEDED(enc->Initialize(stm, WICBitmapEncoderNoCache)) &&
+              SUCCEEDED(enc->CreateNewFrame(&fr, &bag)) && SUCCEEDED(fr->Initialize(bag)) && SUCCEEDED(fr->SetSize((UINT)w, (UINT)h)) &&
+              SUCCEEDED(fr->SetPixelFormat(&fmt)) && IsEqualGUID(fmt, TD_BGRA) &&
+              SUCCEEDED(fr->WritePixels((UINT)h, (UINT)w * 4, (UINT)px.size(), px.data())) && SUCCEEDED(fr->Commit()) &&
+              SUCCEEDED(enc->Commit());
+    if (bag) bag->Release();
+    if (fr) fr->Release();
+    if (enc) enc->Release();
+    if (stm) stm->Release();
+    if (ok) ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!ok) DeleteFileW(tmp.c_str());
+    return ok;
+}
+static void td_writer(void) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IWICImagingFactory* fac = nullptr;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac));
+    int bad = 0;
+    for (;;) {
+        TdJob j;
+        {
+            std::unique_lock<std::mutex> lk(s_tdMu);
+            s_tdCv.wait(lk, [] { return !s_tdQ.empty(); });
+            j = std::move(s_tdQ.front());
+            s_tdQ.pop_front();
+            bool newer = false;                                            /* a newer index.txt waits: this one is old */
+            if (j.kind == 2) for (const TdJob& q : s_tdQ) newer = newer || q.kind == 2;
+            if (newer) continue;
+        }
+        bool ok = true;
+        if (j.kind == 0) {
+            for (size_t i = s_tdDir.size(); (i = j.path.find(L'\\', i)) != std::wstring::npos; i++)   /* the room's folder */
+                CreateDirectoryW(j.path.substr(0, i).c_str(), nullptr);
+            ok = td_png(fac, j.path, j.px, j.w, j.h);
+        } else if (j.kind == 1) {
+            DeleteFileW(j.path.c_str());
+        } else {
+            const std::wstring tmp = j.path + L".part";
+            FILE* f = _wfopen(tmp.c_str(), L"wb");
+            ok = f && fwrite(j.text.data(), 1, j.text.size(), f) == j.text.size();
+            if (f && fclose(f) != 0) ok = false;
+            ok = ok && MoveFileExW(tmp.c_str(), j.path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+            if (!ok) DeleteFileW(tmp.c_str());
+        }
+        if (!ok && bad++ < 4) std::fprintf(stderr, "texdump: cannot write %ls%c", j.path.c_str(), 10);
+    }
+}
+static void td_init(void) {
+    s_tdOn = 0;
+    const char* e = getenv("DC_TEX_DUMP");
+    if (e && *e == '0') return;
+    wchar_t exe[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return;
+    std::wstring root(exe, n);
+    const size_t cut = root.find_last_of(L"\\/");
+    root.resize(cut == std::wstring::npos ? 0 : cut + 1);
+    root += L"texdump";
+    const DWORD at = GetFileAttributesW(root.c_str());
+    if (!(at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY)) && !(e && *e == '1')) return;
+    CreateDirectoryW(root.c_str(), nullptr);
+    CreateDirectoryW((root + L"\\textures").c_str(), nullptr);
+    s_tdDir = root + L"\\textures\\";
+    if (FILE* f = _wfopen((s_tdDir + L"index.txt").c_str(), L"rb")) {   /* the lines of earlier runs: nothing twice */
+        std::string text;
+        char buf[65536];
+        size_t k;
+        while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
+        fclose(f);
+        s_td.read_index(text);
+    }
+    s_tdOn = 1;
+    std::thread(td_writer).detach();
+    std::fprintf(stderr, "texdump: on - the textures the game draws go to %ls (%d there already)%c", s_tdDir.c_str(), s_td.alive(), 10);
+}
+static const unsigned short* td_vram(void) {     /* as trep_tri checks a key: the faces with their eyes and mouths whole */
+    const unsigned short* fo = dc_facehd_orig_vram();
+    return fo ? fo : sw_vram_base();
+}
+static void td_flush(void) {
+    const unsigned short* vr = td_vram();
+    auto key = [vr](uint64_t pg, const DcTdWin& w) {
+        return trep_key_vram(vr, (int)(pg >> 32), (int)(pg >> 16) & 0xFFFF, (int)pg & 0xFFFF, w.u0, w.v0, w.u1, w.v1);
+    };
+    auto free_ = [](const std::string& rel) { return GetFileAttributesW(td_path(rel).c_str()) == INVALID_FILE_ATTRIBUTES; };
+    const int rm = dc_room_effective();
+    std::string room = rm >= 0 ? dc_room_name(rm) : "";
+    for (char ch : room)
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_')) { room.clear(); break; }
+    if (room.empty()) room = "other";
+    std::vector<int> wrote, gone;
+    if (!s_td.flush(dc_tex_epoch_now(), s_tdFrame, room, key, free_, wrote, gone)) return;
+    {
+        std::lock_guard<std::mutex> lk(s_tdMu);
+        for (int i : wrote) {
+            const DcTdLine& l = s_td.lines[(size_t)i];
+            TdJob j;
+            j.path = td_path(l.rel);
+            j.w = l.w.u1 - l.w.u0 + 1;
+            j.h = l.w.v1 - l.w.v0 + 1;
+            dc_td_rgba(vr, (int)(l.page >> 32), (int)(l.page >> 16) & 0xFFFF, (int)l.page & 0xFFFF, l.w, j.px);
+            s_tdQ.push_back(std::move(j));
+        }
+        for (int i : gone)
+            if (s_td.lines[(size_t)i].ours) {                             /* a smaller window of this run: its file goes */
+                TdJob j;
+                j.kind = 1;
+                j.path = td_path(s_td.lines[(size_t)i].rel);
+                s_tdQ.push_back(std::move(j));
+            }
+        TdJob ix;
+        ix.kind = 2;
+        ix.path = s_tdDir + L"index.txt";
+        ix.text = s_td.index_text();
+        s_tdQ.push_back(std::move(ix));
+    }
+    s_tdCv.notify_one();
+    if (room != s_tdRoom) {
+        if (s_tdSaid) std::fprintf(stderr, "texdump: %d new picture(s) in %s; %d lines in index.txt%c", s_tdSaid, s_tdRoom.c_str(), s_td.alive(), 10);
+        s_tdSaid = 0;
+        s_tdRoom = room;
+        s_tdSaidAt = s_tdFrame;
+    }
+    s_tdSaid += (int)wrote.size();
+    if (s_tdSaid && s_tdFrame - s_tdSaidAt > 600) {
+        std::fprintf(stderr, "texdump: %d new picture(s) in %s; %d lines in index.txt%c", s_tdSaid, room.c_str(), s_td.alive(), 10);
+        s_tdSaid = 0;
+        s_tdSaidAt = s_tdFrame;
+    }
+}
+/* a textured polygon on its way to trep_tri: its window grows the windows of its page (dc_texdump.h); the first polygon of a
+ * frame writes the windows that settled */
+static void td_tri(const float* v) {
+    if (s_tdOn < 0) td_init();
+    if (s_tdOn <= 0) return;
+    const uint32_t f = s_tdTick.load(std::memory_order_relaxed);
+    if (f != s_tdFrame) {
+        s_tdFrame = f;
+        if (!s_td.dirty.empty()) td_flush();
+    }
+    const int flags = (int)v[11];
+    if (!(flags & 1) || (flags & (8 | 64 | 128 | 256 | 1024))) return;   /* as trep_tri: textured; not a copy of VRAM, a letter, a grate */
+    const int iy = (int)v[9], iz = (int)v[10];
+    if (((iy >> 10) & 31) || ((iz >> 10) & 31)) return;                 /* a texture window (repeat): the game takes no picture there */
+    float umin = v[2], umax = v[2], vmin = v[3], vmax = v[3];
+    for (int i = 1; i < 3; i++) {
+        const float u = v[i * VERT_FLOATS + 2], w = v[i * VERT_FLOATS + 3];
+        umin = u < umin ? u : umin; umax = u > umax ? u : umax; vmin = w < vmin ? w : vmin; vmax = w > vmax ? w : vmax;
+    }
+    DcTdWin t;
+    dc_td_span(umin, umax, &t.u0, &t.u1);
+    dc_td_span(vmin, vmax, &t.v0, &t.v1);
+    if (t.u0 == t.u1 && t.v0 == t.v1) return;                           /* one texel: a colour, not a picture */
+    const unsigned short* vr = td_vram();
+    auto key = [vr](uint64_t pg, const DcTdWin& w) {
+        return trep_key_vram(vr, (int)(pg >> 32), (int)(pg >> 16) & 0xFFFF, (int)pg & 0xFFFF, w.u0, w.v0, w.u1, w.v1);
+    };
+    s_td.tri(DcTexDump::page_of((int)v[8], iy & 0x3FF, iz & 0x1FF), t, dc_tex_epoch_now(), s_tdFrame, key);
+}
+
 static void trep_tri(const float* v, float* rv) {
     if (s_repOvSlot >= 0) {                                           /* 05.10 ночь (2): треугольник меша из mods */
         for (int i = 0; i < 3; i++) {
@@ -6628,6 +6833,7 @@ static void trep_tri(const float* v, float* rv) {
             for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + vb); }
         }
     }
+    if (s_tdOn) td_tri(v);                                            /* 01.12.2026: texdump - the game's textures as PNG */
     if (s_trepOn < 0) trep_load_index();
     if (s_trepOn <= 0) return;
     const int flags = (int)v[11];
@@ -9474,6 +9680,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const VkPipeline  BG = (msN > 1) ? s_bgPipeMS : s_bgPipe;
 
     trep_frame_prepare();     /* 05.10: образы текстур PNG из mods, декодированных к этому кадру (до записи команд) */
+    s_tdTick.fetch_add(1, std::memory_order_relaxed);   /* 01.12.2026: texdump - a frame; its windows are written on the emulation thread (td_tri) */
     cmdBegin();
     pp_ts_reset();
     pp_ts(3);                 /* 09.10: начало кадра на GPU (DC_VK_STAGES) */

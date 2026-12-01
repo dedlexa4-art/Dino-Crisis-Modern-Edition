@@ -88,6 +88,11 @@ the old one kept as input.ini.bak.
 Remove the game: Uninstall.exe in its folder (the saves and mods there go too).
 Mods: the mods folder next to DinoCrisisME.exe, made with Dino Crisis ME
 Studio (separate download). A downloaded mod: its folder into mods.
+Textures without Studio: make a folder texdump next to DinoCrisisME.exe
+and play: the game writes each texture it draws to texdump\textures with
+its line of index.txt. Copy that textures folder into mods (or into
+mods\<pack>\ with a mod.json) and draw over the PNGs, keeping their
+names, 2 or 4 times bigger.
 
 Dino Crisis belongs to Capcom. This is a fan mod, not made or endorsed by
 Capcom. Mod: MIT (LICENSE.txt). Recompiler framework: PolyForm

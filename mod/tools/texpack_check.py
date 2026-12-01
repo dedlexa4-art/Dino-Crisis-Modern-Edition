@@ -23,8 +23,9 @@ a word, and nothing tells how well a picture fits the game. This tool says it:
 
 PACK - a folder with textures\\index.txt and / or screens\\index.txt (the game's mods folder, a package in it,
 data\\mods_view), an index.txt itself, or a mods folder whose packages (subfolders with mod.json) are checked one by one.
---originals - the textures exported from the game (Dino Crisis ME Studio, source\\textures): a PNG of the pack is matched
-to its original by the same path under that folder, else by the same file name where it is unique. Pillow is used when it
+--originals - the textures exported from the game: texdump\\textures, which the game writes itself (a folder texdump
+next to DinoCrisisME.exe), or source\\textures of Dino Crisis ME Studio. A PNG of the pack is matched to its original by
+the same path under that folder, else by the same file name where it is unique. Pillow is used when it
 is installed (pip install pillow - many times faster), else the PNGs are decoded here. Exit code 1 on errors (--strict:
 on warnings too).
 """
@@ -548,7 +549,8 @@ KINDS = (('index', 'index lines'), ('duplicates', 'duplicates'), ('scale', 'scal
 def main(argv):
     ap = argparse.ArgumentParser(description='A review of an HD texture pack for Dino Crisis ME (see the top of the file).')
     ap.add_argument('packs', nargs='+', help='a pack folder, a mods folder with packages, or an index.txt')
-    ap.add_argument('--originals', help='the textures exported from the game (Dino Crisis ME Studio: source\\textures)')
+    ap.add_argument('--originals', help='the textures exported from the game: texdump\\textures (the game writes '
+                                        'them) or source\\textures of Dino Crisis ME Studio')
     ap.add_argument('--csv', help='write a line per texture here')
     ap.add_argument('--all', action='store_true', help='every warning, not the first 20 of a kind')
     ap.add_argument('--strict', action='store_true', help='exit code 1 on warnings too')

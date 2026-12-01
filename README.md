@@ -38,6 +38,7 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Smooth 2D screens, pictures and videos (`gfx.screenfilter` in `data\dc_user.cfg`, 0 - pixel by pixel as before; `gfx.screensharp` 0..1 - how crisp)
 - Light without bands in dark gradients, flashes that no longer press a surface into one flat colour, and shading of the corners that leaves the added light alone (`DC_DITHER=0`, `DC_LIGHT_SOFT=0` and `DC_AO_LIT=0` turn them off)
 - Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](https://github.com/Rotmill/Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
+- Textures exported by the game itself, without Studio: a folder `texdump` next to `DinoCrisisME.exe` (or `DC_TEX_DUMP=1`) - each texture the game draws goes to `texdump\textures\<room>\` as a PNG with its line of `index.txt`, ready to draw over and put into `mods`; `mod/tools/texpack_check.py` takes that folder as the originals
 
 ## How it works
 
