@@ -305,6 +305,30 @@ vec3 lightAdd(const vec3 base, const vec3 add) {
     const vec3 lin = 0.6 * room, rest = max(room - lin, vec3(1e-3));
     return min(base + min(add, lin) + rest * (vec3(1.0) - exp(-max(add - lin, vec3(0.0)) / rest)), vec3(255.0));
 }
+// 30.11.2026: ONE BILINEAR TAP of the game's texture at uv (texel units) - after the palette, transparent texels out of the
+// weights (DuckStation "Bilinear"). The four texels stay inside lim (umin, umax, vmin, vmax: the polygon's UV rectangle), the
+// blend is squeezed by wd (1 - plain bilinear). Adds colour x weight and the weight; keeps the heaviest texel (its semi bit).
+void texTap(const vec2 uv, const ivec4 lim, const float wd, const int iy, const int iz, const int tp,
+            inout vec3 acc, inout float ws, inout uint dom, inout float wdom) {
+    const vec2 f = uv - 0.5;
+    const ivec2 i0 = ivec2(floor(f));
+    vec2 d = fract(f);
+    if (wd < 1.0) d = clamp((d - 0.5) / wd + 0.5, 0.0, 1.0);
+    const int u0 = clamp(i0.x, lim.x, lim.y), u1 = clamp(i0.x + 1, lim.x, lim.y);
+    const int v0 = clamp(i0.y, lim.z, lim.w), v1 = clamp(i0.y + 1, lim.z, lim.w);
+    const uint t00 = sampleWin(u0, v0, iy, iz, tp), t10 = sampleWin(u1, v0, iy, iz, tp);
+    const uint t01 = sampleWin(u0, v1, iy, iz, tp), t11 = sampleWin(u1, v1, iy, iz, tp);
+    const float w00 = (1.0 - d.x) * (1.0 - d.y) * (t00 != 0u ? 1.0 : 0.0);
+    const float w10 = d.x * (1.0 - d.y)         * (t10 != 0u ? 1.0 : 0.0);
+    const float w01 = (1.0 - d.x) * d.y         * (t01 != 0u ? 1.0 : 0.0);
+    const float w11 = d.x * d.y                 * (t11 != 0u ? 1.0 : 0.0);
+    acc += t5to8(t00) * w00 + t5to8(t10) * w10 + t5to8(t01) * w01 + t5to8(t11) * w11;
+    ws += w00 + w10 + w01 + w11;
+    if (w00 > wdom) { dom = t00; wdom = w00; }
+    if (w10 > wdom) { dom = t10; wdom = w10; }
+    if (w01 > wdom) { dom = t01; wdom = w01; }
+    if (w11 > wdom) { dom = t11; wdom = w11; }
+}
 
 // FINE MESH ONLY (14.09.2026 evening): is texel (u,v) inside the dither
 // checker zone? An opaque texel with >= 2 transparent 4-neighbours (the
@@ -693,9 +717,32 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
         } else
 #endif
         {
+#ifndef DC_FX_PASS
+        // 30.11.2026: SMOOTH 2D SCREENS AND VIDEOS (gfx.screenfilter - params.w bit 32768, crispness gfx.screensharp - bits
+        // 16..19). The title, the menus, the pictures and the videos the game puts into VRAM whole were taken pixel by pixel:
+        // at 4K a pixel of the PS1 became a square of 9 x 9. Now bilinear inside the blit's rectangle (trep_tri: x0 and x1 in
+        // the number -1 - code, y0 + 1 and y1 + 1 in the place), the blend squeezed towards the pixel border as with textures
+        const int pwt = int(pc.params.w + 0.5);
+        if ((pwt & 32768) != 0 && v_rep < 0 && v_repuv.x > 0.5) {
+            const int L = -1 - v_rep;
+            const ivec4 r = ivec4(L & 1023, (L >> 10) & 1023, int(v_repuv.x + 0.5) - 1, int(v_repuv.y + 0.5) - 1);
+            const vec2 f = g_uv - 0.5;
+            const ivec2 i0 = ivec2(floor(f));
+            vec2 d = fract(f);
+            const float wd = clamp(max(1.0 - 0.85 * float((pwt >> 16) & 15) / 15.0, max(length(g_dUx), length(g_dUy))),
+                                   0.05, 1.0);
+            if (wd < 1.0) d = clamp((d - 0.5) / wd + 0.5, 0.0, 1.0);
+            const int x0 = clamp(i0.x, r.x, r.y), x1 = clamp(i0.x + 1, r.x, r.y);
+            const int y0 = clamp(i0.y, r.z, r.w), y1 = clamp(i0.y + 1, r.z, r.w);
+            rgb8 = mix(mix(t5to8(vramFetch(x0, y0)), t5to8(vramFetch(x1, y0)), d.x),
+                       mix(t5to8(vramFetch(x0, y1)), t5to8(vramFetch(x1, y1)), d.x), d.y);
+        } else
+#endif
+        {
         uint texel = vramFetch(int(g_uv.x), int(g_uv.y));
         rgb8 = vec3(float(texel & 31u), float((texel >> 5) & 31u),
                     float((texel >> 10) & 31u)) * 8.0;
+        }
         }
     } else if ((flags & F_TEXTURED) != 0) {
         int iy = v_info.y, iz = v_info.z;
@@ -804,46 +851,38 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
         } else if (tex_filter) {
             // DuckStation "Bilinear": filter AFTER palette decode, masking
             // fully-transparent texels out of the weight sum.
-            float fu = g_uv.x - 0.5, fv = g_uv.y - 0.5;
-            int u0 = int(floor(fu)), v0 = int(floor(fv));
-            float du = fract(fu), dv = fract(fv);
-            int u1 = u0 + 1, v1 = v0 + 1;
+            // 30.11.2026: the tap itself - texTap; here its rectangle, crispness and how many taps
+            ivec4 lim = ivec4(-1048576, 1048576, -1048576, 1048576);   // no rectangle: nothing to keep inside
+            float wd = 1.0;
+            vec2 ax = vec2(0.0);
+            int n = 1;
 #ifndef DC_FX_PASS
             // 30.11.2026: NO EDGE BLENDING - the four texels stay inside the polygon's UV rectangle (gpu_vk_raster.cpp trep_tri
             // puts it where a picture from mods would go: umin, umax, vmin in the number -1 - code, vmax + 1 in the place): an
             // edge texel is repeated instead of mixing in the neighbouring picture of the texture page - no coloured seams
             if (v_rep < 0 && v_repuv.x > 0.5) {
-                const int L = -1 - v_rep, vmx = int(v_repuv.x + 0.5) - 1;
-                u0 = clamp(u0, L & 255, (L >> 8) & 255); u1 = clamp(u1, L & 255, (L >> 8) & 255);
-                v0 = clamp(v0, (L >> 16) & 255, vmx); v1 = clamp(v1, (L >> 16) & 255, vmx);
+                const int L = -1 - v_rep;
+                lim = ivec4(L & 255, (L >> 8) & 255, (L >> 16) & 255, int(v_repuv.x + 0.5) - 1);
             }
+            const float lx = length(g_dUx), ly = length(g_dUy), lmax = max(lx, ly);   // texels of the game in a pixel
             // 30.11.2026: CRISPNESS (gfx.texsharp, bits 11..14): the blend between texels is squeezed towards their border -
             // the middle of a texel stays even, the step between texels stays smooth; never narrower than a pixel (where a
             // pixel covers a texel or more - plain bilinear, no shimmer)
             const float tsh = float((pw >> 11) & 15) / 15.0;
-            if (tsh > 0.0) {
-                const float wd = clamp(max(1.0 - 0.85 * tsh, max(length(g_dUx), length(g_dUy))), 0.05, 1.0);
-                du = clamp((du - 0.5) / wd + 0.5, 0.0, 1.0);
-                dv = clamp((dv - 0.5) / wd + 0.5, 0.0, 1.0);
-            }
+            if (tsh > 0.0) wd = clamp(max(1.0 - 0.85 * tsh, lmax), 0.05, 1.0);
+            // 30.11.2026: FAR AWAY (bit 2097152, DC_TEX_FAR=0 - one tap): a pixel covers more than a texel - the floor ahead at a
+            // slant, distant walls. The game's textures have no mip levels, so one tap skipped texels and the picture crawled
+            // as the camera moved; now up to four taps along the long side of the pixel's footprint, a texel apart, averaged
+            if ((pw & 2097152) != 0 && lmax > 1.0) { ax = (lx >= ly) ? g_dUx : g_dUy; n = min(int(ceil(lmax)), 4); }
 #endif
-            uint t00 = sampleWin(u0, v0, iy, iz, v_info.x);
-            uint t10 = sampleWin(u1, v0, iy, iz, v_info.x);
-            uint t01 = sampleWin(u0, v1, iy, iz, v_info.x);
-            uint t11 = sampleWin(u1, v1, iy, iz, v_info.x);
-            float w00 = (1.0 - du) * (1.0 - dv) * (t00 != 0u ? 1.0 : 0.0);
-            float w10 = du * (1.0 - dv)         * (t10 != 0u ? 1.0 : 0.0);
-            float w01 = (1.0 - du) * dv         * (t01 != 0u ? 1.0 : 0.0);
-            float w11 = du * dv                 * (t11 != 0u ? 1.0 : 0.0);
-            float ws = w00 + w10 + w01 + w11;
-            if (ws < 0.25) return false;              // mostly transparent
-            t8 = (t5to8(t00) * w00 + t5to8(t10) * w10 +
-                  t5to8(t01) * w01 + t5to8(t11) * w11) / ws;
+            vec3 acc = vec3(0.0);
+            float ws = 0.0, wdom = -1.0;
+            uint dom = 0u;
+            for (int k = 0; k < n; k++)
+                texTap(g_uv + ax * ((float(k) + 0.5) / float(n) - 0.5), lim, wd, iy, iz, v_info.x, acc, ws, dom, wdom);
+            if (ws < 0.25 * float(n)) return false;   // mostly transparent
+            t8 = acc / ws;
             // semi bit from the dominant contributor
-            uint dom = t00; float wd = w00;
-            if (w10 > wd) { dom = t10; wd = w10; }
-            if (w01 > wd) { dom = t01; wd = w01; }
-            if (w11 > wd) { dom = t11; wd = w11; }
             texel_blend = (dom & 0x8000u) != 0u;
         } else {
             vec2 tuv = texelUV();
@@ -1317,6 +1356,8 @@ void main() {
             rgb8 = vec3(40.0, 40.0, 220.0);        // глубины нет — тень сюда лечь не может
         }
     }
+    // 30.11.2026: the room's light on the texel, its lamps' shadows taken - what SSAO is for (the share at the output)
+    const vec3 litBase = rgb8;
 
     // ===== ЛУННЫЙ СВЕТ (25.09 вечер, игрок: «сделай во всех 13 комнатах слабый директион свет») =====
     // Направленный источник на бесконечности (pt_renderer.c, луна в комнатах с небом): поверхность, обращённая к луне,
@@ -1600,6 +1641,17 @@ void main() {
     }
 #endif
 
+#if !defined(DC_FX_PASS) && !defined(DC_LEAN)
+    // 30.11.2026: SSAO DARKENS THE ROOM'S LIGHT, NOT THE LIGHT ADDED ON TOP (params.w bit 1048576, DC_AO_LIT=0 - all of the
+    // pixel, as before). The moon, flashes, light of the glowing textures, highlights and reflections went dark in corners
+    // with the rest. The share of the room's light in the pixel goes into the mask's share (aoMaskOut); dc_ssao_comp takes
+    // mix(1, ao, share) - so the pixel becomes room light x ao + the added light. At least 0.02: the mask 0.5 + 0.5 x share
+    // stays clear of 0.5, the border between 3D and the flat interface (dc_ssao_z: m >= 0.5)
+    if ((int(pc.params.w + 0.5) & 1048576) != 0) {
+        const vec3 LWa = vec3(0.299, 0.587, 0.114);
+        g_aoCell *= clamp(dot(litBase, LWa) / max(dot(rgb8, LWa), 1e-3), 0.02, 1.0);
+    }
+#endif
     if ((int(pc.params.w + 0.5) & 1) != 0) {
         // true colour: full 8-bit output, no 5-bit quantization
 #ifndef DC_FX_PASS

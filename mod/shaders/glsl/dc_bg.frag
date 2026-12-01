@@ -5,13 +5,35 @@ layout(binding = 0) uniform usampler2D vramTex;
 layout(location = 0) in vec2 v_uv;
 layout(push_constant) uniform PC { vec4 view; vec4 params; } pc;
 layout(location = 0) out vec4 out_color;
+vec3 px(int x, int y) {
+    uint t = texelFetch(vramTex, ivec2(x & 1023, y & 511), 0).r;
+    return vec3(float(t & 31u), float((t >> 5) & 31u), float((t >> 10) & 31u)) / 31.0;
+}
 void main() {
+    // 30.11.2026: the VRAM point of this pixel and how many VRAM pixels a pixel covers - here, before the discard below
+    const vec2 p = pc.view.xy + v_uv * pc.view.zw;
+    const float tpp = max(length(dFdx(p)), length(dFdy(p)));
     // outside the display region (only reachable when the vertex stage
     // squeezes the triangle): leave the cleared black — the side bars
     if (v_uv.x > 1.0 || v_uv.y > 1.0) discard;
-    int x = int(pc.view.x + v_uv.x * pc.view.z);
-    int y = int(pc.view.y + v_uv.y * pc.view.w);
-    uint t = texelFetch(vramTex, ivec2(x & 1023, y & 511), 0).r;
-    vec3 c = vec3(float(t & 31u), float((t >> 5) & 31u), float((t >> 10) & 31u)) / 31.0;
+    const int pw = int(pc.params.w + 0.5);
+    vec3 c;
+    if ((pw & 32768) != 0) {
+        // 30.11.2026: SMOOTH 2D (gfx.screenfilter, the flags of the raster - params.w bit 32768): bilinear inside the display
+        // region, the blend squeezed towards the pixel border (gfx.screensharp, bits 16..19) - as the screens drawn by the
+        // raster (dc_raster.frag F_TWIN); a PS1 pixel at 4K is no longer a square of 9 x 9
+        const vec2 f = p - 0.5;
+        const ivec2 i0 = ivec2(floor(f));
+        vec2 d = fract(f);
+        const float wd = clamp(max(1.0 - 0.85 * float((pw >> 16) & 15) / 15.0, tpp), 0.05, 1.0);
+        if (wd < 1.0) d = clamp((d - 0.5) / wd + 0.5, 0.0, 1.0);
+        const ivec2 lo = ivec2(pc.view.xy), hi = ivec2(pc.view.xy + pc.view.zw) - 1;
+        const ivec2 a = clamp(i0, lo, hi), b = clamp(i0 + 1, lo, hi);
+        c = mix(mix(px(a.x, a.y), px(b.x, a.y), d.x), mix(px(a.x, b.y), px(b.x, b.y), d.x), d.y);
+    } else {
+        int x = int(pc.view.x + v_uv.x * pc.view.z);
+        int y = int(pc.view.y + v_uv.y * pc.view.w);
+        c = px(x, y);
+    }
     out_color = vec4(c, 1.0);
 }

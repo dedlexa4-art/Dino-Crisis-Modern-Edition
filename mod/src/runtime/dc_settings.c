@@ -1504,6 +1504,8 @@ static struct { const char *id; float v, lo, hi; } s_extra[] = {
     { "gfx.texfilter", 1.0f,  0.f, 1.f },   /* the game's textures: 0 - their own sharp texels, 1 - smooth, without seams */
     { "gfx.texsharp",  0.35f, 0.f, 1.f },   /* how crisp the smooth texels are: 0 - soft (bilinear) ... 1 - crisp */
     { "gfx.sharpen",   0.35f, 0.f, 1.f },   /* sharpening of the 3D picture (contrast adaptive): 0 - off ... 1 - strongest */
+    { "gfx.screenfilter", 1.0f, 0.f, 1.f }, /* 2D screens, pictures, videos: 1 - smooth, 0 - pixel by pixel */
+    { "gfx.screensharp",  0.5f, 0.f, 1.f }, /* how crisp the smooth 2D is: 0 - soft ... 1 - crisp */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {

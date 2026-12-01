@@ -3553,6 +3553,21 @@ static int tex_sharp_level(void) {                 /* 0 .. 15 */
     const int l = (int)(s * 15.f + 0.5f);
     return l < 0 ? 0 : l > 15 ? 15 : l;
 }
+/* 30.11.2026: SMOOTH 2D SCREENS AND VIDEOS - the title, menus, pictures and video frames the game puts into VRAM whole (blits,
+ * dc_raster.frag F_TWIN; the background pass dc_bg.frag): gfx.screenfilter (1 - smooth, 0 - pixel by pixel as before) and
+ * gfx.screensharp 0..1 (how crisp) in dc_user.cfg; DC_SCREEN_FILTER / DC_SCREEN_SHARP in the environment win (a test) */
+static int screen_filter_on(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_SCREEN_FILTER"); env = (e && *e) ? (*e == '1' ? 1 : 0) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("gfx.screenfilter", 1.f) >= 0.5f ? 1 : 0);
+}
+static int screen_sharp_level(void) {              /* 0 .. 15 */
+    static float env = -2.f;
+    if (env == -2.f) { const char* e = getenv("DC_SCREEN_SHARP"); env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float s = env >= 0.f ? env : dc_cfg_extra("gfx.screensharp", 0.5f);
+    const int l = (int)(s * 15.f + 0.5f);
+    return l < 0 ? 0 : l > 15 ? 15 : l;
+}
 /* флаги растра (истинный цвет, фильтр, округление UV) — те же, что у основного прохода */
 static float fx_pc7(void) {
     static int tc = -1, us = -1;
@@ -6587,23 +6602,31 @@ static void trep_tri(const float* v, float* rv) {
      * it can show, umin..umax / vmin..vmax (the far edge of a polygon is not drawn - its texel is the one before). Without a
      * picture from mods its number and place are free: the number (a flat int in the shader, exact) carries
      * -1 - (umin + 256 umax + 65536 vmin) - still below 0, "no picture"; the place's u carries vmax + 1 (0 - no rectangle),
-     * small enough to come through the interpolation whole */
-    if (((int)v[11] & (1 | 8)) == 1) {
+     * small enough to come through the interpolation whole.
+     * 30.11.2026: A BLIT (a screen, a picture, a video frame put into VRAM whole) - its rectangle in VRAM for the smooth 2D
+     * screens (gfx.screenfilter): -1 - (x0 + 1024 x1) in the number, y0 + 1 and y1 + 1 in the place's u and v */
+    if ((int)v[11] & (1 | 8)) {
         float u0 = v[2], u1 = v[2], w0 = v[3], w1 = v[3];
         for (int i = 1; i < 3; i++) {
             const float u = v[i * VERT_FLOATS + 2], w = v[i * VERT_FLOATS + 3];
             u0 = u < u0 ? u : u0; u1 = u > u1 ? u : u1; w0 = w < w0 ? w : w0; w1 = w > w1 ? w : w1;
         }
-        auto lim = [](float lo, float hi, int* a, int* b) {
+        auto lim = [](float lo, float hi, int top, int* a, int* b) {
             int x = (int)floorf(lo + 0.01f), y = (int)ceilf(hi - 0.01f) - 1;
-            x = x < 0 ? 0 : x > 255 ? 255 : x;
-            y = y < x ? x : y > 255 ? 255 : y;
+            x = x < 0 ? 0 : x > top ? top : x;
+            y = y < x ? x : y > top ? top : y;
             *a = x; *b = y;
         };
         int ua, ub, va, vb;
-        lim(u0, u1, &ua, &ub); lim(w0, w1, &va, &vb);
-        const float code = (float)(-1 - (ua + 256 * ub + 65536 * va));   /* exact in a float: |code| <= 2^24 */
-        for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + vb); }
+        if ((int)v[11] & 8) {                                         /* a blit: VRAM coordinates */
+            lim(u0, u1, 1023, &ua, &ub); lim(w0, w1, 511, &va, &vb);
+            const float code = (float)(-1 - (ua + 1024 * ub));        /* exact: |code| <= 2^20 */
+            for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + va); rv[i * 4 + 2] = (float)(1 + vb); }
+        } else {                                                      /* a textured polygon: texels of its page */
+            lim(u0, u1, 255, &ua, &ub); lim(w0, w1, 255, &va, &vb);
+            const float code = (float)(-1 - (ua + 256 * ub + 65536 * va));   /* exact in a float: |code| <= 2^24 */
+            for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + vb); }
+        }
     }
     if (s_trepOn < 0) trep_load_index();
     if (s_trepOn <= 0) return;
@@ -9793,10 +9816,18 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     static int s_dither = -1, s_lsoft = -1;
     if (s_dither < 0) { const char* e = getenv("DC_DITHER"); s_dither = (e && *e == '0') ? 0 : 1;
                         e = getenv("DC_LIGHT_SOFT"); s_lsoft = (e && *e == '0') ? 0 : 1; }
+    /* 30.11.2026 (3): bit 32768 - smooth 2D screens and videos, bits 16..19 their crispness (screen_filter_on; the background
+     * pass gets the same word); bit 1048576 - SSAO only on the room's light, not on the light added on top (DC_AO_LIT=0 - on
+     * all of the pixel, as before); bit 2097152 - far away several taps along the pixel's footprint (DC_TEX_FAR=0 - one) */
+    static int s_aolit = -1, s_texfar = -1;
+    if (s_aolit < 0) { const char* e = getenv("DC_AO_LIT"); s_aolit = (e && *e == '0') ? 0 : 1;
+                       e = getenv("DC_TEX_FAR"); s_texfar = (e && *e == '0') ? 0 : 1; }
+    const int s_scr_filter = screen_filter_on(), s_scr_sharp = s_scr_filter ? screen_sharp_level() : 0;
     float pc[8] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH,
                     0.f, body_fade, s_fade_cell,
                     (float)(s_true_color + 2 * s_tex_filter + 4 * s_dbg_prim + 64 * s_uv_snap + 512 * s_dither + 1024 * s_lsoft +
-                            2048 * s_tex_sharp) };
+                            2048 * s_tex_sharp + 32768 * s_scr_filter + 65536 * s_scr_sharp + 1048576 * s_aolit +
+                            2097152 * s_texfar) };
     /* Background pass: blit the back buffer (the just-composed current
      * frame) as the base image so uploaded/copied content the prim stream
      * never carries (menu image, HUD panels) appears. Opaque untextured

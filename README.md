@@ -34,8 +34,9 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Aim assist on the gamepad: the stick turns the aim slower while the crosshair is on an enemy (`cam.aimassist` in `data\dc_user.cfg`, 0 - off)
 - Vibration of the gamepad, as the game drives the DualShock: on or off in the game's own OPTION screen, strength `inp.rumble` in `data\dc_user.cfg`
 - Shot kick: the camera jumps up a little with each shot, harder for the shotgun and the grenade gun (`cam.recoil` in `data\dc_user.cfg`, 0 - off)
-- Smooth textures: the game's texels are filtered without seams between neighbouring textures (`gfx.texfilter` in `data\dc_user.cfg`, 0 - the original sharp texels; `gfx.texsharp` 0..1 - how crisp), and the picture is sharpened (`gfx.sharpen`, 0 - off)
-- Light without bands in dark gradients, and flashes that no longer press a surface into one flat colour (`DC_DITHER=0` and `DC_LIGHT_SOFT=0` turn them off)
+- Smooth textures: the game's texels are filtered without seams between neighbouring textures (`gfx.texfilter` in `data\dc_user.cfg`, 0 - the original sharp texels; `gfx.texsharp` 0..1 - how crisp), distant ones do not crawl as the camera moves (`DC_TEX_FAR=0` - as before), and the picture is sharpened (`gfx.sharpen`, 0 - off)
+- Smooth 2D screens, pictures and videos (`gfx.screenfilter` in `data\dc_user.cfg`, 0 - pixel by pixel as before; `gfx.screensharp` 0..1 - how crisp)
+- Light without bands in dark gradients, flashes that no longer press a surface into one flat colour, and shading of the corners that leaves the added light alone (`DC_DITHER=0`, `DC_LIGHT_SOFT=0` and `DC_AO_LIT=0` turn them off)
 - Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](https://github.com/Rotmill/Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
 
 ## How it works
