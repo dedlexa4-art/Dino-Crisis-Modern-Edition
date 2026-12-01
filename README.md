@@ -34,11 +34,12 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Aim assist on the gamepad: the stick turns the aim slower while the crosshair is on an enemy (`cam.aimassist` in `data\dc_user.cfg`, 0 - off)
 - Vibration of the gamepad, as the game drives the DualShock: on or off in the game's own OPTION screen, strength `inp.rumble` in `data\dc_user.cfg`
 - Shot kick: the camera jumps up a little with each shot, harder for the shotgun and the grenade gun (`cam.recoil` in `data\dc_user.cfg`, 0 - off)
-- Smooth textures: the game's texels are filtered without seams between neighbouring textures (`gfx.texfilter` in `data\dc_user.cfg`, 0 - the original sharp texels; `gfx.texsharp` 0..1 - how crisp), distant ones do not crawl as the camera moves (`DC_TEX_FAR=0` - as before), and the picture is sharpened (`gfx.sharpen`, 0 - off)
-- Smooth 2D screens, pictures and videos (`gfx.screenfilter` in `data\dc_user.cfg`, 0 - pixel by pixel as before; `gfx.screensharp` 0..1 - how crisp)
-- Light without bands in dark gradients, flashes that no longer press a surface into one flat colour, and shading of the corners that leaves the added light alone (`DC_DITHER=0`, `DC_LIGHT_SOFT=0` and `DC_AO_LIT=0` turn them off)
+- Smooth textures: the game's texels are filtered without seams between neighbouring textures, distant ones do not crawl as the camera moves, and the picture is sharpened (Modern Options > Graphics > Experimental: Smooth Textures, Texture Crispness, Steady Distant Textures, Sharpening)
+- Smooth 2D screens, pictures and videos (Modern Options > Graphics > Experimental: Smooth Screens and Videos, Screen Crispness)
+- Light without bands in dark gradients, flashes that no longer press a surface into one flat colour, and shading of the corners that leaves the added light alone (Modern Options > Graphics > Experimental: Dithering, Soft Highlights, Shade Room Light Only)
+- Anisotropic filtering of the HD textures from mods (Modern Options > Graphics > Experimental: Anisotropic Filtering, after a restart). The settings of that page are kept in `data\dc_user.cfg` (`gfx.texfilter`, `gfx.texsharp`, `gfx.texfar`, `gfx.sharpen`, `gfx.screenfilter`, `gfx.screensharp`, `gfx.dither`, `gfx.lightsoft`, `gfx.aolit`, `gfx.aniso`, `mods.texdump`); the `DC_*` variables of the environment win over them, for tests
 - Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](https://github.com/Rotmill/Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
-- Textures exported by the game itself, without Studio: a folder `texdump` next to `DinoCrisisME.exe` (or `DC_TEX_DUMP=1`) - each texture the game draws goes to `texdump\textures\<room>\` as a PNG with its line of `index.txt`, ready to draw over and put into `mods`; `mod/tools/texpack_check.py` takes that folder as the originals
+- Textures exported by the game itself, without Studio: Modern Options > Graphics > Experimental > Export Game Textures (or `DC_TEX_DUMP=1`) - each texture the game draws goes to `texdump\textures\<room>\` next to `DinoCrisisME.exe` as a PNG with its line of `index.txt`, ready to draw over and put into `mods`; `mod/tools/texpack_check.py` takes that folder as the originals
 
 ## How it works
 

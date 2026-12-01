@@ -1250,6 +1250,148 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller" },
     { "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller",
       "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller" },
+    /* 01.12.2026: the subpage GRAPHICS > Experimental - the settings of the mod's renderer (s_mine below). Its strings are not
+     * in the menu atlas, so the subpage is drawn by the text menu (dc_menu_draw) */
+    { "TEXTURES & PICTURE", "ТЕКСТУРЫ И КАРТИНКА", "TEXTUREN & BILD", "TEXTURAS E IMAGEN", "TEXTURES ET IMAGE",
+      "TEXTURAS E IMAGEM", "テクスチャと映像", "纹理与画质", "TEXTURE E IMMAGINE", "الخامات والصورة" },
+    { "Game Textures", "Текстуры игры", "Spieltexturen", "Texturas del juego", "Textures du jeu", "Texturas do jogo",
+      "ゲームのテクスチャ", "游戏纹理", "Texture del gioco", "خامات اللعبة" },
+    { "Smooth Textures", "Сглаживание текстур", "Glatte Texturen", "Texturas suavizadas", "Textures lissées",
+      "Texturas suavizadas", "テクスチャのスムージング", "纹理平滑", "Texture levigate", "تنعيم الخامات" },
+    { "The game's textures are filtered smoothly, without seams between neighbours. Off: the original sharp texels",
+      "Текстуры игры фильтруются плавно, без швов между соседями. Выкл - исходные чёткие тексели",
+      "Die Texturen des Spiels werden weich gefiltert, ohne Nähte zwischen Nachbarn. Aus: die ursprünglichen scharfen Texel",
+      "Las texturas del juego se filtran con suavidad, sin costuras entre vecinas. No: los téxeles nítidos originales",
+      "Les textures du jeu sont filtrées en douceur, sans coutures entre voisines. Non : les texels nets d'origine",
+      "As texturas do jogo são filtradas suavemente, sem emendas entre vizinhas. Não: os texels nítidos originais",
+      "ゲームのテクスチャを継ぎ目なく滑らかに補間します。オフ:元のくっきりしたテクセル",
+      "平滑过滤游戏纹理，相邻纹理之间没有接缝。关：原始清晰的纹素",
+      "Le texture del gioco vengono filtrate in modo morbido, senza giunture tra vicine. No: i texel nitidi originali",
+      "تُرشَّح خامات اللعبة بنعومة دون فواصل بين المتجاورات. إيقاف: البكسلات الحادة الأصلية" },
+    { "Texture Crispness", "Чёткость текстур", "Texturschärfe", "Nitidez de texturas", "Netteté des textures",
+      "Nitidez das texturas", "テクスチャのくっきり度", "纹理清晰度", "Nitidezza texture", "حدة الخامات" },
+    { "How crisp the smooth textures are: 0% soft, 100% crisp",
+      "Насколько чёткие сглаженные текстуры: 0% - мягкие, 100% - чёткие",
+      "Wie scharf die geglätteten Texturen sind: 0% weich, 100% scharf",
+      "Nitidez de las texturas suavizadas: 0% suave, 100% nítida",
+      "Netteté des textures lissées : 0% douces, 100% nettes",
+      "Nitidez das texturas suavizadas: 0% suave, 100% nítida",
+      "スムージングしたテクスチャのくっきり度。0%:やわらか、100%:くっきり",
+      "平滑纹理的清晰程度：0% 柔和，100% 清晰",
+      "Quanto sono nitide le texture levigate: 0% morbide, 100% nitide",
+      "مدى حدة الخامات المنعّمة: 0% ناعمة، 100% حادة" },
+    { "Steady Distant Textures", "Стабильные дальние текстуры", "Ruhige ferne Texturen", "Texturas lejanas estables",
+      "Textures lointaines stables", "Texturas distantes estáveis", "遠景テクスチャのちらつき防止", "远处纹理稳定",
+      "Texture lontane stabili", "ثبات الخامات البعيدة" },
+    { "Several samples along slanted floors and far walls, so they do not shimmer when the camera moves",
+      "Несколько выборок вдоль наклонного пола и дальних стен - они не мерцают, когда движется камера",
+      "Mehrere Abtastungen entlang schräger Böden und ferner Wände, damit sie bei Kamerabewegung nicht flimmern",
+      "Varias muestras a lo largo de suelos inclinados y paredes lejanas, para que no parpadeen al mover la cámara",
+      "Plusieurs échantillons le long des sols en biais et des murs lointains, pour qu'ils ne scintillent pas quand la caméra bouge",
+      "Várias amostras ao longo de pisos inclinados e paredes distantes, para que não cintilem quando a câmera se move",
+      "斜めの床や遠くの壁に沿って複数回サンプリングし、カメラ移動時のちらつきを防ぎます",
+      "沿倾斜地面和远处墙壁多次采样，镜头移动时不再闪烁",
+      "Più campioni lungo pavimenti inclinati e pareti lontane, così non tremolano quando la telecamera si muove",
+      "عدة عينات على امتداد الأرضيات المائلة والجدران البعيدة كي لا تومض عند تحرك الكاميرا" },
+    { "Screens and Videos", "Экраны и ролики", "Bildschirme und Videos", "Pantallas y vídeos", "Écrans et vidéos",
+      "Telas e vídeos", "画面とムービー", "画面与视频", "Schermate e video", "الشاشات والفيديو" },
+    { "Smooth Screens and Videos", "Сглаживание экранов и роликов", "Glatte Bildschirme und Videos",
+      "Pantallas y vídeos suavizados", "Écrans et vidéos lissés", "Telas e vídeos suavizados", "画面とムービーのスムージング",
+      "画面与视频平滑", "Schermate e video levigati", "تنعيم الشاشات والفيديو" },
+    { "The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before",
+      "Титульный экран, меню, картинки и ролики фильтруются плавно. Выкл - по пикселям, как раньше",
+      "Titelbild, Menüs, Bilder und Videos werden weich gefiltert. Aus: Pixel für Pixel wie bisher",
+      "La pantalla de título, los menús, las imágenes y los vídeos se filtran con suavidad. No: píxel a píxel, como antes",
+      "L'écran titre, les menus, les images et les vidéos sont filtrés en douceur. Non : pixel par pixel, comme avant",
+      "A tela de título, os menus, as imagens e os vídeos são filtrados suavemente. Não: pixel a pixel, como antes",
+      "タイトル、メニュー、画像、ムービーを滑らかに補間します。オフ:以前どおりピクセル単位",
+      "平滑过滤标题、菜单、图片和视频。关：与之前一样逐像素显示",
+      "Titolo, menu, immagini e video vengono filtrati in modo morbido. No: pixel per pixel, come prima",
+      "تُرشَّح شاشة العنوان والقوائم والصور والفيديو بنعومة. إيقاف: بكسلًا ببكسل كما في السابق" },
+    { "Screen Crispness", "Чёткость экранов", "Bildschirmschärfe", "Nitidez de pantallas", "Netteté des écrans",
+      "Nitidez das telas", "画面のくっきり度", "画面清晰度", "Nitidezza schermate", "حدة الشاشات" },
+    { "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
+      "Насколько чёткие сглаженные экраны и ролики: 0% - мягкие, 100% - чёткие",
+      "Wie scharf die geglätteten Bildschirme und Videos sind: 0% weich, 100% scharf",
+      "Nitidez de las pantallas y vídeos suavizados: 0% suave, 100% nítida",
+      "Netteté des écrans et vidéos lissés : 0% doux, 100% nets",
+      "Nitidez das telas e vídeos suavizados: 0% suave, 100% nítida",
+      "スムージングした画面とムービーのくっきり度。0%:やわらか、100%:くっきり",
+      "平滑画面和视频的清晰程度：0% 柔和，100% 清晰",
+      "Quanto sono nitidi schermate e video levigati: 0% morbidi, 100% nitidi",
+      "مدى حدة الشاشات والفيديو المنعّمة: 0% ناعمة، 100% حادة" },
+    { "Picture", "Картинка", "Bild", "Imagen", "Image", "Imagem", "映像", "画质", "Immagine", "الصورة" },
+    { "Sharpening", "Резкость", "Nachschärfen", "Enfoque", "Accentuation", "Nitidez", "シャープネス", "锐化", "Nitidezza",
+      "زيادة الحدة" },
+    { "Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are",
+      "Адаптивная по контрасту резкость 3D-картинки; интерфейс и текст не меняются",
+      "Kontrastadaptives Nachschärfen des 3D-Bildes; Oberfläche und Text bleiben unverändert",
+      "Enfoque adaptativo al contraste de la imagen 3D; la interfaz y el texto no cambian",
+      "Accentuation adaptative au contraste de l'image 3D ; l'interface et le texte restent inchangés",
+      "Nitidez adaptativa ao contraste da imagem 3D; a interface e o texto ficam como estão",
+      "3D映像をコントラストに応じてシャープにします。インターフェースと文字はそのまま",
+      "对 3D 画面进行对比度自适应锐化；界面和文字保持不变",
+      "Nitidezza adattiva al contrasto dell'immagine 3D; interfaccia e testo restano invariati",
+      "زيادة حدة الصورة ثلاثية الأبعاد بحسب التباين؛ تبقى الواجهة والنصوص كما هي" },
+    { "Dithering", "Дизеринг", "Dithering", "Tramado", "Tramage", "Pontilhado", "ディザリング", "抖动", "Dithering", "التنقيط" },
+    { "Removes banding in dark gradients of light and shadow", "Убирает полосы в тёмных переходах света и тени",
+      "Entfernt Streifen in dunklen Verläufen von Licht und Schatten", "Elimina las bandas en los degradados oscuros de luz y sombra",
+      "Supprime les bandes dans les dégradés sombres de lumière et d'ombre", "Remove as faixas nos gradientes escuros de luz e sombra",
+      "暗い光と影のグラデーションに出る縞を消します", "消除光影暗部渐变中的色带",
+      "Elimina le bande nei gradienti scuri di luce e ombra", "يزيل الأشرطة في التدرجات الداكنة للضوء والظل" },
+    { "Soft Highlights", "Мягкие блики", "Weiche Lichter", "Brillos suaves", "Reflets doux", "Brilhos suaves",
+      "ソフトハイライト", "柔和高光", "Luci morbide", "إضاءات ناعمة" },
+    { "Flashes, the moon and glowing panels roll off softly instead of burning a surface white",
+      "Вспышки, луна и светящиеся панели гаснут мягко, а не выжигают поверхность добела",
+      "Blitze, Mond und leuchtende Paneele klingen weich aus, statt eine Fläche weiß auszubrennen",
+      "Los destellos, la luna y los paneles luminosos se atenúan con suavidad en vez de quemar la superficie en blanco",
+      "Les éclairs, la lune et les panneaux lumineux s'atténuent en douceur au lieu de brûler la surface en blanc",
+      "Clarões, a lua e os painéis luminosos se atenuam suavemente em vez de estourar a superfície em branco",
+      "閃光、月明かり、光るパネルが面を白く飛ばさず、なめらかに収まります",
+      "闪光、月光和发光面板柔和过渡，不会把表面烧成一片白",
+      "Lampi, luna e pannelli luminosi sfumano dolcemente invece di bruciare la superficie in bianco",
+      "تخفت الومضات والقمر واللوحات المتوهجة بنعومة بدل أن تحرق السطح إلى الأبيض" },
+    { "Shade Room Light Only", "Затенение только света комнаты", "Nur Raumlicht abschatten", "Sombrear solo la luz de la sala",
+      "Ombrer seulement la lumière de la pièce", "Sombrear só a luz da sala", "部屋の光だけを遮蔽", "仅遮蔽房间光照",
+      "Ombreggia solo la luce della stanza", "تظليل ضوء الغرفة فقط" },
+    { "Ambient occlusion darkens only the room's own light: muzzle flashes and glowing panels stay bright",
+      "Затенение углов приглушает только свет самой комнаты: вспышки выстрелов и светящиеся панели остаются яркими",
+      "Die Umgebungsverdeckung dunkelt nur das eigene Licht des Raums ab: Mündungsfeuer und leuchtende Paneele bleiben hell",
+      "La oclusión ambiental oscurece solo la luz propia de la sala: los fogonazos y los paneles luminosos siguen brillantes",
+      "L'occlusion ambiante n'assombrit que la lumière propre de la pièce : les éclairs des tirs et les panneaux lumineux restent vifs",
+      "A oclusão de ambiente escurece só a luz da própria sala: clarões de disparos e painéis luminosos continuam brilhantes",
+      "環境遮蔽は部屋そのものの光だけを暗くします。銃口の閃光や光るパネルは明るいまま",
+      "环境光遮蔽只压暗房间自身的光照：枪口火光和发光面板保持明亮",
+      "L'occlusione ambientale scurisce solo la luce propria della stanza: vampate e pannelli luminosi restano brillanti",
+      "يُعتِّم الإطباق المحيطي ضوء الغرفة نفسها فقط: تبقى ومضات الطلقات واللوحات المتوهجة ساطعة" },
+    { "Textures from Mods", "Текстуры из модов", "Texturen aus Mods", "Texturas de mods", "Textures des mods",
+      "Texturas de mods", "MODのテクスチャ", "模组纹理", "Texture delle mod", "خامات التعديلات" },
+    { "Anisotropic Filtering", "Анизотропная фильтрация", "Anisotrope Filterung", "Filtrado anisotrópico",
+      "Filtrage anisotrope", "Filtragem anisotrópica", "異方性フィルタリング", "各向异性过滤", "Filtro anisotropico",
+      "الترشيح متباين الخواص" },
+    { "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
+      "Чёткость HD-текстур из модов на наклонных полах и стенах. Применится после перезапуска",
+      "Schärfe der HD-Texturen aus Mods auf schrägen Böden und Wänden. Gilt nach einem Neustart",
+      "Nitidez de las texturas HD de los mods en suelos y paredes inclinados. Se aplica tras reiniciar",
+      "Netteté des textures HD des mods sur les sols et murs en biais. S'applique après un redémarrage",
+      "Nitidez das texturas HD dos mods em pisos e paredes inclinados. Aplica-se após reiniciar",
+      "斜めの床や壁でのMODのHDテクスチャの鮮明さ。再起動後に反映されます",
+      "模组 HD 纹理在倾斜地面和墙壁上的清晰度。重启后生效",
+      "Nitidezza delle texture HD delle mod su pavimenti e pareti inclinati. Si applica dopo un riavvio",
+      "حدة خامات HD من التعديلات على الأرضيات والجدران المائلة. يُطبَّق بعد إعادة التشغيل" },
+    { "Export Game Textures", "Выгрузка текстур игры", "Spieltexturen exportieren", "Exportar texturas del juego",
+      "Exporter les textures du jeu", "Exportar texturas do jogo", "ゲームのテクスチャを書き出す", "导出游戏纹理",
+      "Esporta texture del gioco", "تصدير خامات اللعبة" },
+    { "Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt",
+      "Каждая текстура, которую рисует игра, попадает в папку texdump рядом с игрой вместе со строкой index.txt",
+      "Jede Textur, die das Spiel zeichnet, landet mit ihrer Zeile der index.txt im Ordner texdump neben dem Spiel",
+      "Cada textura que dibuja el juego va a la carpeta texdump junto al juego, con su línea de index.txt",
+      "Chaque texture dessinée par le jeu va dans le dossier texdump à côté du jeu, avec sa ligne d'index.txt",
+      "Cada textura que o jogo desenha vai para a pasta texdump ao lado do jogo, com sua linha do index.txt",
+      "ゲームが描くテクスチャを、index.txt の行とともにゲームの隣の texdump フォルダーへ書き出します",
+      "游戏绘制的每张纹理连同 index.txt 中的一行写入游戏旁边的 texdump 文件夹",
+      "Ogni texture disegnata dal gioco finisce nella cartella texdump accanto al gioco, con la sua riga di index.txt",
+      "تُكتب كل خامة ترسمها اللعبة في مجلد texdump بجوار اللعبة مع سطرها في index.txt" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1309,16 +1451,26 @@ static int          s_sub_parent = -1, s_sub_parent_sel = -1;   /* откуда 
 static int          s_cap_opt = -1, s_cap_add;                   /* строка назначения ждёт новую клавишу/кнопку */
 static int        (*s_cfg_rd)(const char *, const char *);
 static void       (*s_cfg_wr)(FILE *);
-static int is_sub(int page) { return s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count; }
+/* 01.12.2026: the subpage of the mod's renderer settings (GRAPHICS > Experimental, s_mine): a page no row of main.cpp uses */
+static int          s_mine_page = -1;
+static const char  *const MINE_TITLE = "TEXTURES & PICTURE";
+static void mine_place(void);
+static int is_sub(int page) {
+    return (s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count) || (page >= 0 && page == s_mine_page);
+}
 void dc_menu_set_subpages(const char **titles, int first_page, int count) {
     s_sub_titles = titles; s_sub_first = first_page; s_sub_count = count;
+    mine_place();                                     /* 01.12.2026: our subpage stays past these */
 }
 void dc_menu_set_cfg_ext(int (*rd)(const char *, const char *), void (*wr)(FILE *)) { s_cfg_rd = rd; s_cfg_wr = wr; }
 static int        (*s_dev_count)(void);
 static const char *(*s_dev_label)(int);
 void dc_menu_set_dev_hooks(int (*count)(void), const char *(*label)(int)) { s_dev_count = count; s_dev_label = label; }
 int  dc_menu_page_parent(void) { return is_sub(s_page) ? s_sub_parent : s_page; }
-const char *dc_menu_sub_title(void) { return is_sub(s_page) ? s_sub_titles[s_page - s_sub_first] : NULL; }
+const char *dc_menu_sub_title(void) {
+    if (s_page >= 0 && s_page == s_mine_page) return MINE_TITLE;   /* not in the atlas: the text menu draws the subpage */
+    return is_sub(s_page) ? s_sub_titles[s_page - s_sub_first] : NULL;
+}
 int  dc_menu_capturing(void) { return (s_open && s_cap_opt >= 0) ? 1 + (int)(s_opts[s_cap_opt].hi + 0.5f) : 0; }
 int  dc_menu_capture_add(void) { return s_cap_add; }
 static void sub_leave(void) {
@@ -1500,12 +1652,21 @@ static const char *cfg_path(void) { return "dc_user.cfg"; }
 /* 30.11.2026: SETTINGS WITHOUT A MENU ROW, kept in dc_user.cfg all the same. The menu's table lives in main.cpp (a file of
  * the framework); these belong to the mod's renderer (gpu_vk_raster.cpp asks for them by name, dc_cfg_extra). dc_menu_load
  * reads them and menu_write writes them back - a line the table does not know would be lost at the next save. */
-static struct { const char *id; float v, lo, hi; } s_extra[] = {
-    { "gfx.texfilter", 1.0f,  0.f, 1.f },   /* the game's textures: 0 - their own sharp texels, 1 - smooth, without seams */
-    { "gfx.texsharp",  0.35f, 0.f, 1.f },   /* how crisp the smooth texels are: 0 - soft (bilinear) ... 1 - crisp */
-    { "gfx.sharpen",   0.35f, 0.f, 1.f },   /* sharpening of the 3D picture (contrast adaptive): 0 - off ... 1 - strongest */
-    { "gfx.screenfilter", 1.0f, 0.f, 1.f }, /* 2D screens, pictures, videos: 1 - smooth, 0 - pixel by pixel */
-    { "gfx.screensharp",  0.5f, 0.f, 1.f }, /* how crisp the smooth 2D is: 0 - soft ... 1 - crisp */
+/* 01.12.2026: and now they have menu rows too - GRAPHICS > Experimental opens the subpage s_mine (below); d - the value a
+ * new install has (Restore Defaults there takes dc_user_default.cfg first, as dc_menu_reset_page does) */
+static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
+    { "gfx.texfilter", 1.0f,  0.f, 1.f, 1.0f },    /* the game's textures: 0 - their own sharp texels, 1 - smooth, no seams */
+    { "gfx.texsharp",  0.35f, 0.f, 1.f, 0.35f },   /* how crisp the smooth texels are: 0 - soft (bilinear) ... 1 - crisp */
+    { "gfx.sharpen",   0.35f, 0.f, 1.f, 0.35f },   /* sharpening of the 3D picture (contrast adaptive): 0 - off ... 1 */
+    { "gfx.screenfilter", 1.0f, 0.f, 1.f, 1.0f },  /* 2D screens, pictures, videos: 1 - smooth, 0 - pixel by pixel */
+    { "gfx.screensharp",  0.5f, 0.f, 1.f, 0.5f },  /* how crisp the smooth 2D is: 0 - soft ... 1 - crisp */
+    { "gfx.texfar",    1.0f,  0.f, 1.f, 1.0f },    /* 01.12.2026: far textures - taps along the footprint (DC_TEX_FAR wins) */
+    { "gfx.dither",    1.0f,  0.f, 1.f, 1.0f },    /* dither against bands in the dark (DC_DITHER wins) */
+    { "gfx.lightsoft", 1.0f,  0.f, 1.f, 1.0f },    /* added light rolls off softly (DC_LIGHT_SOFT wins) */
+    { "gfx.aolit",     1.0f,  0.f, 1.f, 1.0f },    /* SSAO only on the room's own light (DC_AO_LIT wins) */
+    { "gfx.aniso",     16.0f, 1.f, 16.f, 16.0f },  /* anisotropic filtering of the pictures from mods, 1 - off (DC_TEX_ANISO
+                                                    * wins); the sampler is made once - after a restart */
+    { "mods.texdump",  0.0f,  0.f, 1.f, 0.0f },    /* the game writes its textures to texdump\ (DC_TEX_DUMP wins) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -1520,6 +1681,78 @@ float dc_cfg_extra(const char *id, float def) {
         if (strcmp(id, s_extra[i].id) == 0) return s_extra[i].v;
     return def;
 }
+
+/* 01.12.2026 (player: "can you add all your settings to the menu? Let it be text and not so pretty"): THE SUBPAGE
+ * GRAPHICS > Experimental. The table of the menu lives in main.cpp (a file of the framework); dc_menu_init puts these rows
+ * after it in a table of its own (s_all): the row "Experimental" (its string is in the menu atlas, so the GRAPHICS tab keeps
+ * its look) before the tab's Restore Defaults, and the subpage's rows on a page of their own. The subpage's strings are not
+ * in the atlas: dc_splash.cpp draws it with the text menu (dc_menu_draw), as the player allowed. The rows have no id - the
+ * values live in s_extra (dc_user.cfg, dc_cfg_extra), the renderer reads them every frame; anisotropic filtering - after a
+ * restart. The environment's DC_* switches still win over them (tests). */
+#define MINE_ROW(fn, key) \
+    static float fn##_get(void) { return dc_cfg_extra(key, 0.0f); } \
+    static void fn##_set(float v) { extra_set(key, v); }
+MINE_ROW(mine_texfilter, "gfx.texfilter")
+MINE_ROW(mine_texsharp, "gfx.texsharp")
+MINE_ROW(mine_texfar, "gfx.texfar")
+MINE_ROW(mine_scrfilter, "gfx.screenfilter")
+MINE_ROW(mine_scrsharp, "gfx.screensharp")
+MINE_ROW(mine_sharpen, "gfx.sharpen")
+MINE_ROW(mine_dither, "gfx.dither")
+MINE_ROW(mine_lightsoft, "gfx.lightsoft")
+MINE_ROW(mine_aolit, "gfx.aolit")
+MINE_ROW(mine_texdump, "mods.texdump")
+static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
+static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
+    const float a = dc_cfg_extra("gfx.aniso", 16.0f);
+    return a >= 12.0f ? 4.0f : a >= 6.0f ? 3.0f : a >= 3.0f ? 2.0f : a >= 1.5f ? 1.0f : 0.0f;
+}
+static void mine_aniso_set(float v) {
+    const int i = (int)(v + 0.5f);
+    extra_set("gfx.aniso", (float)(1 << (i < 0 ? 0 : i > 4 ? 4 : i)));
+}
+static void mine_open(float v);
+static void mine_reset(float v);
+static const DcOpt s_mine_entry =
+    { NULL, "Experimental", NULL, 0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_open, 0, NULL };
+static const DcOpt s_mine[] = {
+    { NULL, "Game Textures", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Smooth Textures",
+      "The game's textures are filtered smoothly, without seams between neighbours. Off: the original sharp texels",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texfilter_get, mine_texfilter_set, 0, NULL },
+    { NULL, "Texture Crispness", "How crisp the smooth textures are: 0% soft, 100% crisp",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_texsharp_get, mine_texsharp_set, 100.0f, NULL },
+    { NULL, "Steady Distant Textures",
+      "Several samples along slanted floors and far walls, so they do not shimmer when the camera moves",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texfar_get, mine_texfar_set, 0, NULL },
+    { NULL, "Screens and Videos", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Smooth Screens and Videos",
+      "The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_scrfilter_get, mine_scrfilter_set, 0, NULL },
+    { NULL, "Screen Crispness", "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_scrsharp_get, mine_scrsharp_set, 100.0f, NULL },
+    { NULL, "Picture", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Sharpening", "Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_sharpen_get, mine_sharpen_set, 100.0f, NULL },
+    { NULL, "Dithering", "Removes banding in dark gradients of light and shadow",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_dither_get, mine_dither_set, 0, NULL },
+    { NULL, "Soft Highlights", "Flashes, the moon and glowing panels roll off softly instead of burning a surface white",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_lightsoft_get, mine_lightsoft_set, 0, NULL },
+    { NULL, "Shade Room Light Only",
+      "Ambient occlusion darkens only the room's own light: muzzle flashes and glowing panels stay bright",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_aolit_get, mine_aolit_set, 0, NULL },
+    { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
+      0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
+    { NULL, "Export Game Textures",
+      "Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_texdump_get, mine_texdump_set, 0, NULL },
+    { NULL, "Restore Defaults", "Every setting on this tab goes back to its default value",
+      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_reset, 0, NULL },
+};
+#define MINE_N ((int)(sizeof s_mine / sizeof s_mine[0]))
+static DcOpt *s_all;                                 /* main.cpp's rows and ours (dc_menu_init) */
+static int    s_all_mine = -1;                       /* where our subpage's rows begin in it */
 
 /* 18.10.2026 (разбор кода): файл пишется рядом (dc_user.cfg.tmp) и встаёт на место одной операцией (savestate.c) -
  * прежде "w" поверх старого стирал все настройки ещё до записи, и сбой или выход в этот миг оставлял пустой файл. */
@@ -1595,9 +1828,50 @@ void dc_menu_load(void) {
 
 /* ---- состояние ------------------------------------------------------------ */
 
+/* 01.12.2026: our subpage - past every page main.cpp's rows use, its subpages too (dc_menu_set_subpages may come after) */
+static void mine_place(void) {
+    if (!s_all || s_all_mine < 0) return;
+    int top = s_page_count - 1;
+    for (int i = 0; i < s_all_mine; i++) if (s_all[i].page > top) top = s_all[i].page;
+    if (s_sub_count > 0 && s_sub_first + s_sub_count - 1 > top) top = s_sub_first + s_sub_count - 1;
+    s_mine_page = top + 1;
+    for (int i = s_all_mine; i < s_count; i++) s_all[i].page = s_mine_page;
+}
+static void mine_open(float v) {
+    (void)v;
+    if (s_mine_page >= 0) dc_menu_open_sub(s_mine_page);
+}
+
 void dc_menu_init(const DcOpt *opts, int count, const char **pages, int page_count) {
-    s_opts = opts; s_count = count;
     s_pages = pages; s_page_count = page_count;
+    /* 01.12.2026: main.cpp's table and our rows (s_mine) in one - "Experimental" on GRAPHICS before the tab's Restore Defaults
+     * (the last row of a tab: dc_splash.cpp gives it a gap), else after the tab's last row; the subpage's rows at the end.
+     * main.cpp does not index its table by the menu's numbers - the rows are reached through these functions only */
+    int gfx = -1;
+    for (int p = 0; p < page_count; p++) if (pages && pages[p] && strcmp(pages[p], "GRAPHICS") == 0) gfx = p;
+    DcOpt *all = (opts && count >= 0 && gfx >= 0) ? (DcOpt *)realloc(s_all, sizeof(DcOpt) * (size_t)(count + 1 + MINE_N)) : NULL;
+    if (!all) {                                       /* no GRAPHICS tab: the table as it is */
+        s_opts = opts; s_count = count;
+        s_all_mine = -1; s_mine_page = -1;
+    } else {
+        s_all = all;
+        int last = -1, rd = -1;
+        for (int i = 0; i < count; i++) {
+            if (opts[i].page != gfx) continue;
+            last = i;
+            if (opts[i].type == DC_OPT_ACTION && opts[i].title && strcmp(opts[i].title, "Restore Defaults") == 0) rd = i;
+        }
+        const int ins = (rd >= 0 && rd == last) ? rd : last + 1;
+        int n = 0;
+        for (int i = 0; i <= count; i++) {
+            if (i == ins) { all[n] = s_mine_entry; all[n].page = gfx; n++; }
+            if (i < count) all[n++] = opts[i];
+        }
+        s_all_mine = n;
+        for (int i = 0; i < MINE_N; i++) all[n++] = s_mine[i];
+        s_opts = all; s_count = n;
+        mine_place();
+    }
     s_page = 0;
     s_sel = page_first();
 }
@@ -1769,7 +2043,7 @@ void dc_menu_draw(void) {
     for (int p = 0; p < s_page_count && p < 12; p++) {
         const char *name = dc_tr(s_pages[p]);
         int w = tabw[p];
-        if (p == s_page) {
+        if (p == dc_menu_page_parent()) {                 /* 01.12.2026: on a subpage - its tab, as the styled menu has it */
             dc_ui_rect(tx - 6, 22, w + 12, lh + 6, COL_SELBG);
             if (use_bold) dc_ui_text_b(tx, 24, name, COL_TAB_ON, 1); else dc_ui_text(tx, 24, name, COL_TAB_ON, 1);
         } else {
@@ -2176,6 +2450,22 @@ void dc_menu_reset_page(int page) {
         }
     }
     fprintf(stderr, "dc_settings: page %d back to the defaults, changed %d\n", page, n);
+    note_en("Restored the default settings");
+}
+
+/* 01.12.2026: Restore Defaults of the subpage GRAPHICS > Experimental - its values as a new install has them
+ * (dc_user_default.cfg; a key not there - the d of s_extra) */
+static void mine_reset(float v) {
+    (void)v;
+    defaults_load();
+    int n = 0;
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
+        float d = s_extra[i].d;
+        for (int k = 0; k < s_def_n; k++)
+            if (strcmp(s_def_key[k], s_extra[i].id) == 0) d = s_def_val[k];
+        if (fabsf(s_extra[i].v - d) > 1e-4f) { extra_set(s_extra[i].id, d); n++; }
+    }
+    fprintf(stderr, "dc_settings: GRAPHICS > Experimental back to the defaults, changed %d\n", n);
     note_en("Restored the default settings");
 }
 

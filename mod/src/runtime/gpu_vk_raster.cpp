@@ -3542,6 +3542,12 @@ static void fx_init_layouts(void) {
  * the four texels stay inside the polygon's UV rectangle, trep_tri), 0 - the texels as the game has them. gfx.texsharp 0..1 -
  * how crisp: the blend between texels is squeezed towards their border (bits 11..14 of the raster flags). DC_TEX_FILTER=0/1
  * and DC_TEX_SHARP=0..1 in the environment win over the file (a test). */
+/* 01.12.2026: a switch of the raster flags from the menu (GRAPHICS > Experimental: a key of dc_user.cfg, dc_cfg_extra - read
+ * every frame); DC_<var>=0/1 in the environment wins (a test), as before */
+static int cfg_switch(int* env, const char* var, const char* key) {
+    if (*env == -2) { const char* e = getenv(var); *env = (e && *e) ? (*e == '0' ? 0 : 1) : -1; }
+    return *env >= 0 ? *env : (dc_cfg_extra(key, 1.f) >= 0.5f ? 1 : 0);
+}
 static int tex_filter_on(void) {
     static int env = -2;
     if (env == -2) { const char* e = getenv("DC_TEX_FILTER"); env = (e && *e) ? (*e == '1' ? 1 : 0) : -1; }
@@ -6593,8 +6599,9 @@ extern "C" void dcvk_screen_end(void) { s_scrNow = -1; }
 
 // ===================================================================================================================
 // 01.12.2026 - THE GAME'S TEXTURES AS PNG (texdump; player: "Dino Crisis ME Studio does not start - how do we go on?").
-// A folder texdump next to DinoCrisisME.exe (or DC_TEX_DUMP=1, which makes it; DC_TEX_DUMP=0 - off even with the folder):
-// every texture the game draws goes to texdump\textures\<room>\tpXXXX_cxN_cyN_uA-B_vC-D.png with its line in
+// The menu's GRAPHICS > Experimental > Export Game Textures (mods.texdump in dc_user.cfg, switched on the fly; DC_TEX_DUMP=0/1
+// in the environment wins): every texture the game draws goes to texdump\textures\<room>\tpXXXX_cxN_cyN_uA-B_vC-D.png
+// next to DinoCrisisME.exe, with its line in
 // texdump\textures\index.txt - a line of textures\index.txt of a mod, its key made by trep_key_vram, the function a picture
 // from mods is checked with here. A pack drawn over these pictures (the same names, 2, 4 ... times bigger) is taken as it
 // is, and mod/tools/texpack_check.py takes the folder as the originals. The windows grow from the polygons drawn
@@ -6604,7 +6611,8 @@ extern "C" void dcvk_screen_end(void) { s_scrNow = -1; }
 // ===================================================================================================================
 extern "C" int dc_room_effective(void);          /* pt_renderer.c: the room by the disc, else by the room library; -1 */
 extern "C" const char* dc_room_name(int room);   /* pt_renderer.c: "ST103"; "?" - not known */
-static int s_tdOn = -1;                          /* -1 - not decided yet */
+static int s_tdOn = 0;                           /* collecting now (asked once a frame: td_want) */
+static int s_tdReady = 0;                        /* 1 - the folder made, index.txt read, the writer running; -1 - cannot */
 static std::wstring s_tdDir;                     /* ...\texdump\textures\ */
 static DcTexDump s_td;
 static std::atomic<uint32_t> s_tdTick{ 0 };      /* frames drawn (dcvk_render) */
@@ -6682,19 +6690,22 @@ static void td_writer(void) {
         if (!ok && bad++ < 4) std::fprintf(stderr, "texdump: cannot write %ls%c", j.path.c_str(), 10);
     }
 }
-static void td_init(void) {
-    s_tdOn = 0;
-    const char* e = getenv("DC_TEX_DUMP");
-    if (e && *e == '0') return;
+/* 01.12.2026: wanted - DC_TEX_DUMP=0/1 in the environment wins, else the menu's Export Game Textures (mods.texdump) */
+static int td_want(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_TEX_DUMP"); env = (e && *e) ? (*e == '0' ? 0 : 1) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("mods.texdump", 0.f) >= 0.5f ? 1 : 0);
+}
+/* the first time it is wanted: texdump\textures next to the game, the lines of earlier runs, the writer */
+static void td_ready(void) {
+    s_tdReady = -1;
     wchar_t exe[MAX_PATH];
     const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return;
+    if (n == 0 || n >= MAX_PATH) { std::fprintf(stderr, "texdump: cannot find the game's folder%c", 10); return; }
     std::wstring root(exe, n);
     const size_t cut = root.find_last_of(L"\\/");
     root.resize(cut == std::wstring::npos ? 0 : cut + 1);
     root += L"texdump";
-    const DWORD at = GetFileAttributesW(root.c_str());
-    if (!(at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY)) && !(e && *e == '1')) return;
     CreateDirectoryW(root.c_str(), nullptr);
     CreateDirectoryW((root + L"\\textures").c_str(), nullptr);
     s_tdDir = root + L"\\textures\\";
@@ -6706,9 +6717,8 @@ static void td_init(void) {
         fclose(f);
         s_td.read_index(text);
     }
-    s_tdOn = 1;
+    s_tdReady = 1;
     std::thread(td_writer).detach();
-    std::fprintf(stderr, "texdump: on - the textures the game draws go to %ls (%d there already)%c", s_tdDir.c_str(), s_td.alive(), 10);
 }
 static const unsigned short* td_vram(void) {     /* as trep_tri checks a key: the faces with their eyes and mouths whole */
     const unsigned short* fo = dc_facehd_orig_vram();
@@ -6765,16 +6775,30 @@ static void td_flush(void) {
         s_tdSaidAt = s_tdFrame;
     }
 }
-/* a textured polygon on its way to trep_tri: its window grows the windows of its page (dc_texdump.h); the first polygon of a
- * frame writes the windows that settled */
+/* a textured polygon on its way to trep_tri: its window grows the windows of its page (dc_texdump.h). The first polygon of a
+ * frame asks whether the export is wanted (the menu, 01.12.2026 - on and off on the fly) and writes the windows that settled;
+ * switched off, it writes what is pending at once, settled or not */
 static void td_tri(const float* v) {
-    if (s_tdOn < 0) td_init();
-    if (s_tdOn <= 0) return;
     const uint32_t f = s_tdTick.load(std::memory_order_relaxed);
     if (f != s_tdFrame) {
         s_tdFrame = f;
-        if (!s_td.dirty.empty()) td_flush();
+        const int want = td_want();
+        if (want && s_tdReady == 0) td_ready();
+        const int on = want && s_tdReady > 0;
+        if (on != s_tdOn) {
+            if (!on && !s_td.dirty.empty()) {
+                const uint32_t keep = s_td.settle;
+                s_td.settle = 0;
+                td_flush();
+                s_td.settle = keep;
+            }
+            std::fprintf(stderr, on ? "texdump: on - the textures the game draws go to %ls (%d lines in index.txt)%c"
+                                    : "texdump: off - %ls (%d lines in index.txt)%c", s_tdDir.c_str(), s_td.alive(), 10);
+            s_tdOn = on;
+        }
+        if (s_tdOn && !s_td.dirty.empty()) td_flush();
     }
+    if (!s_tdOn) return;
     const int flags = (int)v[11];
     if (!(flags & 1) || (flags & (8 | 64 | 128 | 256 | 1024))) return;   /* as trep_tri: textured; not a copy of VRAM, a letter, a grate */
     const int iy = (int)v[9], iz = (int)v[10];
@@ -6833,7 +6857,8 @@ static void trep_tri(const float* v, float* rv) {
             for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + vb); }
         }
     }
-    if (s_tdOn) td_tri(v);                                            /* 01.12.2026: texdump - the game's textures as PNG */
+    if (s_tdOn || s_tdFrame != s_tdTick.load(std::memory_order_relaxed))   /* 01.12.2026: texdump - the game's textures */
+        td_tri(v);                                                    /* as PNG; off - asked once a frame (the menu) */
     if (s_trepOn < 0) trep_load_index();
     if (s_trepOn <= 0) return;
     const int flags = (int)v[11];
@@ -6909,10 +6934,11 @@ static bool trep_gpu_init(void) {
     /* 30.11.2026: ANISOTROPIC FILTERING. The camera over the shoulder sees the floor and the walls lengthwise, at a slant: the
      * trilinear sample took the mip level of the longest side of the pixel's footprint - a picture from mods went blurry a
      * metre from Regina. Now up to N samples along the footprint. DC_TEX_ANISO=<n> - at most n (default 16, or the card's
-     * limit); 0 or 1 - none, as before */
+     * limit); 0 or 1 - none, as before. 01.12.2026: without the variable - the menu (GRAPHICS > Experimental, gfx.aniso in
+     * dc_user.cfg); the sampler is made once, so a change there takes effect after a restart */
     {
         const char* e = getenv("DC_TEX_ANISO");
-        float an = (e && *e) ? (float)atof(e) : 16.f;
+        float an = (e && *e) ? (float)atof(e) : dc_cfg_extra("gfx.aniso", 16.f);
         if (an > g_vk_aniso_max) an = g_vk_aniso_max;
         if (an > 1.f) { sci.anisotropyEnable = VK_TRUE; sci.maxAnisotropy = an; }
         std::fprintf(stderr, "mods: textures - anisotropic filtering %s%.0fx%c", an > 1.f ? "" : "off, ", an > 1.f ? an : 1.f, 10);
@@ -10020,15 +10046,16 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 30.11.2026: bit 512 - dither of one step of the target on what went through the light (dc_raster.frag dither8: no bands
      * in the gradients of light and shade in the dark), DC_DITHER=0 - none; bit 1024 - added light (moon, flashes, light of
      * the glowing textures) rolls off softly instead of stopping at 255 (lightAdd), DC_LIGHT_SOFT=0 - as before */
-    static int s_dither = -1, s_lsoft = -1;
-    if (s_dither < 0) { const char* e = getenv("DC_DITHER"); s_dither = (e && *e == '0') ? 0 : 1;
-                        e = getenv("DC_LIGHT_SOFT"); s_lsoft = (e && *e == '0') ? 0 : 1; }
+    /* 01.12.2026: the four switches here are in the menu now (gfx.dither, gfx.lightsoft, gfx.aolit, gfx.texfar - cfg_switch,
+     * read every frame); the environment's DC_* still win */
+    static int e_dither = -2, e_lsoft = -2, e_aolit = -2, e_texfar = -2;
+    const int s_dither = cfg_switch(&e_dither, "DC_DITHER", "gfx.dither");
+    const int s_lsoft = cfg_switch(&e_lsoft, "DC_LIGHT_SOFT", "gfx.lightsoft");
     /* 30.11.2026 (3): bit 32768 - smooth 2D screens and videos, bits 16..19 their crispness (screen_filter_on; the background
      * pass gets the same word); bit 1048576 - SSAO only on the room's light, not on the light added on top (DC_AO_LIT=0 - on
      * all of the pixel, as before); bit 2097152 - far away several taps along the pixel's footprint (DC_TEX_FAR=0 - one) */
-    static int s_aolit = -1, s_texfar = -1;
-    if (s_aolit < 0) { const char* e = getenv("DC_AO_LIT"); s_aolit = (e && *e == '0') ? 0 : 1;
-                       e = getenv("DC_TEX_FAR"); s_texfar = (e && *e == '0') ? 0 : 1; }
+    const int s_aolit = cfg_switch(&e_aolit, "DC_AO_LIT", "gfx.aolit");
+    const int s_texfar = cfg_switch(&e_texfar, "DC_TEX_FAR", "gfx.texfar");
     const int s_scr_filter = screen_filter_on(), s_scr_sharp = s_scr_filter ? screen_sharp_level() : 0;
     float pc[8] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH,
                     0.f, body_fade, s_fade_cell,
