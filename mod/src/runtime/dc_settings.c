@@ -1497,6 +1497,28 @@ static void opt_adjust(const DcOpt *o, int dir) {
 
 static const char *cfg_path(void) { return "dc_user.cfg"; }
 
+/* 30.11.2026: SETTINGS WITHOUT A MENU ROW, kept in dc_user.cfg all the same. The menu's table lives in main.cpp (a file of
+ * the framework); these belong to the mod's renderer (gpu_vk_raster.cpp asks for them by name, dc_cfg_extra). dc_menu_load
+ * reads them and menu_write writes them back - a line the table does not know would be lost at the next save. */
+static struct { const char *id; float v, lo, hi; } s_extra[] = {
+    { "gfx.texfilter", 1.0f,  0.f, 1.f },   /* the game's textures: 0 - their own sharp texels, 1 - smooth, without seams */
+    { "gfx.texsharp",  0.35f, 0.f, 1.f },   /* how crisp the smooth texels are: 0 - soft (bilinear) ... 1 - crisp */
+    { "gfx.sharpen",   0.35f, 0.f, 1.f },   /* sharpening of the 3D picture (contrast adaptive): 0 - off ... 1 - strongest */
+};
+static int extra_set(const char *id, float v) {
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
+        if (strcmp(id, s_extra[i].id) != 0) continue;
+        s_extra[i].v = v < s_extra[i].lo ? s_extra[i].lo : v > s_extra[i].hi ? s_extra[i].hi : v;
+        return 1;
+    }
+    return 0;
+}
+float dc_cfg_extra(const char *id, float def) {
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++)
+        if (strcmp(id, s_extra[i].id) == 0) return s_extra[i].v;
+    return def;
+}
+
 /* 18.10.2026 (разбор кода): файл пишется рядом (dc_user.cfg.tmp) и встаёт на место одной операцией (savestate.c) -
  * прежде "w" поверх старого стирал все настройки ещё до записи, и сбой или выход в этот миг оставлял пустой файл. */
 extern int dc_file_finish(FILE *f);
@@ -1512,6 +1534,8 @@ static int menu_write(void) {
         if (!o->id || o->type == DC_OPT_HEADER || o->type == DC_OPT_ACTION || o->type == DC_OPT_BIND || !o->get) continue;
         fprintf(f, "%s=%.4f\n", o->id, o->get());
     }
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++)   /* 30.11.2026: без строки в меню */
+        fprintf(f, "%s=%.4f\n", s_extra[i].id, s_extra[i].v);
     if (s_cfg_wr) s_cfg_wr(f);                        /* 04.10 (6): своя раскладка кнопок */
     if (!dc_file_finish(f) || !dc_replace_file(tmp, cfg_path())) { remove(tmp); return 0; }
     return 1;
@@ -1553,6 +1577,7 @@ void dc_menu_load(void) {
             found = 1;
             break;
         }
+        if (!found && extra_set(line, v)) { applied++; found = 1; }   /* 30.11.2026: без строки в меню */
         if (!found && s_cfg_rd) {                     /* 04.10 (6): строки своей раскладки кнопок */
             char *val = eq + 1;
             size_t n = strlen(val);

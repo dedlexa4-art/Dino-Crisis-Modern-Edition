@@ -43,6 +43,7 @@ extern "C" {
 extern int g_vk_conservative;   /* pt_vulkan.cpp: GPU supports conservative raster */
 extern int g_vk_nonuniform_tex; /* pt_vulkan.cpp: 05.10 — массив текстур с номером из вершины (подмена текстур из mods) */
 extern float g_vk_aniso_max;    /* pt_vulkan.cpp: 30.11.2026 - anisotropic filtering: the device's limit, 0 - it has none */
+float dc_cfg_extra(const char* id, float def);   /* dc_settings.c: 30.11.2026 - dc_user.cfg settings with no menu row */
 extern int g_vk_d3d11_share;    /* pt_vulkan.cpp: 09.10 — расширения общей с D3D11 текстуры включены */
 const unsigned short* sw_vram_base(void);
 void ptvk_upload_vram(const unsigned short*);
@@ -1420,7 +1421,7 @@ static double s_gpuMain = 0.0, s_gpuPost = 0.0;   /* мс на GPU: проход
  * 2 - SMAA, 3 - CMAA2 («СГЛАЖИВАНИЕ FXAA / SMAA / CMAA2» ниже) */
 static int    s_ppAA = 0, s_ppAAFrame = 0, s_ppAAFail = 0;
 static double s_gpuAA = 0.0;                      /* мс на GPU: сглаживание (сглаженные) */
-static const char* const PP_AA_NAME[4] = { "off", "FXAA", "SMAA", "CMAA2" };
+static const char* const PP_AA_NAME[5] = { "off", "FXAA", "SMAA", "CMAA2", "CAS" };   /* 30.11.2026: + 4 - sharpening */
 static VkQueryPool s_tq = VK_NULL_HANDLE;
 static int    s_tqOk = 0; static uint32_t s_tsBits = 0; static float s_tsPeriod = 0.f;
 static const char* const PP_FILE = "dc_post_user.cfg";
@@ -3009,8 +3010,8 @@ static VkRenderPass     s_aaRpE = VK_NULL_HANDLE, s_aaRpW = VK_NULL_HANDLE, s_aa
 static VkSampler        s_aaSamp = VK_NULL_HANDLE;
 static VkDescriptorPool s_aaPool = VK_NULL_HANDLE;
 static VkDescriptorSet  s_aaSet[3] = {};                  /* [0] копия кадра (FXAA, рёбра), [1] + рёбра, [2] + веса */
-static VkPipeline       s_aaPipe[4][3] = {};              /* [режим][проход]: FXAA - [1][0]; SMAA, CMAA2 - рёбра, веса, смешение */
-static int              s_aaBase = 0, s_aaMode[4] = {};   /* 1 - собрано, -1 - не вышло */
+static VkPipeline       s_aaPipe[5][3] = {};              /* [режим][проход]: FXAA - [1][0]; SMAA, CMAA2 - рёбра, веса, смешение */
+static int              s_aaBase = 0, s_aaMode[5] = {};   /* 1 - собрано, -1 - не вышло; 30.11.2026: [4] - CAS (aa_run 4) */
 static VkImage          s_aaSrcImg = VK_NULL_HANDLE, s_aaEImg = VK_NULL_HANDLE, s_aaWImg = VK_NULL_HANDLE;
 static VkDeviceMemory   s_aaSrcMem = VK_NULL_HANDLE, s_aaEMem = VK_NULL_HANDLE, s_aaWMem = VK_NULL_HANDLE;
 static VkImageView      s_aaSrcView = VK_NULL_HANDLE, s_aaEView = VK_NULL_HANDLE, s_aaWView = VK_NULL_HANDLE;
@@ -3031,7 +3032,7 @@ static void aa_free_targets(void) {
 }
 /* проходы, наборы и конвейеры режима mode (1..3). 1 - собраны */
 static int aaObjects(int mode) {
-    if (mode < 1 || mode > 3) return 0;
+    if (mode < 1 || mode > 4) return 0;
     if (s_aaMode[mode]) return s_aaMode[mode] > 0;
     if (s_aaBase < 0) return 0;
     if (!s_aaBase) {
@@ -3085,6 +3086,8 @@ static int aaObjects(int mode) {
         ok = pp_mkPipe(pvs, "shaders\\dc_aa_smaa_edge.frag.spv",   0, s_aaRpE,   &s_aaPipe[2][0])
           && pp_mkPipe(pvs, "shaders\\dc_aa_smaa_weight.frag.spv", 0, s_aaRpW,   &s_aaPipe[2][1])
           && pp_mkPipe(pvs, "shaders\\dc_aa_smaa_blend.frag.spv",  0, s_aaRpOut, &s_aaPipe[2][2]);
+    else if (mode == 4)                                 /* 30.11.2026: sharpening - one pass into the frame target, as FXAA */
+        ok = pp_mkPipe(pvs, "shaders\\dc_cas.frag.spv", 0, s_aaRpOut, &s_aaPipe[4][0]);
     else
         ok = pp_mkPipe(pvs, "shaders\\dc_aa_cmaa_edge.frag.spv",   0, s_aaRpE,   &s_aaPipe[3][0])
           && pp_mkPipe(pvs, "shaders\\dc_aa_cmaa_weight.frag.spv", 0, s_aaRpW,   &s_aaPipe[3][1])
@@ -3099,7 +3102,7 @@ static int aaObjects(int mode) {
 static int aaEnsure(int mode, int w, int h) {
     if (!aaObjects(mode)) return 0;
     int TW, TH; post_fit_size(&TW, &TH);
-    const int ew = mode >= 2;
+    const int ew = mode == 2 || mode == 3;              /* edges and weights: SMAA and CMAA2 (30.11.2026: not CAS) */
     if (s_aaTW != TW || s_aaTH != TH || s_aaColOf != s_colView || s_aaFW != s_fbW || s_aaFH != s_fbH || s_aaEW < ew ||
         (vk_viewgen_on() && s_aaColGen != s_colGen)) {
         vkDeviceWaitIdle(C->device);
@@ -3141,15 +3144,28 @@ static int aaEnsure(int mode, int w, int h) {
 }
 /* режим сглаживания этого кадра (0 - без него): выбран, кадр мира с 3D без MSAA. Выключили - цели освобождаются.
  * До записи команд кадра; aa_run - с тем же режимом */
+/* 30.11.2026: SHARPENING (CAS, dc_cas.frag) of the 3D picture - gfx.sharpen in dc_user.cfg (dc_cfg_extra; 0 - off), the
+ * environment's DC_SHARPEN=<0..1> wins over it. The fourth mode of the objects above: one pass into the frame target, as FXAA
+ * - after the AA filter (if one runs), before SSAO, glow and haze; in every frame of the world with 3D, MSAA ones too. The
+ * mask "3D / flat on top" in alpha keeps the interface and the text as they are. */
+static float cas_strength(void) {
+    static float env = -2.f;
+    if (env == -2.f) { const char* e = getenv("DC_SHARPEN"); env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float s = env >= 0.f ? env : dc_cfg_extra("gfx.sharpen", 0.35f);
+    return s < 0.f ? 0.f : s > 1.f ? 1.f : s;
+}
+static int cas_wanted(void) { return cas_strength() > 0.001f && s_aaMode[4] >= 0 && !s_ppAAFail; }
 static int aa_frame(int msN, int world, int w, int h) {
     pp_init();
     const int mode = s_ppAA;
     if (!mode || s_ppAAFail) {
-        if (s_aaTW) { vkDeviceWaitIdle(C->device); aa_free_targets(); }
+        if (s_aaTW && !cas_wanted()) { vkDeviceWaitIdle(C->device); aa_free_targets(); }   /* 30.11.2026: CAS keeps them */
         return 0;
     }
     return (msN == 1 && world && aaEnsure(mode, w, h)) ? mode : 0;
 }
+/* 30.11.2026: 1 - the sharpening runs in this frame (aa_run(4, ...) after the AA filter). Before the frame's commands */
+static int cas_frame(int world, int w, int h) { return (world && cas_wanted() && aaEnsure(4, w, h)) ? 1 : 0; }
 /* после основного прохода: s_colImg в TRANSFER_SRC и остаётся в ней. keepAlpha - маска остаётся в альфе (дальше SSAO, дымка) */
 static void aa_run(int mode, int w, int h, int keepAlpha) {
     VkImageMemoryBarrier b[2]{};
@@ -3175,7 +3191,8 @@ static void aa_run(int mode, int w, int h, int keepAlpha) {
     b[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     b[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b[1]);
-    const float pcs[8] = { (float)w, (float)h, 1.f / (float)s_aaTW, 1.f / (float)s_aaTH, keepAlpha ? 1.f : 0.f, 0.f, 0.f, 0.f };
+    const float pcs[8] = { (float)w, (float)h, 1.f / (float)s_aaTW, 1.f / (float)s_aaTH, keepAlpha ? 1.f : 0.f,
+                           mode == 4 ? cas_strength() : 0.f, 0.f, 0.f };   /* 30.11.2026: par.y - the strength of CAS */
     const VkViewport vpt{ 0.f, 0.f, (float)w, (float)h, 0.f, 1.f };
     const VkRect2D sc{ { 0, 0 }, { (uint32_t)w, (uint32_t)h } };
     const VkClearValue zero{};                                   /* заливка рёбер и весов (у прохода в цель кадра - не нужна) */
@@ -3191,7 +3208,7 @@ static void aa_run(int mode, int w, int h, int keepAlpha) {
         vkCmdDraw(s_cmd, 3, 1, 0, 0);
         vkCmdEndRenderPass(s_cmd);
     };
-    if (mode == 1) { pass(s_aaRpOut, s_aaFbOut, s_aaPipe[1][0], s_aaSet[0]); return; }
+    if (mode == 1 || mode == 4) { pass(s_aaRpOut, s_aaFbOut, s_aaPipe[mode][0], s_aaSet[0]); return; }   /* FXAA; CAS */
     /* 30.10.2026: рёбра и веса прошлого кадра - в SHADER_READ_ONLY (s_aaEWUsed) */
     pass(rp_keep_pick(s_aaRpE, s_aaRpEk, s_aaEWUsed), s_aaFbE, s_aaPipe[mode][0], s_aaSet[0]);   /* рёбра */
     pass(rp_keep_pick(s_aaRpW, s_aaRpWk, s_aaEWUsed), s_aaFbW, s_aaPipe[mode][1], s_aaSet[1]); s_aaEWUsed = rp_keep_on();   /* веса вдоль рёбер */
@@ -3519,13 +3536,29 @@ static void fx_init_layouts(void) {
                              0, 0, nullptr, 0, nullptr, 1, &d);
     }
 }
+/* 30.11.2026: THE GAME'S TEXTURES WITHOUT VISIBLE TEXELS (player: "the pixels on the textures catch the eye"). gfx.texfilter
+ * in data\dc_user.cfg (dc_settings.c dc_cfg_extra, no menu row): 1 - bilinear after the palette, without seams (dc_raster.frag:
+ * the four texels stay inside the polygon's UV rectangle, trep_tri), 0 - the texels as the game has them. gfx.texsharp 0..1 -
+ * how crisp: the blend between texels is squeezed towards their border (bits 11..14 of the raster flags). DC_TEX_FILTER=0/1
+ * and DC_TEX_SHARP=0..1 in the environment win over the file (a test). */
+static int tex_filter_on(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_TEX_FILTER"); env = (e && *e) ? (*e == '1' ? 1 : 0) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("gfx.texfilter", 1.f) >= 0.5f ? 1 : 0);
+}
+static int tex_sharp_level(void) {                 /* 0 .. 15 */
+    static float env = -2.f;
+    if (env == -2.f) { const char* e = getenv("DC_TEX_SHARP"); env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float s = env >= 0.f ? env : dc_cfg_extra("gfx.texsharp", 0.35f);
+    const int l = (int)(s * 15.f + 0.5f);
+    return l < 0 ? 0 : l > 15 ? 15 : l;
+}
 /* флаги растра (истинный цвет, фильтр, округление UV) — те же, что у основного прохода */
 static float fx_pc7(void) {
-    static int tc = -1, tf = -1, us = -1;
+    static int tc = -1, us = -1;
     if (tc < 0) { const char* e = getenv("DC_TRUE_COLOR"); tc = (e && *e == '0') ? 0 : 1;
-                  e = getenv("DC_TEX_FILTER"); tf = (e && *e == '1') ? 1 : 0;
                   e = getenv("DC_UV_SNAP"); us = (e && *e == '0') ? 0 : 1; }
-    return (float)(tc + 2 * tf + 64 * us);
+    return (float)(tc + 2 * tex_filter_on() + 64 * us);   /* 30.11.2026: the filter as the main pass has it */
 }
 /* проход свечения (mode 1) или отражения (mode 2) по draw кадра — до основного прохода.
  * ord == nullptr — draws по порядку с from (кадр A: порядок основного прохода здесь ещё не собран — для непрозрачного с
@@ -6550,6 +6583,28 @@ static void trep_tri(const float* v, float* rv) {
         return;
     }
     for (int i = 0; i < 3; i++) { rv[i * 4] = -1.f; rv[i * 4 + 1] = rv[i * 4 + 2] = rv[i * 4 + 3] = 0.f; }
+    /* 30.11.2026: THE POLYGON'S UV RECTANGLE for the texture filter without seams (dc_raster.frag, gfx.texfilter): the texels
+     * it can show, umin..umax / vmin..vmax (the far edge of a polygon is not drawn - its texel is the one before). Without a
+     * picture from mods its number and place are free: the number (a flat int in the shader, exact) carries
+     * -1 - (umin + 256 umax + 65536 vmin) - still below 0, "no picture"; the place's u carries vmax + 1 (0 - no rectangle),
+     * small enough to come through the interpolation whole */
+    if (((int)v[11] & (1 | 8)) == 1) {
+        float u0 = v[2], u1 = v[2], w0 = v[3], w1 = v[3];
+        for (int i = 1; i < 3; i++) {
+            const float u = v[i * VERT_FLOATS + 2], w = v[i * VERT_FLOATS + 3];
+            u0 = u < u0 ? u : u0; u1 = u > u1 ? u : u1; w0 = w < w0 ? w : w0; w1 = w > w1 ? w : w1;
+        }
+        auto lim = [](float lo, float hi, int* a, int* b) {
+            int x = (int)floorf(lo + 0.01f), y = (int)ceilf(hi - 0.01f) - 1;
+            x = x < 0 ? 0 : x > 255 ? 255 : x;
+            y = y < x ? x : y > 255 ? 255 : y;
+            *a = x; *b = y;
+        };
+        int ua, ub, va, vb;
+        lim(u0, u1, &ua, &ub); lim(w0, w1, &va, &vb);
+        const float code = (float)(-1 - (ua + 256 * ub + 65536 * va));   /* exact in a float: |code| <= 2^24 */
+        for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + vb); }
+    }
     if (s_trepOn < 0) trep_load_index();
     if (s_trepOn <= 0) return;
     const int flags = (int)v[11];
@@ -7366,6 +7421,7 @@ extern "C" void dcvk_prepare_all(void) {
     const int pok = postObjects();
     const int vok = pok ? volObjects() : 0;
     const int aok = (pok && s_ppAA) ? aaObjects(s_ppAA) : 0;   /* 25.10.2026: сглаживание выбранного режима */
+    if (pok && cas_strength() > 0.001f) aaObjects(4);          /* 30.11.2026: and the sharpening (CAS) */
     int lok = 0;
     if (fxok) {                                                 /* гладкая луна (mpfEnsure) и тени без зерна (spfEnsure) */
         VkShaderModule pvs = loadSpv("dc_post.vert.spv");
@@ -9355,7 +9411,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 25.10.2026: FXAA / SMAA / CMAA2 - кадр мира без MSAA; маска в альфе бережёт от них интерфейс и текст */
     const int aaMode = aa_frame(msN, ppWorld, w, h);
     s_ppAAFrame = aaMode != 0;
-    const int maskFrame = aoFrame || volFrame || aaMode;
+    const int casFrame = cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too */
+    const int maskFrame = aoFrame || volFrame || aaMode || casFrame;
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
         /* 29.09 поздно: rfc.x/.y (были не заняты) — время и сила мигания текстуры, выделенной в приложении («Найти в игре»,
@@ -9650,7 +9707,6 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* DuckStation-style true colour: full 8-bit shading, no ordered dither,
      * no 5-bit quantization. DC_TRUE_COLOR=0 restores the native look. */
     static int s_true_color = -1;
-    static int s_tex_filter = -1;
     if (s_true_color < 0) {
         const char* e = getenv("DC_TRUE_COLOR");
         s_true_color = (e && *e == '0') ? 0 : 1;
@@ -9661,9 +9717,10 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
          * restores the native point sampling. */
         /* Bilinear filtering came AFTER the reference state — native point
          * sampling is the console behaviour. DC_TEX_FILTER=1 re-enables. */
-        e = getenv("DC_TEX_FILTER");
-        s_tex_filter = (e && *e == '1') ? 1 : 0;
     }
+    /* 30.11.2026: the filter is on by default now, without seams, with its crispness - gfx.texfilter / gfx.texsharp in
+     * dc_user.cfg (tex_filter_on, tex_sharp_level); asked each frame */
+    const int s_tex_filter = tex_filter_on(), s_tex_sharp = s_tex_filter ? tex_sharp_level() : 0;
     /* DC_DBG_PRIM=1: primitive-ID false colouring (flat unique colour per
      * polygon, no textures/blending) — dropped polygons read as background
      * holes, frame-to-frame diffs count them exactly. */
@@ -9730,9 +9787,16 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * (dc_raster.frag texelUV). DC_UV_SNAP=0 — как было. */
     static int s_uv_snap = -1;
     if (s_uv_snap < 0) { const char* e = getenv("DC_UV_SNAP"); s_uv_snap = (e && *e == '0') ? 0 : 1; }
+    /* 30.11.2026: bit 512 - dither of one step of the target on what went through the light (dc_raster.frag dither8: no bands
+     * in the gradients of light and shade in the dark), DC_DITHER=0 - none; bit 1024 - added light (moon, flashes, light of
+     * the glowing textures) rolls off softly instead of stopping at 255 (lightAdd), DC_LIGHT_SOFT=0 - as before */
+    static int s_dither = -1, s_lsoft = -1;
+    if (s_dither < 0) { const char* e = getenv("DC_DITHER"); s_dither = (e && *e == '0') ? 0 : 1;
+                        e = getenv("DC_LIGHT_SOFT"); s_lsoft = (e && *e == '0') ? 0 : 1; }
     float pc[8] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH,
                     0.f, body_fade, s_fade_cell,
-                    (float)(s_true_color + 2 * s_tex_filter + 4 * s_dbg_prim + 64 * s_uv_snap) };
+                    (float)(s_true_color + 2 * s_tex_filter + 4 * s_dbg_prim + 64 * s_uv_snap + 512 * s_dither + 1024 * s_lsoft +
+                            2048 * s_tex_sharp) };
     /* Background pass: blit the back buffer (the just-composed current
      * frame) as the base image so uploaded/copied content the prim stream
      * never carries (menu image, HUD panels) appears. Opaque untextured
@@ -10381,7 +10445,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: цвет - TRANSFER_SRC, глубина - DEPTH_STENCIL_ATTACHMENT */
     pp_ts(1);
-    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casFrame) aa_run(4, w, h, aoFrame || volFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
     pp_ts(13);
     if (glowFrame || volFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
     else s_veilN = 0;
@@ -11766,7 +11831,8 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int volB = ppWorldB && !dc_orig_nogfx() && s_pp[PP_VL_ON] > 0.5f && postEnsure() && volEnsure();   /* 27.09: объёмный свет */
     const int aaModeB = aa_frame(msN, ppWorldB, w, h);   /* 25.10.2026: FXAA / SMAA / CMAA2 - как в кадре A */
     s_ppAAFrame = aaModeB != 0;
-    const int maskB = aoFrameB || volB || aaModeB;
+    const int casB = cas_frame(ppWorldB, w, h);   /* 30.11.2026: sharpening (CAS) - as in frame A */
+    const int maskB = aoFrameB || volB || aaModeB || casB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
     VkPipeline* const P  = (msN > 1) ? s_pipesMS : raster_pipes_1x();   /* 30.10.2026: без вспышки - набор без её рельефа */
@@ -11871,7 +11937,8 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: как в кадре A */
     pp_ts(1);
-    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casB) aa_run(4, w, h, aoFrameB || volB);   /* 30.11.2026: sharpening (CAS), as in frame A */
     pp_ts(13);
     if (glowB || volB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
     if (aoFrameB) {                                  /* 25.09: затенение углов кадра B — проекция снимка */

@@ -76,6 +76,10 @@ Vibration (gamepad): on or off in the OPTION screen of the game itself;
 strength: inp.rumble in data\dc_user.cfg (1 - full, 0 - off).
 Shot kick: with each shot the camera jumps up a little, by the weapon;
 cam.recoil in data\dc_user.cfg (1 - default, 2 - double, 0 - off).
+Textures: the game's texels are smoothed, without seams between the
+pictures of a texture page: gfx.texfilter in data\dc_user.cfg (1 - smooth,
+0 - the original sharp texels); how crisp: gfx.texsharp (0 - soft,
+1 - crisp). Sharpening of the picture: gfx.sharpen (0 - off, at most 1).
 Install again into the same folder (an update): the saves, the settings
 and your buttons stay (data\dc_user.cfg); input.ini is this version's,
 the old one kept as input.ini.bak.

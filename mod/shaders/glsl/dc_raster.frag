@@ -287,6 +287,25 @@ vec3 t5to8(uint t) {
     return vec3(float(t & 31u), float((t >> 5) & 31u), float((t >> 10) & 31u)) * 8.0;
 }
 
+// 30.11.2026: DITHER of one step of the 8-bit frame target - triangular, two independent values in -1..1. Light, lamp
+// shadows, the moon and the shading of the corners come in smooth gradients the 8 bits cut into bands, most of all in the
+// dark. A still pattern (by the pixel): no shimmer. params.w bit 512 (DC_DITHER=0 - none)
+float dither8(const vec2 p) {
+    const float a = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));   // interleaved gradient noise
+    const float b = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    return a + b - 1.0;
+}
+// 30.11.2026: SOFT HIGHLIGHTS - light added on top of the lit texel (moon, flashes, light of the glowing textures) stopped at
+// 255 in each channel: a flash pressed a surface into one flat colour. Now up to 60 % of the room left above the texel it adds
+// as before; beyond that it rolls into the rest of the room smoothly, never reaching its end. params.w bit 1024
+// (DC_LIGHT_SOFT=0 - as before)
+vec3 lightAdd(const vec3 base, const vec3 add) {
+    if ((int(pc.params.w + 0.5) & 1024) == 0) return min(base + add, vec3(255.0));
+    const vec3 room = max(vec3(255.0) - base, vec3(0.0));
+    const vec3 lin = 0.6 * room, rest = max(room - lin, vec3(1e-3));
+    return min(base + min(add, lin) + rest * (vec3(1.0) - exp(-max(add - lin, vec3(0.0)) / rest)), vec3(255.0));
+}
+
 // FINE MESH ONLY (14.09.2026 evening): is texel (u,v) inside the dither
 // checker zone? An opaque texel with >= 2 transparent 4-neighbours (the
 // checker's own texels and the drawn bars sitting in it), or a transparent
@@ -788,10 +807,30 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
             float fu = g_uv.x - 0.5, fv = g_uv.y - 0.5;
             int u0 = int(floor(fu)), v0 = int(floor(fv));
             float du = fract(fu), dv = fract(fv);
-            uint t00 = sampleWin(u0,     v0,     iy, iz, v_info.x);
-            uint t10 = sampleWin(u0 + 1, v0,     iy, iz, v_info.x);
-            uint t01 = sampleWin(u0,     v0 + 1, iy, iz, v_info.x);
-            uint t11 = sampleWin(u0 + 1, v0 + 1, iy, iz, v_info.x);
+            int u1 = u0 + 1, v1 = v0 + 1;
+#ifndef DC_FX_PASS
+            // 30.11.2026: NO EDGE BLENDING - the four texels stay inside the polygon's UV rectangle (gpu_vk_raster.cpp trep_tri
+            // puts it where a picture from mods would go: umin, umax, vmin in the number -1 - code, vmax + 1 in the place): an
+            // edge texel is repeated instead of mixing in the neighbouring picture of the texture page - no coloured seams
+            if (v_rep < 0 && v_repuv.x > 0.5) {
+                const int L = -1 - v_rep, vmx = int(v_repuv.x + 0.5) - 1;
+                u0 = clamp(u0, L & 255, (L >> 8) & 255); u1 = clamp(u1, L & 255, (L >> 8) & 255);
+                v0 = clamp(v0, (L >> 16) & 255, vmx); v1 = clamp(v1, (L >> 16) & 255, vmx);
+            }
+            // 30.11.2026: CRISPNESS (gfx.texsharp, bits 11..14): the blend between texels is squeezed towards their border -
+            // the middle of a texel stays even, the step between texels stays smooth; never narrower than a pixel (where a
+            // pixel covers a texel or more - plain bilinear, no shimmer)
+            const float tsh = float((pw >> 11) & 15) / 15.0;
+            if (tsh > 0.0) {
+                const float wd = clamp(max(1.0 - 0.85 * tsh, max(length(g_dUx), length(g_dUy))), 0.05, 1.0);
+                du = clamp((du - 0.5) / wd + 0.5, 0.0, 1.0);
+                dv = clamp((dv - 0.5) / wd + 0.5, 0.0, 1.0);
+            }
+#endif
+            uint t00 = sampleWin(u0, v0, iy, iz, v_info.x);
+            uint t10 = sampleWin(u1, v0, iy, iz, v_info.x);
+            uint t01 = sampleWin(u0, v1, iy, iz, v_info.x);
+            uint t11 = sampleWin(u1, v1, iy, iz, v_info.x);
             float w00 = (1.0 - du) * (1.0 - dv) * (t00 != 0u ? 1.0 : 0.0);
             float w10 = du * (1.0 - dv)         * (t10 != 0u ? 1.0 : 0.0);
             float w01 = (1.0 - du) * dv         * (t01 != 0u ? 1.0 : 0.0);
@@ -1295,7 +1334,7 @@ void main() {
         float mwr = mSm ? sh.mcol.w : (-1.0 - sh.mcol.w);
         if (chrL) mwr = max(mwr, 0.5);   // персонажи: грани грубые, свет их обтекает
         float mlam = clamp((mndl + mwr) / (1.0 + mwr), 0.0, 1.0);
-        rgb8 = min(rgb8 + alb8 * sh.mcol.rgb * (mlam * litMoon), vec3(255.0));
+        rgb8 = lightAdd(rgb8, alb8 * sh.mcol.rgb * (mlam * litMoon));   // 30.11.2026: soft, not cut at 255
     }
 
     // ===== ВСПЫШКА ВЫСТРЕЛА / ВЗРЫВА КАК СВЕТ (25.09.2026) =====
@@ -1318,7 +1357,7 @@ void main() {
             float wr = fSm ? sh.flc.w : (-1.0 - sh.flc.w);
             if (fChr) wr = max(wr, 0.5);   // персонажи: грани грубые, свет их обтекает
             float lam = clamp((ndl + wr) / (1.0 + wr), 0.0, 1.0);
-            rgb8 = min(rgb8 + alb8 * sh.flc.rgb * (fa * lam), vec3(255.0));
+            rgb8 = lightAdd(rgb8, alb8 * sh.flc.rgb * (fa * lam));       // 30.11.2026: soft, not cut at 255
         }
     }
 
@@ -1350,7 +1389,7 @@ void main() {
                 float gw = gSm ? gC.w : (-1.0 - gC.w);
                 float wr = chr ? max(gw, 0.5) : gw;
                 float lam = clamp((ndl + wr) / (1.0 + wr), 0.0, 1.0);
-                rgb8 = min(rgb8 + alb8 * gC.rgb * (fa * lam), vec3(255.0));
+                rgb8 = lightAdd(rgb8, alb8 * gC.rgb * (fa * lam));       // 30.11.2026: soft, not cut at 255
             }
         }
     }
@@ -1563,6 +1602,11 @@ void main() {
 
     if ((int(pc.params.w + 0.5) & 1) != 0) {
         // true colour: full 8-bit output, no 5-bit quantization
+#ifndef DC_FX_PASS
+        // 30.11.2026: dither (dither8) - on what has depth and went through the light; not on copies of VRAM and raw texels
+        if ((int(pc.params.w + 0.5) & 512) != 0 && v_vpt.z > 1.0 && (flags & (F_TWIN | F_RAW)) == 0)
+            rgb8 = clamp(rgb8 + vec3(dither8(gl_FragCoord.xy)), vec3(0.0), vec3(255.0));
+#endif
         out_color = vec4(rgb8 / 255.0, aoMaskOut());
     } else {
         // 5-bit truncation like the CPU path, back to normalized
