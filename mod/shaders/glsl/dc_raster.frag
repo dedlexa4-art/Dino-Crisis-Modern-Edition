@@ -1,4 +1,5 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
 #ifndef DC_SAFE
 #extension GL_EXT_nonuniform_qualifier : require
 #endif
@@ -162,6 +163,8 @@ layout(binding = 4, std140) uniform ShadowUBO {
     // 02.12.2026: MAPS OF PACKS (gpu_vk_raster.cpp trep_mat, SH_UBO_MAT): material m (v_rep >> 13, 1..48) - its normal map's
     // and its glow map's places in repTex + 1 (0 - none): mtab[(m - 1) / 2], xy for an odd m, zw for an even one
     vec4 mtab[24];
+    // 03.12.2026: CLOSE-UP DETAIL (gpu_vk_raster.cpp SH_UBO_DTL): x - its strength (gfx.detail, 0 - off), yzw - spare
+    vec4 dtl;
 } sh;
 vec4 glP(int i) { return (i < 8) ? sh.glp[min(i, 7)] : (i < 16) ? sh.glp2[clamp(i - 8, 0, 7)] : sh.glp3[clamp(i - 16, 0, 15)]; }
 vec4 glC(int i) { return (i < 8) ? sh.glc[min(i, 7)] : (i < 16) ? sh.glc2[clamp(i - 8, 0, 7)] : sh.glc3[clamp(i - 16, 0, 15)]; }
@@ -300,6 +303,18 @@ float dither8(const vec2 p) {
     const float b = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
     return a + b - 1.0;
 }
+// 03.12.2026: CLOSE-UP DETAIL - value noise in the texture's own coordinates (a smooth hash of the cell's corners)
+float dtlHash(const vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+float dtlNoise(const vec2 p) {
+    const vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(dtlHash(i), dtlHash(i + vec2(1.0, 0.0)), f.x), mix(dtlHash(i + vec2(0.0, 1.0)), dtlHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 // 30.11.2026: SOFT HIGHLIGHTS - light added on top of the lit texel (moon, flashes, light of the glowing textures) stopped at
 // 255 in each channel: a flash pressed a surface into one flat colour. Now up to 60 % of the room left above the texel it adds
 // as before; beyond that it rolls into the rest of the room smoothly, never reaching its end. params.w bit 1024
@@ -334,6 +349,28 @@ void texTap(const vec2 uv, const ivec4 lim, const float wd, const int iy, const 
     if (w01 > wdom) { dom = t01; wdom = w01; }
     if (w11 > wdom) { dom = t11; wdom = w11; }
 }
+#if !defined(DC_FX_PASS) && !defined(DC_LEAN)
+#include "dc_edge_common.glsl"
+// 03.12.2026: THE TAP OF SMOOTH OUTLINES (params.w bit 22, gfx.texedge): as texTap, but the cell's blend follows the diagonals
+// of the picture (dc_edge_common.glsl edgeWeights) - the 4 x 4 texels around it, kept inside lim like the four
+void texTapEdge(const vec2 uv, const ivec4 lim, const float wd, const float lmax, const float amt, const int iy, const int iz,
+                const int tp, inout vec3 acc, inout float ws, inout uint dom, inout float wdom) {
+    const vec2 f = uv - 0.5;
+    const ivec2 i0 = ivec2(floor(f));
+    vec4 p[16];
+    uint tc[4];
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) {
+            const uint t = sampleWin(clamp(i0.x - 1 + i, lim.x, lim.y), clamp(i0.y - 1 + j, lim.z, lim.w), iy, iz, tp);
+            p[j * 4 + i] = vec4(t5to8(t), t != 0u ? 1.0 : 0.0);
+            if (i >= 1 && i <= 2 && j >= 1 && j <= 2) tc[(j - 1) * 2 + (i - 1)] = t;
+        }
+    const vec4 w = edgeWeights(p, fract(f), wd, lmax, amt) * vec4(p[5].w, p[6].w, p[9].w, p[10].w);
+    acc += p[5].xyz * w.x + p[6].xyz * w.y + p[9].xyz * w.z + p[10].xyz * w.w;
+    ws += w.x + w.y + w.z + w.w;
+    for (int k = 0; k < 4; k++) if (w[k] > wdom) { dom = tc[k]; wdom = w[k]; }
+}
+#endif
 
 // FINE MESH ONLY (14.09.2026 evening): is texel (u,v) inside the dither
 // checker zone? An opaque texel with >= 2 transparent 4-neighbours (the
@@ -736,11 +773,26 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
             vec2 d = fract(f);
             const float wd = clamp(max(1.0 - 0.85 * float((pwt >> 16) & 15) / 15.0, max(length(g_dUx), length(g_dUy))),
                                    0.05, 1.0);
+#ifndef DC_LEAN
+            // 03.12.2026: SMOOTH OUTLINES (bit 22, gfx.texedge) on the screens too: letters and lines of the menus and pictures
+            const float tpx = max(length(g_dUx), length(g_dUy));
+            const float eAmt = (pwt & 4194304) != 0 ? 1.0 - smoothstep(0.5, 1.0, tpx) : 0.0;
+            if (eAmt > 0.0) {
+                vec4 p[16];
+                for (int j = 0; j < 4; j++)
+                    for (int i = 0; i < 4; i++)
+                        p[j * 4 + i] = vec4(t5to8(vramFetch(clamp(i0.x - 1 + i, r.x, r.y), clamp(i0.y - 1 + j, r.z, r.w))), 1.0);
+                const vec4 w = edgeWeights(p, d, wd, tpx, eAmt);
+                rgb8 = p[5].xyz * w.x + p[6].xyz * w.y + p[9].xyz * w.z + p[10].xyz * w.w;
+            } else
+#endif
+            {
             if (wd < 1.0) d = clamp((d - 0.5) / wd + 0.5, 0.0, 1.0);
             const int x0 = clamp(i0.x, r.x, r.y), x1 = clamp(i0.x + 1, r.x, r.y);
             const int y0 = clamp(i0.y, r.z, r.w), y1 = clamp(i0.y + 1, r.z, r.w);
             rgb8 = mix(mix(t5to8(vramFetch(x0, y0)), t5to8(vramFetch(x1, y0)), d.x),
                        mix(t5to8(vramFetch(x0, y1)), t5to8(vramFetch(x1, y1)), d.x), d.y);
+            }
         } else
 #endif
         {
@@ -860,7 +912,7 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
             // 30.11.2026: the tap itself - texTap; here its rectangle, crispness and how many taps
             ivec4 lim = ivec4(-1048576, 1048576, -1048576, 1048576);   // no rectangle: nothing to keep inside
             float wd = 1.0;
-            vec2 ax = vec2(0.0);
+            vec2 ax = vec2(0.0), ain = vec2(0.0);   // half the row of taps; the inner pair's place (four taps)
             int n = 1;
 #ifndef DC_FX_PASS
             // 30.11.2026: NO EDGE BLENDING - the four texels stay inside the polygon's UV rectangle (gpu_vk_raster.cpp trep_tri
@@ -874,18 +926,36 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
             // 30.11.2026: CRISPNESS (gfx.texsharp, bits 11..14): the blend between texels is squeezed towards their border -
             // the middle of a texel stays even, the step between texels stays smooth; never narrower than a pixel (where a
             // pixel covers a texel or more - plain bilinear, no shimmer)
+            // 03.12.2026 (player: "the sharpness rises when you come up to a far texture"): the crispness comes in over a texel of 1
+            // to 4 pixels, not 1 to 1.4 - no step of sharpness at one distance
             const float tsh = float((pw >> 11) & 15) / 15.0;
-            if (tsh > 0.0) wd = clamp(max(1.0 - 0.85 * tsh, lmax), 0.05, 1.0);
+            if (tsh > 0.0) wd = clamp(max(lmax, mix(1.0 - 0.85 * tsh, 1.0, smoothstep(0.25, 1.0, lmax))), 0.05, 1.0);
             // 30.11.2026: FAR AWAY (bit 2097152, DC_TEX_FAR=0 - one tap): a pixel covers more than a texel - the floor ahead at a
             // slant, distant walls. The game's textures have no mip levels, so one tap skipped texels and the picture crawled
-            // as the camera moved; now up to four taps along the long side of the pixel's footprint, a texel apart, averaged
-            if ((pw & 2097152) != 0 && lmax > 1.0) { ax = (lx >= ly) ? g_dUx : g_dUy; n = min(int(ceil(lmax)), 4); }
+            // as the camera moved; now up to four taps along the long side of the pixel's footprint, averaged.
+            // 03.12.2026: the row of taps spans lmax - 1 texels, from nothing at a texel a pixel: before, two taps half a texel
+            // apart came in at once there and halved the contrast of the fine detail - coming closer, the sharpness jumped back.
+            // Four taps from 2 texels a pixel: the inner pair starts where the two were (half a texel out) and stays there
+            // until the row is 3 texels long, then all four go a third of the row apart - no jump at 2 either
+            if ((pw & 2097152) != 0 && lmax > 1.0) {
+                const vec2 dir = ((lx >= ly) ? g_dUx : g_dUy) / lmax;
+                ax = dir * (0.5 * (lmax - 1.0));
+                ain = dir * max(0.5, (lmax - 1.0) / 6.0);
+                n = lmax > 2.0 ? 4 : 2;
+            }
 #endif
             vec3 acc = vec3(0.0);
             float ws = 0.0, wdom = -1.0;
             uint dom = 0u;
+#if !defined(DC_FX_PASS) && !defined(DC_LEAN)
+            // 03.12.2026: SMOOTH OUTLINES (bit 22, gfx.texedge) close up - in full from a texel of 2 pixels, none at 1
+            const float eAmt = ((pw & 4194304) != 0 && n == 1) ? 1.0 - smoothstep(0.5, 1.0, lmax) : 0.0;
+            if (eAmt > 0.0) texTapEdge(g_uv, lim, wd, lmax, eAmt, iy, iz, v_info.x, acc, ws, dom, wdom);
+            else
+#endif
             for (int k = 0; k < n; k++)
-                texTap(g_uv + ax * ((float(k) + 0.5) / float(n) - 0.5), lim, wd, iy, iz, v_info.x, acc, ws, dom, wdom);
+                texTap(g_uv + ((n == 1) ? vec2(0.0) : (k == 0) ? -ax : (k == n - 1) ? ax : (k == 1) ? -ain : ain),
+                       lim, wd, iy, iz, v_info.x, acc, ws, dom, wdom);
             if (ws < 0.25 * float(n)) return false;   // mostly transparent
             t8 = acc / ws;
             // semi bit from the dominant contributor
@@ -1303,6 +1373,25 @@ void main() {
         mN = texRelief(alb8, v_vpt, v_nrm, dVx, dVy, dUx, dUy, dRx, dRy, rWin, sh.rlf.x, nMap, true);
         rlLit = any(notEqual(mN, v_nrm));                           // far away the relief fades out: nothing to change
     }
+#ifndef DC_LEAN
+    // 03.12.2026: CLOSE-UP DETAIL (gfx.detail - sh.dtl.x; player: point 3, "a fine grain of the material on the surfaces near the
+    // camera hides the blur of the low resolution"). Where a texel of the game covers several pixels the surface gets a fine
+    // grain in the texture's own coordinates - it stays on the surface as the camera moves: value noise of 3 and of 7 cells a
+    // texel, each faded in while its cell grows from 1.5 to 3 pixels (no shimmer, a slanted floor keeps it only near), as a
+    // multiplier of the colour (the black stays black; 100 % - about 7 % of deviation). The surfaces of the relief, not the
+    // pictures of packs (they have detail of their own)
+    if (sh.dtl.x > 0.0 && !g_repHit && !blend_this && v_vpt.z > 1.0 && (flags & (F_ACTOR | F_CHAR)) == 0 &&
+        (flags & F_TEXTURED) != 0 && (flags & (F_SUBST | F_DITHER | F_TWIN | F_HIFONT | F_RAW)) == 0 && texMat(flags, v_info.x) != 7) {
+        const float lm = max(max(length(g_dUx), length(g_dUy)), 1e-4);   // texels of the game in a pixel
+        const float a1 = smoothstep(1.5, 3.0, 1.0 / (3.0 * lm)), a2 = smoothstep(1.5, 3.0, 1.0 / (7.0 * lm));
+        if (a1 > 0.0) {
+            const float n = a1 * (dtlNoise(g_uv * 3.0) - 0.5) + 0.6 * a2 * (dtlNoise(g_uv * 7.0 + 17.31) - 0.5);
+            const float m = 1.0 + 0.3 * sh.dtl.x * n;
+            rgb8 = min(rgb8 * m, vec3(255.0));
+            alb8 *= m;
+        }
+    }
+#endif
 #endif
 
     // ===== ТЕНЬ ОТ ЛАМПЫ ИГРЫ (18.09.2026) =============================

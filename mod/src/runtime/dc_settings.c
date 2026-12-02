@@ -1481,6 +1481,31 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "画面四角变暗，如同透过相机镜头。0%：关闭",
       "Gli angoli dell'immagine si scuriscono, come attraverso un obiettivo. 0%: disattivato",
       "تصبح زوايا الصورة أغمق، كما عبر عدسة الكاميرا. 0%: إيقاف" },
+    /* 03.12.2026: smooth outlines, close-up detail */
+    { "Smooth Outlines", "Сглаживание контуров", "Glatte Konturen", "Contornos suaves", "Contours lisses", "Contornos suaves",
+      "輪郭のスムージング", "平滑轮廓", "Contorni morbidi", "تنعيم الحواف" },
+    { "Close up, slanted lines, letters and outlines of the game's textures and screens become slopes instead of steps",
+      "Вблизи наклонные линии, буквы и контуры текстур и экранов игры становятся ровными, а не ступенчатыми",
+      "Aus der Nähe werden schräge Linien, Buchstaben und Konturen der Texturen und Bildschirme des Spiels zu glatten Schrägen statt Treppen",
+      "De cerca, las líneas inclinadas, letras y contornos de las texturas y pantallas del juego se vuelven rectas en vez de escalones",
+      "De près, les lignes obliques, lettres et contours des textures et écrans du jeu deviennent des pentes lisses au lieu de marches",
+      "De perto, linhas inclinadas, letras e contornos das texturas e telas do jogo ficam retos em vez de degraus",
+      "近くで見ると、ゲームのテクスチャや画面の斜めの線・文字・輪郭が階段状ではなく滑らかな斜線になります",
+      "近距离时，游戏纹理和画面中的斜线、文字和轮廓不再呈阶梯状，而是平滑的斜线",
+      "Da vicino, linee oblique, lettere e contorni di texture e schermate del gioco diventano pendenze lisce invece di gradini",
+      "عن قرب تصبح الخطوط المائلة والحروف والحواف في خامات اللعبة وشاشاتها منحدرات ناعمة بدل الدرجات" },
+    { "Close-Up Detail", "Детали вблизи", "Details aus der Nähe", "Detalle de cerca", "Détail de près", "Detalhe de perto",
+      "近距離のディテール", "近处细节", "Dettaglio da vicino", "التفاصيل عن قرب" },
+    { "A fine grain of the material on surfaces close to the camera hides their blur. 0%: off",
+      "Мелкое зерно материала на поверхностях рядом с камерой скрывает их размытость. 0% - выкл.",
+      "Feine Materialkörnung auf Flächen nahe der Kamera verbirgt ihre Unschärfe. 0%: aus",
+      "Un grano fino del material en las superficies cercanas a la cámara oculta su desenfoque. 0%: desactivado",
+      "Un grain fin de matière sur les surfaces proches de la caméra masque leur flou. 0% : désactivé",
+      "Uma granulação fina do material nas superfícies perto da câmera esconde o borrado. 0%: desligado",
+      "カメラに近い面に素材の細かな粒子を加え、ぼやけを目立たなくします。0%:オフ",
+      "在靠近镜头的表面加上细微的材质颗粒，掩盖模糊。0%：关闭",
+      "Una grana fine del materiale sulle superfici vicine alla telecamera ne nasconde la sfocatura. 0%: disattivato",
+      "حبيبات دقيقة للمادة على الأسطح القريبة من الكاميرا تخفي ضبابيتها. 0%: إيقاف" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1779,6 +1804,8 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
                                                     * 4 bleach bypass (DC_GRADE wins) */
     { "gfx.grain",     0.0f,  0.f, 1.f, 0.0f },    /* film grain over the 3D picture, 0 - off (DC_GRAIN wins) */
     { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
+    { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
+    { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -1820,6 +1847,8 @@ MINE_ROW(mine_bloom, "gfx.bloom")
 MINE_ROW(mine_grade, "gfx.grade")
 MINE_ROW(mine_grain, "gfx.grain")
 MINE_ROW(mine_vignette, "gfx.vignette")
+MINE_ROW(mine_texedge, "gfx.texedge")
+MINE_ROW(mine_detail, "gfx.detail")
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -1844,9 +1873,14 @@ static const DcOpt s_mine[] = {
     { NULL, "Steady Distant Textures",
       "Several samples along slanted floors and far walls, so they do not shimmer when the camera moves",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texfar_get, mine_texfar_set, 0, NULL },
+    { NULL, "Smooth Outlines",
+      "Close up, slanted lines, letters and outlines of the game's textures and screens become slopes instead of steps",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texedge_get, mine_texedge_set, 0, NULL },
     { NULL, "Surface Relief",
       "Bumps, seams and bricks drawn from each texture catch the light of lamps, flashes and the moon. 0%: flat, as before",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_relief_get, mine_relief_set, 100.0f, NULL },
+    { NULL, "Close-Up Detail", "A fine grain of the material on surfaces close to the camera hides their blur. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_detail_get, mine_detail_set, 100.0f, NULL },
     { NULL, "Screens and Videos", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Smooth Screens and Videos",
       "The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before",

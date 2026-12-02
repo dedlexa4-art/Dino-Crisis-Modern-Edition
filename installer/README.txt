@@ -89,6 +89,10 @@ and flashes (Halo Around Bright Lights, 0% - off), the colour of the
 3D picture as the game has it or as a film (Colour Preset: Cinematic,
 Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
 interface and text stay as they are.
+Close up (there too): Smooth Outlines - slanted lines, letters and
+outlines of the textures and screens become slopes, not steps;
+Close-Up Detail - a fine grain of the material on surfaces near the
+camera hides their blur (0% - off).
 Install again into the same folder (an update): the saves, the settings
 and your buttons stay (data\dc_user.cfg); input.ini is this version's,
 the old one kept as input.ini.bak.

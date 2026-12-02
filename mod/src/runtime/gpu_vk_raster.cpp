@@ -288,7 +288,9 @@ static int s_awLive = 0;
  * The block stays within 16 KB - the size of a uniform block every Vulkan device takes */
 #define SH_UBO_MAT (SH_UBO_GL3 + 160)
 #define TREP_MATS 48
-#define SH_UBO_FLOATS (SH_UBO_MAT + TREP_MATS * 2)
+/* 03.12.2026: CLOSE-UP DETAIL (dc_raster.frag dtl): x - its strength (gfx.detail), yzw - spare */
+#define SH_UBO_DTL (SH_UBO_MAT + TREP_MATS * 2)
+#define SH_UBO_FLOATS (SH_UBO_DTL + 4)
 static_assert(SH_UBO_FLOATS * 4 <= 16384, "the shadow and light block must stay within 16 KB");
 
 static float s_shWp[4] = { 0.f, 0.f, 0.f, 0.f };   /* ox, oy, H, H * сжатие */
@@ -10088,6 +10090,12 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         s_shUboMap[461] = eLamp >= 0.f ? eLamp : 1.f;
         s_shUboMap[462] = eGlow >= 0.f ? eGlow : 1.f;
         s_shUboMap[463] = trep_maps_on() ? 1.f : 0.f;
+        /* 03.12.2026: close-up detail - a fine grain of the material where a texel covers several pixels (Close-Up Detail,
+         * gfx.detail, 0 - off; DC_DETAIL=<0..1> wins) */
+        static float eDtl = -2.f;
+        if (eDtl == -2.f) { const char* e = getenv("DC_DETAIL"); eDtl = (e && *e) ? (float)atof(e) : -1.f; }
+        const float dtl = eDtl >= 0.f ? eDtl : dc_cfg_extra("gfx.detail", 0.5f);
+        s_shUboMap[SH_UBO_DTL] = dtl < 0.f ? 0.f : dtl > 1.f ? 1.f : dtl;
     }
     /* 25.09 ночь: луна гладкой тенью — объекты собираются до записи команд (создание ждёт простоя GPU) */
     const int mpfFrame = s_shOk && s_shN > 0 && s_mpfWant && s_shUboMap && s_shUboMap[115] >= 0.f
@@ -10441,7 +10449,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * the glowing textures) rolls off softly instead of stopping at 255 (lightAdd), DC_LIGHT_SOFT=0 - as before */
     /* 01.12.2026: the four switches here are in the menu now (gfx.dither, gfx.lightsoft, gfx.aolit, gfx.texfar - cfg_switch,
      * read every frame); the environment's DC_* still win */
-    static int e_dither = -2, e_lsoft = -2, e_aolit = -2, e_texfar = -2;
+    static int e_dither = -2, e_lsoft = -2, e_aolit = -2, e_texfar = -2, e_texedge = -2;
     const int s_dither = cfg_switch(&e_dither, "DC_DITHER", "gfx.dither");
     const int s_lsoft = cfg_switch(&e_lsoft, "DC_LIGHT_SOFT", "gfx.lightsoft");
     /* 30.11.2026 (3): bit 32768 - smooth 2D screens and videos, bits 16..19 their crispness (screen_filter_on; the background
@@ -10449,12 +10457,15 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * all of the pixel, as before); bit 2097152 - far away several taps along the pixel's footprint (DC_TEX_FAR=0 - one) */
     const int s_aolit = cfg_switch(&e_aolit, "DC_AO_LIT", "gfx.aolit");
     const int s_texfar = cfg_switch(&e_texfar, "DC_TEX_FAR", "gfx.texfar");
+    /* 03.12.2026: bit 4194304 - smooth outlines: close up the blend of the game's textures and of the 2D screens follows the
+     * diagonals of the picture (dc_edge_common.glsl; the background pass gets the same word), DC_TEX_EDGE=0 - the plain blend */
+    const int s_texedge = cfg_switch(&e_texedge, "DC_TEX_EDGE", "gfx.texedge");
     const int s_scr_filter = screen_filter_on(), s_scr_sharp = s_scr_filter ? screen_sharp_level() : 0;
     float pc[8] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH,
                     0.f, body_fade, s_fade_cell,
                     (float)(s_true_color + 2 * s_tex_filter + 4 * s_dbg_prim + 64 * s_uv_snap + 512 * s_dither + 1024 * s_lsoft +
                             2048 * s_tex_sharp + 32768 * s_scr_filter + 65536 * s_scr_sharp + 1048576 * s_aolit +
-                            2097152 * s_texfar) };
+                            2097152 * s_texfar + 4194304 * s_texedge) };
     /* Background pass: blit the back buffer (the just-composed current
      * frame) as the base image so uploaded/copied content the prim stream
      * never carries (menu image, HUD panels) appears. Opaque untextured
