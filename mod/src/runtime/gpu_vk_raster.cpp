@@ -288,9 +288,15 @@ static int s_awLive = 0;
  * The block stays within 16 KB - the size of a uniform block every Vulkan device takes */
 #define SH_UBO_MAT (SH_UBO_GL3 + 160)
 #define TREP_MATS 48
-/* 03.12.2026: CLOSE-UP DETAIL (dc_raster.frag dtl): x - its strength (gfx.detail), yzw - spare */
+/* 03.12.2026 (dc_raster.frag dtl): x - close-up detail (gfx.detail), y - contact shadows (gfx.contact), z - the characters'
+ * rim light (gfx.rim), w - the depth haze (gfx.depthfog); dc_raster.vert reads y..w too (it then gives the view point) */
 #define SH_UBO_DTL (SH_UBO_MAT + TREP_MATS * 2)
-#define SH_UBO_FLOATS (SH_UBO_DTL + 4)
+/* 03.12.2026: THE DEPTH HAZE (dc_raster.frag atm): xyz - its colour (0..255), w - where it starts (units of the room) */
+#define SH_UBO_ATM (SH_UBO_DTL + 4)
+/* 03.12.2026: CHARACTERS ON THE FLOOR (cs_build; dc_raster.frag csu, cs): up + count, then two vec4 a character */
+#define CS_MAX 8
+#define SH_UBO_CS (SH_UBO_ATM + 4)
+#define SH_UBO_FLOATS (SH_UBO_CS + 4 + CS_MAX * 8)
 static_assert(SH_UBO_FLOATS * 4 <= 16384, "the shadow and light block must stay within 16 KB");
 
 static float s_shWp[4] = { 0.f, 0.f, 0.f, 0.f };   /* ox, oy, H, H * сжатие */
@@ -9629,6 +9635,102 @@ static void glint_ubo_update(void) {
     }
     s_shUboMap[456] = x; s_shUboMap[457] = y; s_shUboMap[458] = z; s_shUboMap[459] = wid;
 }
+/* 03.12.2026: CHARACTERS ON THE FLOOR - for the contact shadows and the rim light (dc_raster.frag), and the depth haze's
+ * colour. From this frame's own vertices: the characters' (F_ACTOR / F_CHAR, not half-transparent, with depth - the rule of the
+ * lamps' occluders) in the view space of frame A, against the floor plane of pt_renderer.c dc_refl_frame (the room's up turned
+ * to the camera; it is there in every frame of a live room - with or without the lamps' shadows, so on the Steam Deck too).
+ * Characters: groups by distance along the floor (1200 units - another one); a group's feet - its vertices up to 250 units above
+ * its lowest one; their mean and spread along the floor -> an ellipse on the group's own floor (twice the spread + 150 units,
+ * up to 1500). The haze's colour: the mean vertex light of the room's 3D vertices (128 - as lit by the game) x 40, a little
+ * cool, followed slowly (a cut does not flash it). Up to CS_MAX characters; frames without a world - none. */
+static float s_atmCol[3] = { -1.f, -1.f, -1.f };
+static int s_csView = 0;    /* this frame needs the view point for them (the push of s_shWp, dc_raster.vert needView) */
+static void cs_build(int world) {
+    float* U = s_shUboMap + SH_UBO_CS;
+    U[3] = 0.f;
+    if (!world || !s_vmap || s_nverts <= 0) return;
+    int dox = 0, doy = 0; gpu_get_draw_offset(&dox, &doy);
+    const float ox = g_pt_proj_ofx + (float)dox, oy = g_pt_proj_ofy + (float)doy, H = g_pt_proj_h, Hs = H * dc_ws_sq();
+    if (H < 1.f || Hs < 1.f) return;
+    const int haveFloor = s_rfPlaneOk && (s_rfPlane[0] * s_rfPlane[0] + s_rfPlane[1] * s_rfPlane[1] + s_rfPlane[2] * s_rfPlane[2]) > 0.5f;
+    const float n[3] = { s_rfPlane[0], s_rfPlane[1], s_rfPlane[2] }, d0 = s_rfPlane[3];
+    float e1[3] = { 1.f, 0.f, 0.f };
+    if (haveFloor) {                                  /* the floor's axes: x of the view (or y) without its share along n */
+        const float a[3] = { fabsf(n[0]) < 0.9f ? 1.f : 0.f, fabsf(n[0]) < 0.9f ? 0.f : 1.f, 0.f };
+        const float k = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+        for (int i = 0; i < 3; i++) e1[i] = a[i] - n[i] * k;
+        const float l = sqrtf(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
+        for (int i = 0; i < 3; i++) e1[i] /= l;
+    }
+    const float e2[3] = { n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0] };
+    struct Grp { double sa, sb; long cnt; float hmin; double la, lb, laa, lbb, lab; long lc; } g[CS_MAX];
+    int ng = 0;
+    double cr = 0.0, cg = 0.0, cb = 0.0; long cn = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < s_nverts; i++) {
+            const float* v = s_vmap + (size_t)i * VERT_FLOATS;
+            const float w = v[12];
+            if (w < 1.5f) continue;
+            const int fl = (int)(v[11] + 0.5f);
+            const int chr = (fl & (16 | 8388608)) != 0 && (fl & 2) == 0;
+            if (!chr) {
+                if (pass == 0 && (fl & 8) == 0) { cr += v[4]; cg += v[5]; cb += v[6]; cn++; }
+                continue;
+            }
+            if (!haveFloor) continue;
+            const float p[3] = { (v[0] - ox) * w / Hs, (v[1] - oy) * w / H, w };
+            const float a = p[0] * e1[0] + p[1] * e1[1] + p[2] * e1[2], b = p[0] * e2[0] + p[1] * e2[1] + p[2] * e2[2];
+            const float h = p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - d0;
+            int best = -1; float bd = 0.f;
+            for (int c = 0; c < ng; c++) {
+                const float da = a - (float)(g[c].sa / (double)g[c].cnt), db = b - (float)(g[c].sb / (double)g[c].cnt);
+                const float dd = da * da + db * db;
+                if (best < 0 || dd < bd) { best = c; bd = dd; }
+            }
+            if (pass == 0) {
+                if (best < 0 || (bd > 1200.f * 1200.f && ng < CS_MAX)) {
+                    best = ng++;
+                    g[best].sa = g[best].sb = 0.0; g[best].cnt = 0; g[best].hmin = h;
+                    g[best].la = g[best].lb = g[best].laa = g[best].lbb = g[best].lab = 0.0; g[best].lc = 0;
+                }
+                g[best].sa += a; g[best].sb += b; g[best].cnt++;
+                if (h < g[best].hmin) g[best].hmin = h;
+            } else if (best >= 0 && h < g[best].hmin + 250.f) {
+                Grp& G = g[best];
+                G.la += a; G.lb += b; G.laa += (double)a * a; G.lbb += (double)b * b; G.lab += (double)a * b; G.lc++;
+            }
+        }
+    if (cn > 0) {                                     /* the haze's colour: the room's own light, followed slowly */
+        const float tgt[3] = { (float)(cr / cn) / 128.f * 40.f * 0.92f, (float)(cg / cn) / 128.f * 40.f * 0.96f,
+                               (float)(cb / cn) / 128.f * 40.f * 1.10f };
+        for (int k = 0; k < 3; k++) {
+            const float t = tgt[k] < 0.f ? 0.f : tgt[k] > 120.f ? 120.f : tgt[k];
+            s_atmCol[k] = s_atmCol[k] < 0.f ? t : s_atmCol[k] + (t - s_atmCol[k]) * 0.08f;
+        }
+    }
+    int out = 0;
+    for (int c = 0; c < ng && out < CS_MAX; c++) {
+        const Grp& G = g[c];
+        if (G.lc < 3) continue;
+        const double ma = G.la / G.lc, mb = G.lb / G.lc;
+        const double caa = G.laa / G.lc - ma * ma, cbb = G.lbb / G.lc - mb * mb, cab = G.lab / G.lc - ma * mb;
+        const double th = 0.5 * atan2(2.0 * cab, caa - cbb);
+        const double tr = caa + cbb, df = sqrt((caa - cbb) * (caa - cbb) + 4.0 * cab * cab);
+        const double l1 = 0.5 * (tr + df), l2 = 0.5 * (tr - df);
+        float r1 = 2.f * (float)sqrt(l1 > 0.0 ? l1 : 0.0) + 150.f, r2 = 2.f * (float)sqrt(l2 > 0.0 ? l2 : 0.0) + 150.f;
+        if (r1 > 1500.f) r1 = 1500.f;
+        if (r2 > 1500.f) r2 = 1500.f;
+        const float ct = (float)cos(th), st = (float)sin(th), hh = d0 + G.hmin;
+        float* o = U + 4 + out * 8;
+        for (int k = 0; k < 3; k++) {
+            o[k] = e1[k] * (float)ma + e2[k] * (float)mb + n[k] * hh;   /* the middle of the feet, on their floor */
+            o[4 + k] = e1[k] * ct + e2[k] * st;                         /* the ellipse's first axis */
+        }
+        o[3] = r1; o[7] = r2;
+        out++;
+    }
+    U[0] = n[0]; U[1] = n[1]; U[2] = n[2]; U[3] = (float)out;
+}
 static int s_carryMesh = 0;   /* 29.10.2026 (async, разбор): кадр A перенёс меш мода из комнаты прошлого показа - он и кадры B после него синхронно */
 static unsigned s_dithcPend = 0;     /* 31.10.2026: места карты решётки, чьи блоки ещё не скопированы в текстуру VRAM */
 static int s_fhPend = 0, s_fhRect[4]; /* 31.10.2026: прямоугольник маски лиц (x, y, w, h в словах), ещё не скопированный */
@@ -10098,6 +10200,19 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         if (eDtl == -2.f) { const char* e = getenv("DC_DETAIL"); eDtl = (e && *e) ? (float)atof(e) : -1.f; }
         const float dtl = eDtl >= 0.f ? eDtl : dc_cfg_extra("gfx.detail", 0.5f);
         s_shUboMap[SH_UBO_DTL] = dtl < 0.f ? 0.f : dtl > 1.f ? 1.f : dtl;
+        /* 03.12.2026: contact shadows, the characters' rim light, the depth haze (GRAPHICS > Experimental: Contact Shadows,
+         * Rim Light, Depth Haze; DC_CONTACT, DC_RIM, DC_DEPTHFOG win) - the characters and the haze's colour (cs_build) */
+        static float eCs = -2.f, eRim = -2.f, eFog = -2.f;
+        const float cst = env_or_cfg(&eCs, "DC_CONTACT", "gfx.contact", 0.6f, 0.f, 1.f);
+        const float rim = env_or_cfg(&eRim, "DC_RIM", "gfx.rim", 0.4f, 0.f, 1.f);
+        const float fog = env_or_cfg(&eFog, "DC_DEPTHFOG", "gfx.depthfog", 0.4f, 0.f, 1.f);
+        s_shUboMap[SH_UBO_DTL + 1] = cst; s_shUboMap[SH_UBO_DTL + 2] = rim; s_shUboMap[SH_UBO_DTL + 3] = fog;
+        cs_build(fxWorld && (cst > 0.f || rim > 0.f || fog > 0.f));
+        s_shUboMap[SH_UBO_ATM + 0] = s_atmCol[0] < 0.f ? 30.f : s_atmCol[0];
+        s_shUboMap[SH_UBO_ATM + 1] = s_atmCol[1] < 0.f ? 32.f : s_atmCol[1];
+        s_shUboMap[SH_UBO_ATM + 2] = s_atmCol[2] < 0.f ? 38.f : s_atmCol[2];
+        s_shUboMap[SH_UBO_ATM + 3] = 3000.f;
+        s_csView = fxWorld && (cst > 0.f || rim > 0.f || fog > 0.f);
     }
     /* 25.09 ночь: луна гладкой тенью — объекты собираются до записи команд (создание ждёт простоя GPU) */
     const int mpfFrame = s_shOk && s_shN > 0 && s_mpfWant && s_shUboMap && s_shUboMap[115] >= 0.f
@@ -10206,7 +10321,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * экрана: тень ложилась мимо, хотя карта была верной. */
     const int glLightFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_GL_LON] > 0.5f;   /* 25.09 поздно: свет от светящихся текстур */
     if (s_shUboMap) gl_set_count(0);
-    if ((s_shOk && s_shN > 0) || s_flOn || glowFrame || reflFrame || glLightFrame || specFrame) {   /* 25.09: видовая точка нужна и вспышке, свечению, отражению, бликам */
+    if ((s_shOk && s_shN > 0) || s_flOn || glowFrame || reflFrame || glLightFrame || specFrame || s_csView) {   /* 25.09: видовая точка нужна и вспышке, свечению, отражению, бликам; 03.12.2026: и теням под ногами, контуру, дымке */
         int dox = 0, doy = 0; gpu_get_draw_offset(&dox, &doy);
         { static int fd = -1; static long nf = 0;       /* DC_SHCAM_DBG=1: сдвиг рисования против вершин кадра */
           if (fd < 0) { const char* e = getenv("DC_SHCAM_DBG"); fd = (e && *e == '1') ? 1 : 0; }
@@ -11003,7 +11118,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * точку для теней. Обычный кадр этот блок обнуляет (его заполняет только
      * кадр B), поэтому ставим их следом. Сами лампы лежат в блоке ShadowUBO.
      * 19.10.2026: и свету светящихся текстур, и бликам - видовая точка им тоже нужна (dc_raster.vert needView) */
-    if ((s_shOk && s_shN > 0) || s_flOn || reflFrame || glLightFrame || specFrame) {
+    if ((s_shOk && s_shN > 0) || s_flOn || reflFrame || glLightFrame || specFrame || s_csView) {   /* 03.12.2026: s_csView */
         vkCmdPushConstants(s_cmd, s_plLay, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            112, 16, s_shWp);
     }

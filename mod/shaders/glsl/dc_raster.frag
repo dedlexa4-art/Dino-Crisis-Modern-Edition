@@ -163,8 +163,16 @@ layout(binding = 4, std140) uniform ShadowUBO {
     // 02.12.2026: MAPS OF PACKS (gpu_vk_raster.cpp trep_mat, SH_UBO_MAT): material m (v_rep >> 13, 1..48) - its normal map's
     // and its glow map's places in repTex + 1 (0 - none): mtab[(m - 1) / 2], xy for an odd m, zw for an even one
     vec4 mtab[24];
-    // 03.12.2026: CLOSE-UP DETAIL (gpu_vk_raster.cpp SH_UBO_DTL): x - its strength (gfx.detail, 0 - off), yzw - spare
+    // 03.12.2026: (gpu_vk_raster.cpp SH_UBO_DTL) x - close-up detail (gfx.detail), y - contact shadows (gfx.contact), z - the
+    // rim light of characters (gfx.rim), w - the depth haze (gfx.depthfog); 0 - off
     vec4 dtl;
+    // 03.12.2026: THE DEPTH HAZE (SH_UBO_ATM): xyz - its colour (0..255, the room's own light), w - where it starts (units)
+    vec4 atm;
+    // 03.12.2026: CHARACTERS ON THE FLOOR (gpu_vk_raster.cpp cs_build, SH_UBO_CS): csu.xyz - the room's up in the view of
+    // frame A, csu.w - how many (0..8); character i: cs[2i] = the middle of its feet on its floor + the ellipse's first radius,
+    // cs[2i + 1] = the ellipse's first axis (along the floor) + its second radius
+    vec4 csu;
+    vec4 cs[16];
 } sh;
 vec4 glP(int i) { return (i < 8) ? sh.glp[min(i, 7)] : (i < 16) ? sh.glp2[clamp(i - 8, 0, 7)] : sh.glp3[clamp(i - 16, 0, 15)]; }
 vec4 glC(int i) { return (i < 8) ? sh.glc[min(i, 7)] : (i < 16) ? sh.glc2[clamp(i - 8, 0, 7)] : sh.glc3[clamp(i - 16, 0, 15)]; }
@@ -1480,6 +1488,26 @@ void main() {
             alb8 *= m;
         }
     }
+    // 03.12.2026: CONTACT SHADOWS (gfx.contact - sh.dtl.y; player: point 1, "a soft shadow under Regina and the creatures,
+    // also without the lamps' shadows"). Each character of the frame (cs_build: its feet on its own floor - an ellipse along
+    // the floor, from where its lowest vertices lie) darkens the room's light around its feet: in full in the inner third of
+    // the ellipse, nothing at its edge; only near its floor's height (a wall fades out within 120..700 units up), the world's
+    // opaque surfaces only - not the characters themselves. Before the lamps' shadows and the added light: they stay as they are
+    if (sh.dtl.y > 0.0 && sh.csu.w > 0.5 && v_vpt.z > 1.0 && !blend_this && (flags & (F_ACTOR | F_CHAR | F_TWIN)) == 0) {
+        const vec3 up = sh.csu.xyz;
+        const int nc = int(sh.csu.w + 0.5);
+        float lit = 1.0;
+        for (int i = 0; i < 8; i++) {
+            if (i >= nc) break;
+            const vec4 a = sh.cs[2 * i], b = sh.cs[2 * i + 1];
+            const vec3 dv = v_vpt - a.xyz;
+            const float dh = dot(dv, up);
+            const vec2 q = vec2(dot(dv, b.xyz) / a.w, dot(dv, cross(up, b.xyz)) / b.w);
+            const float sd = (1.0 - smoothstep(0.3, 1.0, length(q))) * (1.0 - smoothstep(120.0, 700.0, abs(dh)));
+            lit *= 1.0 - 0.6 * sh.dtl.y * sd;
+        }
+        rgb8 *= lit;
+    }
 #endif
 #endif
 
@@ -1910,6 +1938,41 @@ void main() {
 #endif
 
 #if !defined(DC_FX_PASS) && !defined(DC_LEAN)
+    // 03.12.2026: THE RIM LIGHT OF CHARACTERS (gfx.rim - sh.dtl.z; player: point 2, "Regina and the creatures do not sink into
+    // dark rooms"). Along the silhouette - where the surface turns away from the camera - the character's own colours light up
+    // a little, in the room's light around it mixed with a cool moonlike one (so it shows in the dark too). The game's
+    // characters have flat faces; the normal is the face's blended with the direction from the character's vertical axis
+    // (cs_build: the middle of its feet + the room's up), so the rim runs smoothly along the body, not face by face
+    if (sh.dtl.z > 0.0 && v_vpt.z > 1.0 && !blend_this && (flags & (F_ACTOR | F_CHAR)) != 0 && (flags & F_TWIN) == 0) {
+        vec3 nAx = vec3(0.0);
+        if (sh.csu.w > 0.5) {
+            const vec3 up = sh.csu.xyz;
+            const int nc = int(sh.csu.w + 0.5);
+            float best = 1e30;
+            for (int i = 0; i < 8; i++) {
+                if (i >= nc) break;
+                vec3 dv = v_vpt - sh.cs[2 * i].xyz;
+                dv -= up * dot(dv, up);
+                const float dd = dot(dv, dv);
+                if (dd < best) { best = dd; nAx = dv; }
+            }
+            nAx = (best < 4.0e6 && best > 1.0) ? nAx * inversesqrt(best) : vec3(0.0);   // the nearest within 2000 units
+        }
+        const vec3 N = normalize(v_nrm + 1.8 * nAx);
+        const float f = pow(1.0 - clamp(abs(dot(N, normalize(-v_vpt))), 0.0, 1.0), 3.0);
+        const vec3 col = mix(vec3(0.60, 0.66, 0.78), clamp(g_col / 128.0, vec3(0.0), vec3(2.0)), 0.5);
+        rgb8 = lightAdd(rgb8, alb8 * col * (1.6 * sh.dtl.z * f));
+    }
+    // 03.12.2026: THE DEPTH HAZE (gfx.depthfog - sh.dtl.w; player: point 4, aerial perspective): far 3D surfaces go a little
+    // into the room's own light (sh.atm: its colour from the frame's vertex light, where it starts) - the room gets depth.
+    // From atm.w on, up to 55 % x strength far away. Half-transparent: additive and subtractive ones fade out (they add or
+    // take less), the half-and-half ones go to the haze's colour like the rest
+    if (sh.dtl.w > 0.0 && v_vpt.z > 1.0 && (flags & F_TWIN) == 0) {
+        const float fz = sh.dtl.w * 0.55 * (1.0 - exp(-max(length(v_vpt) - sh.atm.w, 0.0) / 22000.0));
+        const int abr = (v_info.x >> 5) & 3;
+        if (blend_this && abr != 0) rgb8 *= 1.0 - fz;
+        else rgb8 = mix(rgb8, sh.atm.xyz, fz);
+    }
     // 30.11.2026: SSAO DARKENS THE ROOM'S LIGHT, NOT THE LIGHT ADDED ON TOP (params.w bit 1048576, DC_AO_LIT=0 - all of the
     // pixel, as before). The moon, flashes, light of the glowing textures, highlights and reflections went dark in corners
     // with the rest. The share of the room's light in the pixel goes into the mask's share (aoMaskOut); dc_ssao_comp takes

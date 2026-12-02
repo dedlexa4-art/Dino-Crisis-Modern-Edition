@@ -95,6 +95,10 @@ Close up (there too): Smooth Outlines - slanted lines, letters and
 outlines of the textures and screens become slopes, not steps;
 Close-Up Detail - a fine grain of the material on surfaces near the
 camera hides their blur (0% - off).
+Characters and depth (there too): Contact Shadows under the feet of
+Regina and the creatures (also without the lamps' shadows), Rim Light
+along their edges in dark rooms, Depth Haze - far surfaces fade a
+little into the room's own light.
 Install again into the same folder (an update): the saves, the settings
 and your buttons stay (data\dc_user.cfg); input.ini is this version's,
 the old one kept as input.ini.bak.

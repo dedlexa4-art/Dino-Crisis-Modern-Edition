@@ -1506,6 +1506,45 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "在靠近镜头的表面加上细微的材质颗粒，掩盖模糊。0%：关闭",
       "Una grana fine del materiale sulle superfici vicine alla telecamera ne nasconde la sfocatura. 0%: disattivato",
       "حبيبات دقيقة للمادة على الأسطح القريبة من الكاميرا تخفي ضبابيتها. 0%: إيقاف" },
+    /* 03.12.2026: contact shadows, rim light, depth haze */
+    { "Characters and Depth", "Персонажи и глубина", "Figuren und Tiefe", "Personajes y profundidad", "Personnages et profondeur",
+      "Personagens e profundidade", "キャラクターと奥行き", "角色与纵深", "Personaggi e profondità", "الشخصيات والعمق" },
+    { "Contact Shadows", "Контактные тени", "Kontaktschatten", "Sombras de contacto", "Ombres de contact", "Sombras de contato",
+      "接地影", "接触阴影", "Ombre di contatto", "ظلال التلامس" },
+    { "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
+      "Мягкая тень под ногами Регины и существ, даже без теней от ламп. 0% - выкл.",
+      "Ein weicher Schatten unter den Füßen von Regina und den Kreaturen, auch ohne die Schatten der Lampen. 0%: aus",
+      "Una sombra suave bajo los pies de Regina y las criaturas, incluso sin las sombras de las lámparas. 0%: desactivado",
+      "Une ombre douce sous les pieds de Regina et des créatures, même sans les ombres des lampes. 0% : désactivé",
+      "Uma sombra suave sob os pés de Regina e das criaturas, mesmo sem as sombras das lâmpadas. 0%: desligado",
+      "ランプの影がなくても、レジーナや生き物の足もとにやわらかな影を落とします。0%:オフ",
+      "即使没有灯光阴影，也会在 Regina 和生物的脚下加上柔和的阴影。0%：关闭",
+      "Un'ombra morbida sotto i piedi di Regina e delle creature, anche senza le ombre delle lampade. 0%: disattivato",
+      "ظل ناعم تحت قدمي ريجينا والمخلوقات، حتى دون ظلال المصابيح. 0%: إيقاف" },
+    { "Rim Light", "Контурный свет", "Kantenlicht", "Luz de contorno", "Lumière de contour", "Luz de contorno", "リムライト",
+      "轮廓光", "Luce di contorno", "إضاءة الحواف" },
+    { "A thin light along the edges of Regina and the creatures, so they do not sink into dark rooms. 0%: off",
+      "Тонкий свет по краям силуэта Регины и существ, чтобы они не тонули в тёмных комнатах. 0% - выкл.",
+      "Ein feines Licht an den Rändern von Regina und den Kreaturen, damit sie in dunklen Räumen nicht versinken. 0%: aus",
+      "Una luz fina en los bordes de Regina y las criaturas, para que no se pierdan en salas oscuras. 0%: desactivado",
+      "Une fine lumière le long des contours de Regina et des créatures, pour qu'elles ne se perdent pas dans les pièces sombres. 0% : désactivé",
+      "Uma luz fina nas bordas de Regina e das criaturas, para que não se percam em salas escuras. 0%: desligado",
+      "レジーナや生き物の輪郭に細い光を加え、暗い部屋でも見失わないようにします。0%:オフ",
+      "在 Regina 和生物的轮廓边缘加上一道细光，使其在昏暗的房间中不被淹没。0%：关闭",
+      "Una luce sottile lungo i contorni di Regina e delle creature, perché non si perdano nelle stanze buie. 0%: disattivato",
+      "ضوء رفيع على حواف ريجينا والمخلوقات كي لا تغيب في الغرف المظلمة. 0%: إيقاف" },
+    { "Depth Haze", "Дымка глубины", "Tiefendunst", "Bruma de profundidad", "Brume de profondeur", "Névoa de profundidade",
+      "奥行きのかすみ", "景深雾气", "Foschia di profondità", "ضباب العمق" },
+    { "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
+      "Дальние поверхности немного уходят в собственный свет комнаты, как в воздухе, - у комнаты появляется глубина. 0% - выкл.",
+      "Ferne Flächen verblassen leicht im eigenen Licht des Raums, wie durch Luft - der Raum bekommt Tiefe. 0%: aus",
+      "Las superficies lejanas se funden un poco con la luz de la propia sala, como en el aire: la sala gana profundidad. 0%: desactivado",
+      "Les surfaces lointaines se fondent un peu dans la lumière de la pièce, comme dans l'air : la pièce gagne en profondeur. 0% : désactivé",
+      "As superfícies distantes se fundem um pouco à luz da própria sala, como no ar: a sala ganha profundidade. 0%: desligado",
+      "遠くの面が空気のように部屋の光へ少し溶け込み、部屋に奥行きが生まれます。0%:オフ",
+      "远处的表面会像隔着空气一样微微融入房间自身的光线，让房间更有纵深。0%：关闭",
+      "Le superfici lontane sfumano un poco nella luce propria della stanza, come nell'aria: la stanza acquista profondità. 0%: disattivato",
+      "تتلاشى الأسطح البعيدة قليلاً في ضوء الغرفة نفسه كما في الهواء، فتكتسب الغرفة عمقاً. 0%: إيقاف" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1806,6 +1845,9 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
     { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
     { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
+    { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
+    { "gfx.rim",       0.4f,  0.f, 1.f, 0.4f },    /* a thin light along the characters' edges (DC_RIM wins) */
+    { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -1849,6 +1891,9 @@ MINE_ROW(mine_grain, "gfx.grain")
 MINE_ROW(mine_vignette, "gfx.vignette")
 MINE_ROW(mine_texedge, "gfx.texedge")
 MINE_ROW(mine_detail, "gfx.detail")
+MINE_ROW(mine_contact, "gfx.contact")
+MINE_ROW(mine_rim, "gfx.rim")
+MINE_ROW(mine_depthfog, "gfx.depthfog")
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -1907,6 +1952,13 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_grain_get, mine_grain_set, 100.0f, NULL },
     { NULL, "Vignette", "The corners of the picture grow darker, as through a camera lens. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vignette_get, mine_vignette_set, 100.0f, NULL },
+    { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
+    { NULL, "Rim Light", "A thin light along the edges of Regina and the creatures, so they do not sink into dark rooms. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_rim_get, mine_rim_set, 100.0f, NULL },
+    { NULL, "Depth Haze", "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_depthfog_get, mine_depthfog_set, 100.0f, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
