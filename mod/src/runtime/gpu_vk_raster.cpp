@@ -282,7 +282,14 @@ static_assert((ACTW_ROWS + PIECEW_ROWS) * 8 <= PAIR_MAX * 12, "piece rows must f
 static unsigned s_awDrawn = 0;
 static int s_awLive = 0;
 #define SH_UBO_GL3 (668 + PAIR_MAX * 12)
-#define SH_UBO_FLOATS (SH_UBO_GL3 + 160)
+/* 02.12.2026 MAPS OF PACKS (dc_raster.frag mtab; trep_mat): SH_UBO_MAT.. for materials 1..TREP_MATS two floats - the place of its
+ * normal map in repTex + 1 and of its glow map + 1 (0 - none or not on the video card). 460..463 rlf - the relief (texRelief):
+ * strength from the texels' brightness, its share in the lamps' light, strength of the glow maps, maps of packs on.
+ * The block stays within 16 KB - the size of a uniform block every Vulkan device takes */
+#define SH_UBO_MAT (SH_UBO_GL3 + 160)
+#define TREP_MATS 48
+#define SH_UBO_FLOATS (SH_UBO_MAT + TREP_MATS * 2)
+static_assert(SH_UBO_FLOATS * 4 <= 16384, "the shadow and light block must stay within 16 KB");
 
 static float s_shWp[4] = { 0.f, 0.f, 0.f, 0.f };   /* ox, oy, H, H * сжатие */
 
@@ -6223,6 +6230,11 @@ struct TRep {
     int down = 0;
     uint32_t wait = 0;
     bool pin = false;
+    /* 02.12.2026 MAPS OF PACKS: kind - 0 a picture, 1 a normal map (_n.png: data - its levels average the numbers), 2 a glow
+     * map (_e.png); a picture's maps - their records (-1 none) and the material that hands their places to the shader */
+    uint8_t kind = 0;
+    int nmap = -1, emap = -1;
+    int mat = 0;
 };
 /* 05.10 ночь (2): deque — записи мешей добавляются на ходу, ссылки на прежние должны жить */
 static std::deque<TRep> s_trep;
@@ -6344,6 +6356,42 @@ static void trep_maps(void) {
         });
 }
 
+/* 02.12.2026 MAPS OF PACKS (player chose "relief in the game; packs may add their own _n.png and _e.png"): beside the picture of
+ * a game's texture, <name>_n.png - its normal map (OpenGL: green - up; dc_raster.frag texRelief takes it instead of the relief
+ * from the brightness) and <name>_e.png - what shines by itself (added on top of the light). Each is a record of its own (key ~0:
+ * the game's textures never look it up), decoded when its picture is drawn (trep_mat), evicted as any picture. */
+static std::wstring trep_map_path(const std::wstring& p, const wchar_t* tail) {
+    const size_t dot = p.find_last_of(L'.'), sep = p.find_last_of(L"\\/");
+    if (dot == std::wstring::npos || (sep != std::wstring::npos && dot < sep)) return std::wstring();
+    return p.substr(0, dot) + tail;
+}
+static bool trep_file_there(const std::wstring& p) {
+    const DWORD a = p.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+static int trep_map_add(const std::wstring& path, uint8_t kind) {
+    if (!trep_file_there(path)) return -1;
+    TRep m;
+    m.key = ~0ull;
+    m.kind = kind;
+    m.path = path;
+    m.used = s_trepTick;
+    s_trep.push_back(std::move(m));                   /* deque: the records before keep their place */
+    return (int)s_trep.size() - 1;
+}
+/* the maps of the pictures from `from` on (the records added there are not looked at again) */
+static int trep_attach_maps(size_t from) {
+    int n = 0;
+    for (size_t i = from, end = s_trep.size(); i < end; i++) {
+        if (s_trep[i].key == ~0ull || s_trep[i].tp == 0xFFFF || s_trep[i].kind != 0 || s_trep[i].path.empty()) continue;
+        const int ni = trep_map_add(trep_map_path(s_trep[i].path, L"_n.png"), 1);
+        const int ei = trep_map_add(trep_map_path(s_trep[i].path, L"_e.png"), 2);
+        s_trep[i].nmap = ni; s_trep[i].emap = ei;
+        n += (ni >= 0) + (ei >= 0);
+    }
+    return n;
+}
+
 static void trep_load_index(void) {
     s_trepOn = 0;
     const char* e = getenv("DC_MODS_TEXTURES");
@@ -6353,7 +6401,10 @@ static void trep_load_index(void) {
     if (!g_vk_nonuniform_tex) { std::fprintf(stderr, "mods: textures from PNG are off - the video card cannot index a texture array%c", 10); return; }
     std::vector<TRep> lines;
     trep_read_lines(base, lines);
+    const size_t first = s_trep.size();
     for (TRep& r : lines) s_trep.push_back(std::move(r));
+    const int nmaps = trep_attach_maps(first);        /* 02.12.2026: _n.png / _e.png beside the pictures */
+    if (nmaps) std::fprintf(stderr, "mods: maps of packs (normal _n.png, glow _e.png) - %d%c", nmaps, 10);
     trep_maps();
     s_trepOn = s_trep.empty() ? 0 : 1;
 }
@@ -6367,6 +6418,36 @@ static uint64_t trep_stamp(const std::wstring& p) {
     return (t ^ (s * 0x9E3779B97F4A7C15ull)) | 1u;
 }
 
+/* 02.12.2026 MAPS OF PACKS on the fly (dcvk_mods_reload, under s_trepMu): a map record goes as a picture does (its place and memory
+ * the next frame frees) */
+static void trep_map_drop(int mi) {
+    if (mi < 0 || (size_t)mi >= s_trep.size()) return;
+    TRep& m = s_trep[(size_t)mi];
+    if (m.state == -2 || m.state == -3) return;
+    m.gen++;
+    m.state = -2;
+    std::vector<uint8_t>().swap(m.rgba);
+    std::vector<uint8_t>().swap(m.png);
+}
+/* the maps of picture i as the files are now: changed - decoded again, gone - dropped, new - a record; how many changed */
+static int trep_maps_refresh(size_t i) {
+    int n = 0;
+    for (int k = 1; k <= 2; k++) {
+        int& mi = (k == 1) ? s_trep[i].nmap : s_trep[i].emap;
+        const std::wstring p = trep_map_path(s_trep[i].path, k == 1 ? L"_n.png" : L"_e.png");
+        if (mi >= 0) {
+            TRep& m = s_trep[(size_t)mi];
+            if (!trep_file_there(p)) { trep_map_drop(mi); mi = -1; n++; }
+            else if (m.state != 0 && m.state != -2 && m.state != -3 && trep_stamp(p) != m.stamp) { m.gen++; m.state = 0; n++; }
+        } else if (trep_file_there(p)) {
+            const int ni = trep_map_add(p, (uint8_t)k);
+            ((k == 1) ? s_trep[i].nmap : s_trep[i].emap) = ni;   /* a new record: the reference above may be older than it */
+            n += ni >= 0;
+        }
+    }
+    return n;
+}
+
 static void trep_worker(void) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     IWICImagingFactory* fac = nullptr;
@@ -6377,6 +6458,7 @@ static void trep_worker(void) {
         std::vector<uint8_t> png;
         unsigned gen0 = 0;
         bool cut = true;                                           /* 30.11.2026: its alpha is a mask (not a screen) */
+        int kind = 0;                                              /* 02.12.2026: a picture, a normal map, a glow map */
         {
             std::unique_lock<std::mutex> lk(s_trepMu);
             s_trepCv.wait(lk, [] { return !s_trepQ.empty(); });
@@ -6385,7 +6467,8 @@ static void trep_worker(void) {
             path = s_trep[idx].path;
             png.swap(s_trep[idx].png);
             gen0 = s_trep[idx].gen;
-            cut = s_trep[idx].tp != 0xFFFF;
+            kind = s_trep[idx].kind;
+            cut = s_trep[idx].tp != 0xFFFF && kind == 0;
         }
         const uint64_t stamp = png.empty() ? trep_stamp(path) : 0;   /* 06.10.2026: файл, каким его декодируем */
         std::vector<uint8_t> px;
@@ -6415,7 +6498,7 @@ static void trep_worker(void) {
         if (stm) stm->Release();
         /* 30.11.2026: the mip levels here, off the frame: in linear light, alpha keeping its coverage (dc_texmip.h) - not by
          * blits of the stored numbers on the GPU */
-        if (ok) ok = dc_mip_chain(px, (int)w, (int)h, cut) > 0;
+        if (ok) ok = (kind == 1 ? dc_mip_chain_raw(px, (int)w, (int)h) : dc_mip_chain(px, (int)w, (int)h, cut)) > 0;   /* 02.12.2026 */
         std::lock_guard<std::mutex> lk(s_trepMu);
         TRep& r = s_trep[idx];
         if (r.gen != gen0 || r.state != 1) continue;   /* 06.10.2026: перечитана или снята, пока декодировалась — не эта картинка */
@@ -6464,6 +6547,49 @@ static void trep_queue(int idx) {
     s_trepQ.push_back(idx);
     if (!s_trepThr) { s_trepThr = true; for (int i = 0, n = trep_threads(); i < n; i++) std::thread(trep_worker).detach(); }
     s_trepCv.notify_one();
+}
+
+/* 02.12.2026 MAPS OF PACKS - THE MATERIAL. The shader learns a picture's maps from its number: v_rep = place + 4096 (faces) +
+ * 8192 x material (exact in the float of the vertex: below 2^24), material 1..TREP_MATS - a row of SH_UBO_MAT with the maps'
+ * places (trep_frame_prepare writes it every frame). A picture keeps its material while it is drawn; a new one takes a free
+ * one or the one drawn longest ago, not in the last 3 frames (frame B draws the vertices of the last ones). Off
+ * (Modern Options > Graphics > Experimental > Maps from Packs, mods.maps; DC_MODS_MAPS=0/1 wins) - 0, no maps. */
+static int s_matOwner[TREP_MATS + 1];               /* the record holding material m (-1 - free; 0 is not a material) */
+static uint32_t s_matUsed[TREP_MATS + 1];
+static bool s_matInit = false;
+static int trep_maps_on(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_MODS_MAPS"); env = (e && *e) ? (*e == '0' ? 0 : 1) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("mods.maps", 1.f) >= 0.5f ? 1 : 0);
+}
+static int trep_mat(int idx) {
+    if (!trep_maps_on()) return 0;
+    if (!s_matInit) { for (int m = 0; m <= TREP_MATS; m++) { s_matOwner[m] = -1; s_matUsed[m] = 0; } s_matInit = true; }
+    bool ready = false;
+    for (int k = 0; k < 2; k++) {                     /* its maps are drawn with it: on the video card - or on the way there */
+        const int mi = k ? s_trep[(size_t)idx].emap : s_trep[(size_t)idx].nmap;
+        if (mi < 0) continue;
+        TRep& q = s_trep[(size_t)mi];
+        q.used = s_trepTick;
+        if (q.state == 0) trep_queue(mi);
+        ready = ready || q.state == 3;
+    }
+    if (!ready) return 0;
+    TRep& r = s_trep[(size_t)idx];
+    if (r.mat > 0 && s_matOwner[r.mat] == idx) { s_matUsed[r.mat] = s_trepTick; return r.mat; }
+    int best = 0;
+    uint32_t bestAge = 2;
+    for (int m = 1; m <= TREP_MATS; m++) {
+        if (s_matOwner[m] < 0) { best = m; break; }
+        const uint32_t a = s_trepTick - s_matUsed[m];
+        if (a > bestAge) { best = m; bestAge = a; }
+    }
+    if (!best) return 0;                              /* all drawn just now - this picture without its maps for a while */
+    if (s_matOwner[best] >= 0 && (size_t)s_matOwner[best] < s_trep.size()) s_trep[(size_t)s_matOwner[best]].mat = 0;
+    s_matOwner[best] = idx;
+    s_matUsed[best] = s_trepTick;
+    r.mat = best;
+    return best;
 }
 
 /* 05.10 ночь (2) — КАРТИНКИ МЕШЕЙ ИЗ MODS (dc_meshrep.cpp): запись в том же списке, место в массиве repTex — когда картинка
@@ -6538,6 +6664,7 @@ extern "C" void dcvk_mods_reload(void) {
     }
     std::vector<char> keep(s_trep.size(), 0);
     int added = 0, again = 0, gone = 0;
+    const size_t firstNew = s_trep.size();            /* 02.12.2026: the new lines' pictures start here (their maps below) */
     for (TRep& w : want) {
         auto it = live.find(line(w));
         if (it != live.end() && !keep[(size_t)it->second]) {
@@ -6556,7 +6683,15 @@ extern "C" void dcvk_mods_reload(void) {
         r.state = -2;
         std::vector<uint8_t>().swap(r.rgba);
         gone++;
+        trep_map_drop(r.nmap); trep_map_drop(r.emap);  /* 02.12.2026: its maps go with it */
+        r.nmap = r.emap = -1;
     }
+    /* 02.12.2026: the maps of the pictures that stay - a changed file is decoded again, a gone one goes, a new one comes; the new
+     * pictures - theirs */
+    int maps = 0;
+    for (size_t i = 0; i < keep.size(); i++) if (keep[i]) maps += trep_maps_refresh(i);
+    maps += trep_attach_maps(firstNew);
+    if (maps) std::fprintf(stderr, "mods: maps of packs picked up - %d%c", maps, 10);
     trep_maps();
     s_scrNow = -1;
     s_trepOn = s_trep.empty() ? 0 : 1;
@@ -6903,7 +7038,8 @@ static void trep_tri(const float* v, float* rv) {
         if (r.state != 3) return;                                       /* ещё грузится — пока родная */
         trep_stat(7, v);                                                /* 01.11.2026: hd - нарисован картинкой из mods */
         const float W = (float)(r.u1 - r.u0 + 1), H = (float)(r.v1 - r.v0 + 1);
-        const float sl = (float)(r.slot + (dc_facehd_enabled() ? 4096 : 0));   /* 31.10.2026: +4096 - сверять с маской лиц */
+        const int mat = (r.nmap >= 0 || r.emap >= 0) ? trep_mat(idx) : 0;    /* 02.12.2026: the maps of its pack, 1..48 */
+        const float sl = (float)(r.slot + (dc_facehd_enabled() ? 4096 : 0) + 8192 * mat);   /* 31.10.2026: +4096 - сверять с маской лиц */
         for (int i = 0; i < 3; i++) {
             rv[i * 4] = sl;
             rv[i * 4 + 1] = (v[i * VERT_FLOATS + 2] - (float)r.u0) / W;
@@ -7191,6 +7327,21 @@ static void trep_frame_prepare(void) {
         std::fprintf(stderr, "mods: textures - %d on the video card (%u MB, the budget %u MB), places %d of %d; long unseen freed %d, "
                      "made smaller %d, waiting now %d%c", on, (unsigned)(s_trepBytes >> 20), (unsigned)((budget ? budget : trep_budget()) >> 20),
                      s_trepSlots - (int)s_trepFreeSlots.size(), (int)s_trepCap, s_trepEvicted, s_trepHalved, waitNow, 10);
+    }
+    /* 02.12.2026 MAPS OF PACKS: the material table for the shader (mtab) - each material's normal map and glow map, their places + 1
+     * when on the video card (a map still on the way - 0: the picture shows the relief from its brightness meanwhile) */
+    if (s_shUboMap) {
+        for (int m = 1; m <= TREP_MATS; m++) {
+            float n = 0.f, e = 0.f;
+            const int o = s_matInit ? s_matOwner[m] : -1;
+            if (o >= 0 && (size_t)o < s_trep.size()) {
+                const TRep& p = s_trep[(size_t)o];
+                if (p.nmap >= 0 && s_trep[(size_t)p.nmap].state == 3) n = (float)(s_trep[(size_t)p.nmap].slot + 1);
+                if (p.emap >= 0 && s_trep[(size_t)p.emap].state == 3) e = (float)(s_trep[(size_t)p.emap].slot + 1);
+            }
+            s_shUboMap[SH_UBO_MAT + (m - 1) * 2] = n;
+            s_shUboMap[SH_UBO_MAT + (m - 1) * 2 + 1] = e;
+        }
     }
 }
 
@@ -9695,6 +9846,23 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         const int mr = s_pp[PP_SP_MROUGH] > 0.5f;
         s_shUboMap[436] = mr ? s_pp[PP_SP_MMATTE] : 0.f; s_shUboMap[437] = mr ? s_pp[PP_SP_MBUMP] : 0.f;
         s_shUboMap[438] = mr ? s_pp[PP_SP_MRUST] : 0.f;  s_shUboMap[439] = mr ? s_pp[PP_SP_MGRAIN] : 0.f;
+    }
+    /* 02.12.2026: THE RELIEF OF EVERY SURFACE (dc_raster.frag texRelief, rlf 460..463): strength from the texels' brightness -
+     * Modern Options > Graphics > Experimental > Surface Relief (gfx.relief, 0 - off; DC_RELIEF=<0..1> wins), how much of it the
+     * lamps' share of the room's light shows (DC_RELIEF_LAMPS, 1), strength of the glow maps of packs (DC_GLOWMAP, 1), maps of
+     * packs on (Maps from Packs, mods.maps; DC_MODS_MAPS) */
+    if (s_shUboMap) {
+        static float eRel = -2.f, eLamp = -2.f, eGlow = -2.f;
+        if (eRel == -2.f) {
+            const char* e = getenv("DC_RELIEF"); eRel = (e && *e) ? (float)atof(e) : -1.f;
+            e = getenv("DC_RELIEF_LAMPS"); eLamp = (e && *e) ? (float)atof(e) : -1.f;
+            e = getenv("DC_GLOWMAP"); eGlow = (e && *e) ? (float)atof(e) : -1.f;
+        }
+        const float rel = eRel >= 0.f ? eRel : dc_cfg_extra("gfx.relief", 0.5f);
+        s_shUboMap[460] = rel < 0.f ? 0.f : rel > 1.f ? 1.f : rel;
+        s_shUboMap[461] = eLamp >= 0.f ? eLamp : 1.f;
+        s_shUboMap[462] = eGlow >= 0.f ? eGlow : 1.f;
+        s_shUboMap[463] = trep_maps_on() ? 1.f : 0.f;
     }
     /* 25.09 ночь: луна гладкой тенью — объекты собираются до записи команд (создание ждёт простоя GPU) */
     const int mpfFrame = s_shOk && s_shN > 0 && s_mpfWant && s_shUboMap && s_shUboMap[115] >= 0.f

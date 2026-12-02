@@ -81,6 +81,9 @@ pictures of a texture page. That, sharpening, smooth 2D screens and
 videos, light without bands and the other picture settings of the mod
 are in Modern Options > Graphics > Experimental (a page in plain text;
 the values are kept in data\dc_user.cfg).
+Relief: bumps and seams of the textures catch the light of the lamps and
+the shots (Surface Relief there). An HD pack may put name_n.png (its
+normal map) and name_e.png (what glows) beside a picture.
 Install again into the same folder (an update): the saves, the settings
 and your buttons stay (data\dc_user.cfg); input.ini is this version's,
 the old one kept as input.ini.bak.

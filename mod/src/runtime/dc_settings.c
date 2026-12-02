@@ -1403,6 +1403,31 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "游戏绘制的每张纹理连同 index.txt 中的一行写入游戏旁边的 texdump 文件夹",
       "Ogni texture disegnata dal gioco finisce nella cartella texdump accanto al gioco, con la sua riga di index.txt",
       "تُكتب كل خامة ترسمها اللعبة في مجلد texdump بجوار اللعبة مع سطرها في index.txt" },
+    /* 02.12.2026: the relief of every surface and the maps of packs */
+    { "Surface Relief", "Рельеф поверхностей", "Oberflächenrelief", "Relieve de superficies", "Relief des surfaces",
+      "Relevo das superfícies", "表面の凹凸", "表面浮雕", "Rilievo delle superfici", "تضاريس الأسطح" },
+    { "Bumps, seams and bricks drawn from each texture catch the light of lamps, flashes and the moon. 0%: flat, as before",
+      "Неровности, швы и кирпичи, взятые из самой текстуры, ловят свет ламп, вспышек и луны. 0% - плоско, как раньше",
+      "Unebenheiten, Fugen und Ziegel aus jeder Textur fangen das Licht von Lampen, Blitzen und Mond ein. 0%: flach wie bisher",
+      "Los relieves, juntas y ladrillos de cada textura captan la luz de lámparas, destellos y la luna. 0%: plano, como antes",
+      "Les bosses, joints et briques de chaque texture captent la lumière des lampes, des éclairs et de la lune. 0% : plat, comme avant",
+      "Saliências, juntas e tijolos de cada textura captam a luz de lâmpadas, clarões e da lua. 0%: plano, como antes",
+      "各テクスチャから作る凹凸・目地・レンガがランプ、閃光、月の光を受けます。0%:以前どおり平ら",
+      "从每张纹理生成的凹凸、缝隙和砖块会接受灯光、闪光和月光。0%：与之前一样平坦",
+      "Rilievi, fughe e mattoni ricavati da ogni texture catturano la luce di lampade, lampi e luna. 0%: piatto, come prima",
+      "تلتقط النتوءات والفواصل والطوب المأخوذة من كل خامة ضوء المصابيح والومضات والقمر. 0%: مسطح كما كان" },
+    { "Maps from Packs", "Карты из паков", "Maps aus Paketen", "Mapas de los paquetes", "Cartes des packs", "Mapas dos pacotes",
+      "パックのマップ", "资源包贴图", "Mappe dei pacchetti", "خرائط الحزم" },
+    { "A picture's normal map (name_n.png) shapes its relief, its glow map (name_e.png) shines by itself",
+      "Карта нормалей картинки (имя_n.png) задаёт её рельеф, карта свечения (имя_e.png) светится сама",
+      "Die Normal-Map eines Bildes (name_n.png) formt sein Relief, seine Leucht-Map (name_e.png) leuchtet von selbst",
+      "El mapa de normales de una imagen (nombre_n.png) da forma a su relieve; su mapa de brillo (nombre_e.png) brilla solo",
+      "La carte de normales d'une image (nom_n.png) façonne son relief, sa carte de lueur (nom_e.png) brille d'elle-même",
+      "O mapa de normais de uma imagem (nome_n.png) dá forma ao relevo; o mapa de brilho (nome_e.png) brilha sozinho",
+      "画像の法線マップ(名前_n.png)が凹凸を形づくり、発光マップ(名前_e.png)はそれ自体が光ります",
+      "图片的法线贴图(名称_n.png)决定其浮雕，发光贴图(名称_e.png)自行发光",
+      "La normal map di un'immagine (nome_n.png) modella il suo rilievo, la mappa di luce (nome_e.png) brilla da sola",
+      "خريطة الاتجاهات للصورة (الاسم_n.png) تشكّل تضاريسها، وخريطة التوهج (الاسم_e.png) تضيء بنفسها" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1694,6 +1719,8 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.aniso",     16.0f, 1.f, 16.f, 16.0f },  /* anisotropic filtering of the pictures from mods, 1 - off (DC_TEX_ANISO
                                                     * wins); the sampler is made once - after a restart */
     { "mods.texdump",  0.0f,  0.f, 1.f, 0.0f },    /* the game writes its textures to texdump\ (DC_TEX_DUMP wins) */
+    { "gfx.relief",    0.5f,  0.f, 1.f, 0.5f },    /* 02.12.2026: relief from the texels' brightness, 0 - flat (DC_RELIEF wins) */
+    { "mods.maps",     1.0f,  0.f, 1.f, 1.0f },    /* the normal (_n.png) and glow (_e.png) maps of packs (DC_MODS_MAPS wins) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -1729,6 +1756,8 @@ MINE_ROW(mine_dither, "gfx.dither")
 MINE_ROW(mine_lightsoft, "gfx.lightsoft")
 MINE_ROW(mine_aolit, "gfx.aolit")
 MINE_ROW(mine_texdump, "mods.texdump")
+MINE_ROW(mine_relief, "gfx.relief")
+MINE_ROW(mine_maps, "mods.maps")
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
     const float a = dc_cfg_extra("gfx.aniso", 16.0f);
@@ -1752,6 +1781,9 @@ static const DcOpt s_mine[] = {
     { NULL, "Steady Distant Textures",
       "Several samples along slanted floors and far walls, so they do not shimmer when the camera moves",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texfar_get, mine_texfar_set, 0, NULL },
+    { NULL, "Surface Relief",
+      "Bumps, seams and bricks drawn from each texture catch the light of lamps, flashes and the moon. 0%: flat, as before",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_relief_get, mine_relief_set, 100.0f, NULL },
     { NULL, "Screens and Videos", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Smooth Screens and Videos",
       "The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before",
@@ -1771,6 +1803,9 @@ static const DcOpt s_mine[] = {
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
+    { NULL, "Maps from Packs",
+      "A picture's normal map (name_n.png) shapes its relief, its glow map (name_e.png) shines by itself",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_maps_get, mine_maps_set, 0, NULL },
     { NULL, "Export Game Textures",
       "Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_texdump_get, mine_texdump_set, 0, NULL },

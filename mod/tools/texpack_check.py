@@ -17,6 +17,8 @@ a word, and nothing tells how well a picture fits the game. This tool says it:
               (mean, 95th percentile) and the shift of lightness and tint, so a picture that drifted from the game shows
   duplicates  the same key - the same texture of the game - drawn by different pictures: the same wall, different rooms
   coverage    with the originals - exported textures no line of the pack replaces yet
+  maps        name_n.png (normal map) and name_e.png (glow map) beside a picture: they decode, over the same place,
+              a normal map looks like one (mostly 128,128,255)
   screens     screens\\index.txt (width height key path): the PNG is there, decodes, keeps the screen's proportions
 
     python texpack_check.py PACK [PACK ...] [--originals DIR] [--csv FILE] [--all] [--strict]
@@ -427,11 +429,46 @@ def check_textures(pack, index, origs, report):
             report.scales[res['scale']] = report.scales.get(res['scale'], 0) + 1
         if res.get('hash'):
             by_key.setdefault(e['key'], {}).setdefault(res['hash'], []).append(e)
+        for k in res.get('maps', []):
+            report.maps[k] += 1
     for key, pics in by_key.items():
         if len(pics) > 1:
             lines = '; '.join('%s (line %d)' % (es[0]['rel'], es[0]['line']) for es in pics.values())
             report.warn(pack, 'duplicates', 'the texture %016X is drawn by %d different pictures: %s' % (key, len(pics), lines))
     return total
+
+
+MAPS = (('_n.png', 'n', 'normal'), ('_e.png', 'e', 'glow'))
+
+
+def check_maps(full, w, h, res):
+    """02.12.2026: the maps of a picture beside it (the game reads them with it, dc_raster.frag): name_n.png - its normal map
+    (tangent space, OpenGL: green - up), name_e.png - what shines by itself. Over the same place as the picture: a different
+    shape is stretched, a smaller one is coarser"""
+    stem = os.path.splitext(full)[0]
+    found = []
+    for tail, key, what in MAPS:
+        mp = stem + tail
+        if not os.path.isfile(mp):
+            continue
+        name = os.path.basename(mp)
+        try:
+            mw, mh, mrows = read_png(mp)
+        except Exception as ex:                         # any decoding failure is the map's
+            res['errors'].append(('maps', 'its %s map %s does not decode: %s' % (what, name, ex)))
+            continue
+        found.append(key)
+        if mw * h != mh * w:
+            res['warns'].append(('maps', 'its %s map %s is %dx%d, the picture %dx%d - stretched over it' % (what, name, mw, mh, w, h)))
+        elif mw < w:
+            res['warns'].append(('maps', 'its %s map %s is %dx%d, smaller than the picture %dx%d - coarser' % (what, name, mw, mh, w, h)))
+        if key == 'n':
+            blue = sum(sum(r[2::4]) for r in mrows) / float(max(1, mw * mh))
+            if blue < 160:
+                res['warns'].append(('maps', 'its normal map %s is not bluish (blue %.0f on average): a normal map in tangent '
+                                     'space is mostly 128,128,255 - a height map or a photo?' % (name, blue)))
+    res['row']['maps'] = ''.join(found)
+    res['maps'] = found
 
 
 def analyse(full, e, ww, wh, origs):
@@ -465,6 +502,7 @@ def analyse(full, e, ww, wh, origs):
     if soft > SOFT_ALPHA:
         res['warns'].append(('alpha', '%.1f %% of the pixels have soft alpha - the game keeps a pixel at 0.5 and more, a soft '
                              'edge moves the cut' % (soft * 100.0)))
+    check_maps(full, w, h, res)
     if origs is None:
         return res
     ofull = origs.find(e['rel'])
@@ -534,6 +572,7 @@ def check_screens(pack, index, report):
 class Report:
     def __init__(self):
         self.errors, self.warns, self.rows, self.scales = [], [], [], {}
+        self.maps = {'n': 0, 'e': 0}                     # 02.12.2026: lines whose picture has a normal / glow map
 
     def error(self, pack, text):
         self.errors.append((pack, text))
@@ -543,7 +582,7 @@ class Report:
 
 
 KINDS = (('index', 'index lines'), ('duplicates', 'duplicates'), ('scale', 'scale'), ('alpha', 'alpha'),
-         ('colour', 'colour against the game'), ('original', 'originals'), ('screens', 'screens'))
+         ('colour', 'colour against the game'), ('original', 'originals'), ('maps', 'maps of packs'), ('screens', 'screens'))
 
 
 def main(argv):
@@ -585,6 +624,8 @@ def main(argv):
         if odd:
             report.warn('', 'scale', '%d picture(s) of another scale than most of the pack (%s): a texel of the game is '
                         'not as fine everywhere' % (odd, common))
+    if report.maps['n'] or report.maps['e']:
+        print('maps of packs: %d normal (_n.png), %d glow (_e.png)' % (report.maps['n'], report.maps['e']))
     des = sorted((r for r in report.rows if 'dE_mean' in r), key=lambda r: -r['dE_mean'])
     if des:
         print('colour against the game: %d compared, mean deltaE %.2f; the farthest: %s' % (
@@ -615,7 +656,7 @@ def main(argv):
             print('  ... %d more (--all)' % (len(items) - 20))
     if a.csv:
         cols = ['pack', 'line', 'path', 'key', 'window', 'png', 'scale', 'soft_alpha_%', 'lost', 'extra', 'dE_mean',
-                'dE_p95', 'dE_max', 'dL', 'da', 'db', 'original', 'notes']
+                'dE_p95', 'dE_max', 'dL', 'da', 'db', 'original', 'maps', 'notes']
         with open(a.csv, 'w', newline='', encoding='utf-8-sig') as f:
             wr = csv.DictWriter(f, fieldnames=cols, extrasaction='ignore')
             wr.writeheader()

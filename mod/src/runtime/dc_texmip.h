@@ -261,4 +261,41 @@ static inline int dc_mip_chain(std::vector<uint8_t>& rgba, int w, int h, bool cu
     return levels;
 }
 
+/* 02.12.2026: a picture of data, not of colour - the normal map of a pack (_n.png): its levels average the stored numbers as
+ * they are, the area each texel covers as above, no light and no alpha weighting (the shader normalizes the averaged normal).
+ * The chain as dc_mip_chain lays it; the number of levels, 0 - not a picture of that size. */
+static inline int dc_mip_chain_raw(std::vector<uint8_t>& rgba, int w, int h) {
+    if (w <= 0 || h <= 0 || rgba.size() != (size_t)w * (size_t)h * 4) return 0;
+    const int levels = dc_mip_levels(w, h);
+    rgba.resize(dc_mip_bytes(w, h));
+    uint8_t* const base = rgba.data();
+    std::vector<DcMipTap> tx, ty;
+    size_t off = 0;
+    int mw = w, mh = h;
+    for (int m = 1; m < levels; m++) {
+        const int nw = mw > 1 ? mw / 2 : 1, nh = mh > 1 ? mh / 2 : 1;
+        const size_t next = off + (size_t)mw * (size_t)mh * 4;
+        const uint8_t* sp = base + off;
+        dc_mip_taps(mw, nw, tx);
+        dc_mip_taps(mh, nh, ty);
+        for (int y = 0; y < nh; y++) {
+            const DcMipTap& Y = ty[(size_t)y];
+            for (int x = 0; x < nw; x++) {
+                const DcMipTap& X = tx[(size_t)x];
+                float c[4] = { 0.f, 0.f, 0.f, 0.f };
+                for (int j = 0; j < Y.n; j++)
+                    for (int i = 0; i < X.n; i++) {
+                        const uint8_t* q = sp + ((size_t)(Y.i0 + j) * (size_t)mw + (size_t)(X.i0 + i)) * 4;
+                        const float wgt = Y.w[j] * X.w[i];
+                        c[0] += wgt * q[0]; c[1] += wgt * q[1]; c[2] += wgt * q[2]; c[3] += wgt * q[3];
+                    }
+                uint8_t* d = base + next + ((size_t)y * (size_t)nw + (size_t)x) * 4;
+                for (int k = 0; k < 4; k++) { const int v = (int)(c[k] + 0.5f); d[k] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+            }
+        }
+        off = next; mw = nw; mh = nh;
+    }
+    return levels;
+}
+
 #endif /* DC_TEXMIP_H */
