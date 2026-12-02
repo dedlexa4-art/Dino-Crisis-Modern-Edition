@@ -1315,6 +1315,7 @@ void main() {
     float litMoon = 1.0;                  // 25.09 вечер: видна ли отсюда луна (её слой карты) — для лунного света ниже
     float rmul = 1.0;                     // 02.12.2026: the relief in the lamps' share of the room's light (with the shade)
     bool lampRel = false;                 //             it was taken from the lamps (else - from the room's "up", below)
+    float ambShare = 1.0;                 //             the share of the room's light no lamp near brings (below - its relief)
     if (DC_F_SHADOW && sh.cfg.x > 0.5) {
         int nL = min(int(sh.cfg.x + 0.5), 4);
         int dbg = int(sh.cfg.w + 0.5);
@@ -1364,7 +1365,11 @@ void main() {
                         // 02.12.2026: THE LAMPS CUT THE RELIEF into the room's light: it is baked into the vertices, the lamps are
                         // where it came from - a bump turned to them gets more of their share, one turned away less (rlf.y - how
                         // much). Without lamps near the share is the room's general light, and nothing changes
-                        if (rlLit) { rmul = clamp(mix(1.0, Er / max(Et, 1e-4), sh.rlf.y), 0.55, 1.6); lampRel = true; }
+                        if (rlLit) {
+                            rmul = clamp(mix(1.0, Er / max(Et, 1e-4), sh.rlf.y), 0.55, 1.6);
+                            ambShare = clamp(sh.spf.y / max(Et, 1e-4), 0.0, 1.0);
+                            lampRel = true;
+                        }
                         float lost = 0.0;
                         for (int i = 0; i < nL; i++) {
                             if (i == mL) continue;
@@ -1426,10 +1431,15 @@ void main() {
             rgb8 = vec3(40.0, 40.0, 220.0);        // глубины нет — тень сюда лечь не может
         }
     }
-    // 02.12.2026: the relief without the lamps' share (shadows off, no lamps known): the room's light taken as coming from its
-    // ceiling (senv - the room's "up" in the view), a bump turned up lighter, one turned down darker
-    if (rlLit && !lampRel && sh.senv.w > 0.5)
-        rgb8 *= clamp(1.0 + 0.6 * sh.rlf.y * (dot(mN, sh.senv.xyz) - dot(v_nrm, sh.senv.xyz)), 0.6, 1.5);
+    // 02.12.2026: the relief in the room's light no lamp near brings - all of it with shadows off (no lamps known: Steam Deck and
+    // the integrated cards turn them off), the share of the general light with them: taken as coming from the room's ceiling
+    // (senv - its "up" in the view), else from above the camera on the left, as the items' glint takes it; a bump turned to it
+    // lighter, one turned away darker. So the relief shows with any settings, not only by the lamps, the moon and the flashes
+    if (rlLit) {
+        const vec3 Ld = (sh.senv.w > 0.5) ? sh.senv.xyz : normalize(vec3(-0.35, -0.80, -0.48));
+        const float g = clamp(1.0 + 0.6 * sh.rlf.y * (dot(mN, Ld) - dot(v_nrm, Ld)), 0.6, 1.5);
+        rgb8 *= mix(1.0, g, lampRel ? ambShare : 1.0);
+    }
     // 30.11.2026: the room's light on the texel, its lamps' shadows taken - what SSAO is for (the share at the output)
     const vec3 litBase = rgb8;
 
