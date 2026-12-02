@@ -3836,7 +3836,7 @@ static void fx_glow_post(int w, int h, int glow, int bloom, int dbg, int alpha1 
  *    the glow of the textures, if that is on); the blur and the addition of the glow (fx_glow_post) after SSAO make the halo,
  *    under the game's veil like the glow. GRAPHICS > Experimental: Halo Around Bright Lights (gfx.bloom; DC_BLOOM wins).
  *    DC_BLOOM_THR - the threshold (the brightest channel, 0.80), DC_BLOOM_KNEE - half of its soft edge (0.12), DC_BLOOM_RAD -
- *    the step of the blur (by the frame's height: 1 up to 540 lines, 2 from 1080).
+ *    the step of the blur (1; a longer one leaves gaps - dots around a small light).
  *  * COLOUR (grade_run, dc_grade.frag): the copy -> the frame's target, only on 3D: a preset (gfx.grade / DC_GRADE: 0 As Is,
  *    1 Cinematic, 2 Cold Horror, 3 Warm Film, 4 Bleach Bypass), a vignette (gfx.vignette / DC_VIGNETTE) and film grain
  *    (gfx.grain / DC_GRAIN). The interface, text and 2D screens stay as they are.
@@ -3865,12 +3865,14 @@ static float env_num(float* v, const char* var, float def) {   /* a tuning numbe
 static float bloom_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_BLOOM", "gfx.bloom", 0.3f, 0.f, 1.f); }
 static float bloom_thr(void) { static float v = -2.f; return env_num(&v, "DC_BLOOM_THR", 0.80f); }
 static float bloom_knee(void) { static float v = -2.f; const float k = env_num(&v, "DC_BLOOM_KNEE", 0.12f); return k < 0.01f ? 0.01f : k; }
+/* 03.12.2026 (player: "black dots in a circle near the halo"): the step was the frame's height / 540, up to 2 - the 13 taps of
+ * the blur then stood 2 pixels apart at half resolution (4 in the quarter pass) and a small light left gaps between its copies:
+ * a grid of dark spots in a round envelope. One pixel, as the glow's - no gaps; DC_BLOOM_RAD still sets it (tests) */
 static float bloom_radius(int h) {
+    (void)h;
     static float v = -2.f;
     const float e = env_num(&v, "DC_BLOOM_RAD", 0.f);
-    if (e > 0.f) return e;
-    const float r = (float)h / 540.f;
-    return r < 1.f ? 1.f : r > 2.f ? 2.f : r;
+    return e > 0.f ? e : 1.f;
 }
 static int   grade_preset(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_GRADE", "gfx.grade", 0.f, 0.f, 4.f) + 0.5f); }
 static float grade_grain(void) { static float env = -2.f; return env_or_cfg(&env, "DC_GRAIN", "gfx.grain", 0.f, 0.f, 1.f); }

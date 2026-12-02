@@ -32,14 +32,28 @@ void main() {
         // 03.12.2026: SMOOTH OUTLINES (bit 22, gfx.texedge) - the letters and lines of the screens along their diagonals
         // (dc_edge_common.glsl), in full from a VRAM pixel of 2 pixels of the screen
         const float eAmt = (pw & 4194304) != 0 ? 1.0 - smoothstep(0.5, 1.0, tpp) : 0.0;
-        if (eAmt > 0.0) {
-            vec4 q[16];
-            for (int j = 0; j < 4; j++)
-                for (int i = 0; i < 4; i++)
-                    q[j * 4 + i] = vec4(px(clamp(i0.x - 1 + i, lo.x, hi.x), clamp(i0.y - 1 + j, lo.y, hi.y)) * 255.0, 1.0);
-            const vec4 w = edgeWeights(q, d, wd, tpp, eAmt);
-            c = (q[5].xyz * w.x + q[6].xyz * w.y + q[9].xyz * w.z + q[10].xyz * w.w) / 255.0;
-        } else {
+        vec4 q[16];
+        bool eDone = false;
+        if (eAmt > 0.0) {                    // 03.12.2026: the cell's four first; the other twelve only on an outline
+            for (int k = 0; k < 4; k++) {
+                const ivec2 o = ivec2(1 + (k & 1), 1 + (k >> 1));
+                q[o.y * 4 + o.x] = vec4(px(clamp(i0.x - 1 + o.x, lo.x, hi.x), clamp(i0.y - 1 + o.y, lo.y, hi.y)) * 255.0, 1.0);
+            }
+            const float mx = max(max(max(edgeDist(q[5], q[6]), edgeDist(q[9], q[10])), max(edgeDist(q[5], q[9]), edgeDist(q[6], q[10]))),
+                                 max(edgeDist(q[5], q[10]), edgeDist(q[6], q[9])));
+            if (mx > 96.0) {
+                const ivec2 o12[12] = ivec2[12](ivec2(1, 0), ivec2(2, 0), ivec2(0, 1), ivec2(3, 1), ivec2(0, 2), ivec2(3, 2),
+                                                ivec2(1, 3), ivec2(2, 3), ivec2(0, 0), ivec2(3, 0), ivec2(0, 3), ivec2(3, 3));
+                for (int k = 0; k < 12; k++) {
+                    const ivec2 o = o12[k];
+                    q[o.y * 4 + o.x] = vec4(px(clamp(i0.x - 1 + o.x, lo.x, hi.x), clamp(i0.y - 1 + o.y, lo.y, hi.y)) * 255.0, 1.0);
+                }
+                const vec4 w = edgeWeights(q, d, wd, tpp, eAmt);
+                c = (q[5].xyz * w.x + q[6].xyz * w.y + q[9].xyz * w.z + q[10].xyz * w.w) / 255.0;
+                eDone = true;
+            }
+        }
+        if (!eDone) {
             if (wd < 1.0) d = clamp((d - 0.5) / wd + 0.5, 0.0, 1.0);
             const ivec2 a = clamp(i0, lo, hi), b = clamp(i0 + 1, lo, hi);
             c = mix(mix(px(a.x, a.y), px(b.x, a.y), d.x), mix(px(a.x, b.y), px(b.x, b.y), d.x), d.y);

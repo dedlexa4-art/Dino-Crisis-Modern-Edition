@@ -349,26 +349,73 @@ void texTap(const vec2 uv, const ivec4 lim, const float wd, const int iy, const 
     if (w01 > wdom) { dom = t01; wdom = w01; }
     if (w11 > wdom) { dom = t11; wdom = w11; }
 }
+#ifndef DC_FX_PASS
+// 03.12.2026: THE RELIEF'S SLOPE FROM THE CROSS OF TEXELS AROUND THE CELL (player: "the sharpness rises when you come up to a
+// texture" - it was the relief). texRelief took the neighbours of the texel itself: one tilt a texel, a flat facet with sharp
+// borders - close up the smooth texture came back in steps, as the relief faded in. Now the bilinear brightness one texel to
+// each side of the place: the slope goes smoothly over the texels. p: the 4 x 4 around the cell (its corners are not read),
+// d: the place in the cell, h0: the brightness of the place (transparent texels take it). x: right - left, y: down - up
+vec2 crossSlope(const vec4 p[16], const vec2 d, const float h0) {
+    const vec3 LW = vec3(0.299, 0.587, 0.114) / 255.0;
+    float h[16];
+    for (int k = 0; k < 16; k++) h[k] = p[k].w > 0.5 ? dot(p[k].xyz, LW) : h0;
+    const float hL = mix(mix(h[4], h[5], d.x), mix(h[8], h[9], d.x), d.y);
+    const float hR = mix(mix(h[6], h[7], d.x), mix(h[10], h[11], d.x), d.y);
+    const float hU = mix(mix(h[1], h[2], d.x), mix(h[5], h[6], d.x), d.y);
+    const float hD = mix(mix(h[9], h[10], d.x), mix(h[13], h[14], d.x), d.y);
+    return vec2(hR - hL, hD - hU);
+}
+vec2 g_rlG = vec2(0.0);    // the slope texNear found for this pixel (g_rlHave), texRelief takes it without new texels
+bool g_rlHave = false;
+const ivec2 X_RING[8] = ivec2[8](ivec2(1, 0), ivec2(2, 0), ivec2(0, 1), ivec2(3, 1), ivec2(0, 2), ivec2(3, 2), ivec2(1, 3), ivec2(2, 3));
+const ivec2 X_CORN[4] = ivec2[4](ivec2(0, 0), ivec2(3, 0), ivec2(0, 3), ivec2(3, 3));
+#endif
 #if !defined(DC_FX_PASS) && !defined(DC_LEAN)
 #include "dc_edge_common.glsl"
-// 03.12.2026: THE TAP OF SMOOTH OUTLINES (params.w bit 22, gfx.texedge): as texTap, but the cell's blend follows the diagonals
-// of the picture (dc_edge_common.glsl edgeWeights) - the 4 x 4 texels around it, kept inside lim like the four
-void texTapEdge(const vec2 uv, const ivec4 lim, const float wd, const float lmax, const float amt, const int iy, const int iz,
-                const int tp, inout vec3 acc, inout float ws, inout uint dom, inout float wdom) {
+// 03.12.2026: THE NEAR TAP (in place of texTap where a texel covers a pixel or more): the cell's four texels, then - only when
+// needed - the cross around them (the relief's slope; the outlines) and the corners of the 4 x 4 (the outlines' diagonals, only
+// where the cell's four differ: a line goes through it). The colour: the outlines' blend (params.w bit 22, gfx.texedge;
+// dc_edge_common.glsl edgeWeights) or the old one; all texels kept inside lim like texTap's four. Texels taken: 4 on a flat
+// place without the relief, 12 with it, 16 on the outlines of the picture (before: 4 + the relief's 4, the outlines always 16)
+void texNear(const vec2 uv, const ivec4 lim, const float wd, const float lmax, const float eAmt, const bool rlWant,
+             const int iy, const int iz, const int tp, inout vec3 acc, inout float ws, inout uint dom, inout float wdom) {
     const vec2 f = uv - 0.5;
-    const ivec2 i0 = ivec2(floor(f));
+    const ivec2 i0 = ivec2(floor(f)) - 1;                       // the 4 x 4's corner
+    const vec2 d = fract(f);
     vec4 p[16];
+    for (int k = 0; k < 16; k++) p[k] = vec4(0.0);
     uint tc[4];
-    for (int j = 0; j < 4; j++)
-        for (int i = 0; i < 4; i++) {
-            const uint t = sampleWin(clamp(i0.x - 1 + i, lim.x, lim.y), clamp(i0.y - 1 + j, lim.z, lim.w), iy, iz, tp);
+    for (int j = 1; j <= 2; j++)
+        for (int i = 1; i <= 2; i++) {
+            const uint t = sampleWin(clamp(i0.x + i, lim.x, lim.y), clamp(i0.y + j, lim.z, lim.w), iy, iz, tp);
             p[j * 4 + i] = vec4(t5to8(t), t != 0u ? 1.0 : 0.0);
-            if (i >= 1 && i <= 2 && j >= 1 && j <= 2) tc[(j - 1) * 2 + (i - 1)] = t;
+            tc[(j - 1) * 2 + (i - 1)] = t;
         }
-    const vec4 w = edgeWeights(p, fract(f), wd, lmax, amt) * vec4(p[5].w, p[6].w, p[9].w, p[10].w);
-    acc += p[5].xyz * w.x + p[6].xyz * w.y + p[9].xyz * w.z + p[10].xyz * w.w;
-    ws += w.x + w.y + w.z + w.w;
+    const float mx = max(max(max(edgeDist(p[5], p[6]), edgeDist(p[9], p[10])), max(edgeDist(p[5], p[9]), edgeDist(p[6], p[10]))),
+                         max(edgeDist(p[5], p[10]), edgeDist(p[6], p[9])));
+    const bool edge = eAmt > 0.0 && mx > 96.0;                  // a flat or merely noisy cell: the outlines' blend changes nothing
+    if (edge || rlWant)
+        for (int k = 0; k < 8; k++) {
+            const ivec2 o = X_RING[k];
+            const uint t = sampleWin(clamp(i0.x + o.x, lim.x, lim.y), clamp(i0.y + o.y, lim.z, lim.w), iy, iz, tp);
+            p[o.y * 4 + o.x] = vec4(t5to8(t), t != 0u ? 1.0 : 0.0);
+        }
+    if (edge)
+        for (int k = 0; k < 4; k++) {
+            const ivec2 o = X_CORN[k];
+            const uint t = sampleWin(clamp(i0.x + o.x, lim.x, lim.y), clamp(i0.y + o.y, lim.z, lim.w), iy, iz, tp);
+            p[o.y * 4 + o.x] = vec4(t5to8(t), t != 0u ? 1.0 : 0.0);
+        }
+    const vec4 w = edgeWeights(p, d, wd, lmax, edge ? eAmt : 0.0) * vec4(p[5].w, p[6].w, p[9].w, p[10].w);
+    const vec3 c = p[5].xyz * w.x + p[6].xyz * w.y + p[9].xyz * w.z + p[10].xyz * w.w;
+    const float sw = w.x + w.y + w.z + w.w;
+    acc += c;
+    ws += sw;
     for (int k = 0; k < 4; k++) if (w[k] > wdom) { dom = tc[k]; wdom = w[k]; }
+    if (rlWant) {
+        g_rlG = crossSlope(p, d, dot(sw > 1e-4 ? c / sw : p[5].xyz, vec3(0.299, 0.587, 0.114) / 255.0));
+        g_rlHave = true;
+    }
 }
 #endif
 
@@ -777,13 +824,26 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
             // 03.12.2026: SMOOTH OUTLINES (bit 22, gfx.texedge) on the screens too: letters and lines of the menus and pictures
             const float tpx = max(length(g_dUx), length(g_dUy));
             const float eAmt = (pwt & 4194304) != 0 ? 1.0 - smoothstep(0.5, 1.0, tpx) : 0.0;
-            if (eAmt > 0.0) {
-                vec4 p[16];
-                for (int j = 0; j < 4; j++)
-                    for (int i = 0; i < 4; i++)
-                        p[j * 4 + i] = vec4(t5to8(vramFetch(clamp(i0.x - 1 + i, r.x, r.y), clamp(i0.y - 1 + j, r.z, r.w))), 1.0);
-                const vec4 w = edgeWeights(p, d, wd, tpx, eAmt);
-                rgb8 = p[5].xyz * w.x + p[6].xyz * w.y + p[9].xyz * w.z + p[10].xyz * w.w;
+            vec4 p[16];
+            bool eDone = false;
+            if (eAmt > 0.0) {                                      // the cell's four; the other twelve only on an outline
+                for (int k = 0; k < 4; k++) {
+                    const ivec2 o = ivec2(1 + (k & 1), 1 + (k >> 1));
+                    p[o.y * 4 + o.x] = vec4(t5to8(vramFetch(clamp(i0.x - 1 + o.x, r.x, r.y), clamp(i0.y - 1 + o.y, r.z, r.w))), 1.0);
+                }
+                const float mx = max(max(max(edgeDist(p[5], p[6]), edgeDist(p[9], p[10])), max(edgeDist(p[5], p[9]), edgeDist(p[6], p[10]))),
+                                     max(edgeDist(p[5], p[10]), edgeDist(p[6], p[9])));
+                if (mx > 96.0) {
+                    for (int k = 0; k < 12; k++) {
+                        const ivec2 o = (k < 8) ? X_RING[k] : X_CORN[k - 8];
+                        p[o.y * 4 + o.x] = vec4(t5to8(vramFetch(clamp(i0.x - 1 + o.x, r.x, r.y), clamp(i0.y - 1 + o.y, r.z, r.w))), 1.0);
+                    }
+                    const vec4 w = edgeWeights(p, d, wd, tpx, eAmt);
+                    rgb8 = p[5].xyz * w.x + p[6].xyz * w.y + p[9].xyz * w.z + p[10].xyz * w.w;
+                    eDone = true;
+                }
+            }
+            if (eDone) {
             } else
 #endif
             {
@@ -948,9 +1008,12 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
             float ws = 0.0, wdom = -1.0;
             uint dom = 0u;
 #if !defined(DC_FX_PASS) && !defined(DC_LEAN)
-            // 03.12.2026: SMOOTH OUTLINES (bit 22, gfx.texedge) close up - in full from a texel of 2 pixels, none at 1
-            const float eAmt = ((pw & 4194304) != 0 && n == 1) ? 1.0 - smoothstep(0.5, 1.0, lmax) : 0.0;
-            if (eAmt > 0.0) texTapEdge(g_uv, lim, wd, lmax, eAmt, iy, iz, v_info.x, acc, ws, dom, wdom);
+            // 03.12.2026: SMOOTH OUTLINES (bit 22, gfx.texedge) close up - in full from a texel of 2.9 pixels, none at 1.4 (finer
+            // steps barely show; a cheaper frame); the relief's slope from the same texels (texNear) where the relief may come
+            const float eAmt = ((pw & 4194304) != 0 && n == 1) ? 1.0 - smoothstep(0.35, 0.7, lmax) : 0.0;
+            const bool rlWant = n == 1 && (sh.rlf.x > 0.0 || sh.mrg.y > 0.0) &&
+                                (flags & (F_ACTOR | F_CHAR | F_SUBST | F_DITHER | F_TWIN | F_HIFONT | F_RAW)) == 0;
+            if (eAmt > 0.0 || rlWant) texNear(g_uv, lim, wd, lmax, eAmt, rlWant, iy, iz, v_info.x, acc, ws, dom, wdom);
             else
 #endif
             for (int k = 0; k < n; k++)
@@ -1039,7 +1102,7 @@ vec3 texRelief(const vec3 alb8, const vec3 v_vpt, const vec3 v_nrm, const vec3 d
         const bool hd = false;
 #endif
         const float fpn = max(length(dUx), length(dUy));          // texels of the game in a pixel
-        const float fade = far ? 1.0 - smoothstep(0.75, 1.5, fpn) : 1.0;
+        const float fade = far ? 1.0 - smoothstep(0.6, 1.6, fpn) : 1.0;   // 03.12.2026: was 0.75..1.5
         if (k <= 0.0 || fade <= 0.0) return v_nrm;
         const vec2 tuv = texelUV();
         const int tu = int(floor(tuv.x)), tv = int(floor(tuv.y));
@@ -1066,7 +1129,22 @@ vec3 texRelief(const vec3 alb8, const vec3 v_vpt, const vec3 v_nrm, const vec3 d
             const vec4 cD = textureLod(repTex[DC_REPI(rs)], g_ruv + vec2(0.0, rst.y), rlod);
             hL = (cL.a >= 0.5) ? dot(cL.rgb, LW1) : hC; hR = (cR.a >= 0.5) ? dot(cR.rgb, LW1) : hC;
             hU = (cU.a >= 0.5) ? dot(cU.rgb, LW1) : hC; hD = (cD.a >= 0.5) ? dot(cD.rgb, LW1) : hC;
+        } else if (g_rlHave) {                                   // 03.12.2026: the smooth slope texNear found
+            hL = 0.0; hR = g_rlG.x; hU = 0.0; hD = g_rlG.y;
+        } else if (fpn <= 1.0) {                                  // close up without it: the cross here (crossSlope)
+            const vec2 f = g_uv - 0.5;
+            const ivec2 i0 = ivec2(floor(f)) - 1;
+            vec4 p[16];
+            for (int k = 0; k < 16; k++) p[k] = vec4(0.0);
+            for (int k = 0; k < 12; k++) {
+                const ivec2 o = (k < 8) ? X_RING[k] : ivec2(1 + (k & 1), 1 + ((k - 8) >> 1));
+                const uint t = sampleWin(i0.x + o.x, i0.y + o.y, iy, iz, v_info.x);
+                p[o.y * 4 + o.x] = vec4(t5to8(t), t != 0u ? 1.0 : 0.0);
+            }
+            const vec2 g = crossSlope(p, fract(f), hC);
+            hL = 0.0; hR = g.x; hU = 0.0; hD = g.y;
         } else {
+            // a texel smaller than a pixel (the relief fading out): the texel's own neighbours - its facets are pixels
             const uint n0 = sampleWin(tu - 1, tv, iy, iz, v_info.x), n1 = sampleWin(tu + 1, tv, iy, iz, v_info.x);
             const uint n2 = sampleWin(tu, tv - 1, iy, iz, v_info.x), n3 = sampleWin(tu, tv + 1, iy, iz, v_info.x);
             hL = (n0 != 0u) ? dot(t5to8(n0), LW) : hC; hR = (n1 != 0u) ? dot(t5to8(n1), LW) : hC;
@@ -1105,13 +1183,24 @@ void metalRelief(const vec3 alb8, const vec3 v_vpt, const vec3 v_nrm, const vec3
         const float sat = (amx - amn) / max(amx, 1e-3);
         const float rust = clamp((a.r - max(a.g, a.b)) * 5.0, 0.0, 1.0) * smoothstep(0.12, 0.35, sat);   // рыжее — ржавчина
         const float grime = 1.0 - smoothstep(0.05, 0.28, dot(a, vec3(0.299, 0.587, 0.114)));             // тёмное — грязь
-        uint hh;
+        float grain;
         if (hd) {
             const ivec2 gc = ivec2(floor(g_ruv * rts / rgc));
-            hh = (uint(gc.x & 4095) * 73856093u) ^ (uint(gc.y & 4095) * 19349663u) ^ (uint(v_info.x & 0x1FF) * 83492791u);
-        } else
-            hh = (uint(tu & 255) * 73856093u) ^ (uint(tv & 255) * 19349663u) ^ (uint(v_info.x & 0x1FF) * 83492791u);
-        const float grain = float((hh >> 7) & 1023u) / 1023.0;
+            const uint hh = (uint(gc.x & 4095) * 73856093u) ^ (uint(gc.y & 4095) * 19349663u) ^ (uint(v_info.x & 0x1FF) * 83492791u);
+            grain = float((hh >> 7) & 1023u) / 1023.0;
+        } else {
+            // 03.12.2026: blended between the texels like their colour (one value a texel made steps close up, as the relief did)
+            const vec2 f = g_uv - 0.5;
+            const ivec2 c0 = ivec2(floor(f));
+            const vec2 e = fract(f);
+            vec4 g4;
+            for (int k = 0; k < 4; k++) {
+                const ivec2 c = c0 + ivec2(k & 1, k >> 1);
+                const uint hh = (uint(c.x & 255) * 73856093u) ^ (uint(c.y & 255) * 19349663u) ^ (uint(v_info.x & 0x1FF) * 83492791u);
+                g4[k] = float((hh >> 7) & 1023u) / 1023.0;
+            }
+            grain = mix(mix(g4.x, g4.y, e.x), mix(g4.z, g4.w, e.x), e.y);
+        }
         mShine = max((1.0 - clamp(sh.mrg.z, 0.0, 1.0) * max(rust, 0.7 * grime)) * (1.0 + sh.mrg.w * (grain - 0.5)), 0.0);
         mRough = clamp(sh.mrg.x, 0.0, 1.0);
 }
