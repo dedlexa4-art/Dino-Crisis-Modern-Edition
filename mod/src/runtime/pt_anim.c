@@ -769,6 +769,41 @@ int pt_anim_aim_patch_toggle(int on) {
     return s_ap_on;
 }
 
+/* 03.12.2026: NO SHOT BEFORE THE WEAPON IS UP (player: "Regina can shoot when she has not fully raised the weapon"). In the
+ * aim (act 6) the game takes Cross while the raise still plays (sub-state 0): the shot then starts from half-raised arms - our
+ * additive shot (ap_tick) plays over the current pose. bios_hle.c hands the pad to the game through here: while the raise plays,
+ * Cross is held back; pressed during it and let go, it is pressed for the game right after (4 vblanks - 2 game ticks); held, it
+ * simply goes on, a fresh press for the game. While the weapon is lowered (sub-state 4) Cross is held back without a shot after.
+ * The act and sub-state bytes lie 547 and 546 bytes before AP_NODES in every version of the disc (its version patch moves
+ * AP_NODES). Our mode only - the original mode is the game as it was; DC_AIM_FIRE_WAIT=0 - off. Cross: bit 6 of the pad word
+ * (its low byte is the pad's second data byte, L2..Square; active low). */
+uint16_t pt_anim_pad_gate(uint16_t btn) {
+    static int on = -1, pend = 0, pulse = 0;
+    static long held = 0;
+    const uint16_t CROSS = 0x0040u;
+    if (on < 0) { const char *e = getenv("DC_AIM_FIRE_WAIT"); on = (e && *e == '0') ? 0 : 1;
+                  fprintf(stderr, "aimfire: no shot before the weapon is up %s (DC_AIM_FIRE_WAIT)\n", on ? "on" : "off"); }
+    if (!on) return btn;
+    { extern int dc_orig_pure(void); if (dc_orig_pure()) { pend = pulse = 0; return btn; } }
+    const uint8_t *ram = memory_get_ram_ptr();
+    if (!ram) return btn;
+    const int aim = ram[AP_NODES - 0x223u] == 6, sub = ram[AP_NODES - 0x222u];
+    const int pressed = (btn & CROSS) == 0;
+    if (!aim) { pend = pulse = 0; return btn; }
+    if (sub == 0 || sub == 4) {
+        if (pressed) {
+            if (sub == 0) pend = 1;
+            if (++held <= 8 || (held % 500) == 0)
+                fprintf(stderr, "aimfire: Cross held back - the weapon is %s (%ld)\n", sub == 0 ? "being raised" : "being lowered", held);
+        }
+        if (sub == 4) pend = 0;
+        return (uint16_t)(btn | CROSS);
+    }
+    if (pend) { pend = 0; if (!pressed) pulse = 4; }
+    if (pulse > 0) { pulse--; return (uint16_t)(btn & (uint16_t)~CROSS); }
+    return btn;
+}
+
 /* ===== ПРОЦЕДУРНЫЙ АИМ-ОФФСЕТ (2026-09-06, план «1 и 2», игрок: «не так высоко задирает
  * оружие и не так низко опускает») =====================================================
  * 1) dc_aimoff_blend(): байт высоты прицела 0xB94B2 (0 = руки вверх, 128 = прямо, 255 = вниз;

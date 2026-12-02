@@ -555,6 +555,7 @@ static void hle_sys_dispatcher(CPUState* cpu) {
  * ------------------------------------------------------------------------ */
 
 extern uint16_t sio_get_pad_buttons(void);
+extern uint16_t pt_anim_pad_gate(uint16_t btn);   /* 03.12.2026: pt_anim.c - no shot before the weapon is raised */
 
 static uint32_t s_pad_buf[2];
 static uint32_t s_pad_len[2];
@@ -567,7 +568,7 @@ static void hle_pad_update(CPUState* cpu) {
       if (en < 0) { const char* e = getenv("DC_HLE_PAD"); en = (e && *e == '0') ? 0 : 1; }
       if (!en) return; }
     if (!s_pad_started) return;
-    uint16_t btn = sio_get_pad_buttons();
+    uint16_t btn = pt_anim_pad_gate(sio_get_pad_buttons());
     for (int i = 0; i < 2; i++) {
         uint32_t b = s_pad_buf[i];
         if (!b || s_pad_len[i] < 4) continue;

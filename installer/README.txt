@@ -74,6 +74,8 @@ the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).
 Vibration (gamepad): on or off in the OPTION screen of the game itself;
 strength: inp.rumble in data\dc_user.cfg (1 - full, 0 - off).
+No early shot: Fire pressed while Regina raises the weapon fires as
+soon as the weapon is up.
 Shot kick: with each shot the camera jumps up a little, by the weapon;
 cam.recoil in data\dc_user.cfg (1 - default, 2 - double, 0 - off).
 Textures: the game's texels are smoothed, without seams between the

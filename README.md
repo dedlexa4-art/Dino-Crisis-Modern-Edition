@@ -33,6 +33,7 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Smooth changes between standing, walking and running (a cross-fade of her motions; `DC_ANIM_SMOOTH=0` turns it off)
 - Aim assist on the gamepad: the stick turns the aim slower while the crosshair is on an enemy (`cam.aimassist` in `data\dc_user.cfg`, 0 - off)
 - Vibration of the gamepad, as the game drives the DualShock: on or off in the game's own OPTION screen, strength `inp.rumble` in `data\dc_user.cfg`
+- No shot before the weapon is up: Fire pressed while Regina still raises her weapon waits and fires the moment it is up, so a shot never starts from half-raised arms (`DC_AIM_FIRE_WAIT=0` - as before)
 - Shot kick: the camera jumps up a little with each shot, harder for the shotgun and the grenade gun (`cam.recoil` in `data\dc_user.cfg`, 0 - off)
 - Smooth textures: the game's texels are filtered without seams between neighbouring textures, distant ones do not crawl as the camera moves, and the picture is sharpened (Modern Options > Graphics > Experimental: Smooth Textures, Texture Crispness, Steady Distant Textures, Sharpening)
 - Smooth 2D screens, pictures and videos (Modern Options > Graphics > Experimental: Smooth Screens and Videos, Screen Crispness)
