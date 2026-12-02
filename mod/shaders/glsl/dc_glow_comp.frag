@@ -32,5 +32,7 @@ void main() {
         vec4 V = pc.vv[i];
         if (p.y >= V.x && p.y < V.y) g = max(g * V.z - vec3(V.w), vec3(0.0));
     }
-    o = vec4(g, 0.0);
+    // 02.12.2026: alpha 1 - the pipeline of the addition keeps the target's alpha (it ignores this one); the variant for the halo
+    // (gpu_vk_raster.cpp s_bgCompA1Pipe) takes it: the mask "3D / flat on top" does not reach the screen
+    o = vec4(g, 1.0);
 }

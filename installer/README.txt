@@ -84,6 +84,11 @@ the values are kept in data\dc_user.cfg).
 Relief: bumps and seams of the textures catch the light of the lamps and
 the shots (Surface Relief there). An HD pack may put name_n.png (its
 normal map) and name_e.png (what glows) beside a picture.
+Light and colour (there too): a soft halo around lamps, screens, fire
+and flashes (Halo Around Bright Lights, 0% - off), the colour of the
+3D picture as the game has it or as a film (Colour Preset: Cinematic,
+Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
+interface and text stay as they are.
 Install again into the same folder (an update): the saves, the settings
 and your buttons stay (data\dc_user.cfg); input.ini is this version's,
 the old one kept as input.ini.bak.

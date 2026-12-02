@@ -1428,6 +1428,59 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "图片的法线贴图(名称_n.png)决定其浮雕，发光贴图(名称_e.png)自行发光",
       "La normal map di un'immagine (nome_n.png) modella il suo rilievo, la mappa di luce (nome_e.png) brilla da sola",
       "خريطة الاتجاهات للصورة (الاسم_n.png) تشكّل تضاريسها، وخريطة التوهج (الاسم_e.png) تضيء بنفسها" },
+    /* 02.12.2026: the halo around bright lights, the colour presets, film grain, vignette */
+    { "Halo Around Bright Lights", "Ореол вокруг ярких огней", "Lichthof um helle Lichter", "Halo alrededor de luces brillantes",
+      "Halo autour des lumières vives", "Halo ao redor de luzes fortes", "明るい光のハロー", "明亮光源光晕",
+      "Alone intorno alle luci forti", "هالة حول الأضواء الساطعة" },
+    { "A soft halo around lamps, screens, fire and flashes, from the brightest points of the picture. 0%: off",
+      "Мягкий ореол вокруг ламп, экранов, огня и вспышек - из самых ярких точек картинки. 0% - выкл.",
+      "Ein weicher Lichthof um Lampen, Bildschirme, Feuer und Blitze, aus den hellsten Punkten des Bildes. 0%: aus",
+      "Un halo suave alrededor de lámparas, pantallas, fuego y destellos, a partir de los puntos más brillantes de la imagen. 0%: desactivado",
+      "Un halo doux autour des lampes, des écrans, du feu et des éclairs, à partir des points les plus lumineux de l'image. 0% : désactivé",
+      "Um halo suave ao redor de lâmpadas, telas, fogo e clarões, a partir dos pontos mais claros da imagem. 0%: desligado",
+      "画面のいちばん明るい点から、ランプ、モニター、炎、閃光のまわりにやわらかなハローを加えます。0%:オフ",
+      "根据画面最亮的点，在灯、屏幕、火焰和闪光周围加上柔和光晕。0%：关闭",
+      "Un alone morbido intorno a lampade, schermi, fuoco e lampi, dai punti più luminosi dell'immagine. 0%: disattivato",
+      "هالة ناعمة حول المصابيح والشاشات والنار والومضات، من أسطع نقاط الصورة. 0%: إيقاف" },
+    { "Colour Preset", "Цветовой стиль", "Farbstil", "Estilo de color", "Style de couleur", "Estilo de cor", "カラースタイル",
+      "色彩风格", "Stile colore", "نمط الألوان" },
+    { "The colour of the 3D picture: as the game has it, or the look of a film. The interface and text stay as they are",
+      "Цвет 3D-картинки: как в игре или как в кино. Интерфейс и текст не меняются",
+      "Die Farbe des 3D-Bildes: wie im Spiel oder wie im Film. Oberfläche und Text bleiben unverändert",
+      "El color de la imagen 3D: como en el juego o con aspecto de película. La interfaz y el texto no cambian",
+      "La couleur de l'image 3D : telle que dans le jeu ou avec un aspect de film. L'interface et le texte restent inchangés",
+      "A cor da imagem 3D: como no jogo ou com visual de filme. A interface e o texto ficam como estão",
+      "3D映像の色合い:ゲームのまま、または映画風。インターフェースと文字はそのまま",
+      "3D 画面的色彩：保持游戏原样，或呈现电影风格。界面和文字保持不变",
+      "Il colore dell'immagine 3D: come nel gioco o con l'aspetto di un film. Interfaccia e testo restano invariati",
+      "ألوان الصورة ثلاثية الأبعاد: كما في اللعبة أو بطابع سينمائي. تبقى الواجهة والنصوص كما هي" },
+    { "As Is", "Как есть", "Original", "Original", "D'origine", "Original", "そのまま", "原样", "Originale", "كما هو" },
+    { "Cinematic", "Кинематографичный", "Filmisch", "Cinematográfico", "Cinématographique", "Cinematográfico", "シネマティック",
+      "电影感", "Cinematografico", "سينمائي" },
+    { "Cold Horror", "Холодный ужас", "Kalter Horror", "Horror frío", "Horreur froide", "Terror frio", "冷たい恐怖", "冰冷恐怖",
+      "Orrore freddo", "رعب بارد" },
+    { "Warm Film", "Тёплая плёнка", "Warmer Film", "Película cálida", "Pellicule chaude", "Filme quente", "暖かいフィルム",
+      "暖色胶片", "Pellicola calda", "فيلم دافئ" },
+    { "Bleach Bypass", "Без отбеливания", "Bleach Bypass", "Bleach bypass", "Sans blanchiment", "Bleach bypass", "銀残し", "留银",
+      "Bleach bypass", "تجاوز التبييض" },
+    { "Film Grain", "Зерно плёнки", "Filmkorn", "Grano de película", "Grain de pellicule", "Granulação de filme",
+      "フィルムグレイン", "胶片颗粒", "Grana della pellicola", "حبيبات الفيلم" },
+    { "A light grain of film over the 3D picture. 0%: off", "Лёгкое зерно плёнки поверх 3D-картинки. 0% - выкл.",
+      "Leichtes Filmkorn über dem 3D-Bild. 0%: aus", "Un leve grano de película sobre la imagen 3D. 0%: desactivado",
+      "Un léger grain de pellicule sur l'image 3D. 0% : désactivé", "Uma leve granulação de filme sobre a imagem 3D. 0%: desligado",
+      "3D映像に軽いフィルムの粒子を重ねます。0%:オフ", "在 3D 画面上叠加轻微的胶片颗粒。0%：关闭",
+      "Una leggera grana di pellicola sull'immagine 3D. 0%: disattivato", "حبيبات فيلم خفيفة فوق الصورة ثلاثية الأبعاد. 0%: إيقاف" },
+    { "Vignette", "Виньетка", "Vignette", "Viñeta", "Vignettage", "Vinheta", "周辺減光", "暗角", "Vignettatura", "تعتيم الحواف" },
+    { "The corners of the picture grow darker, as through a camera lens. 0%: off",
+      "Углы картинки темнее, как в объективе камеры. 0% - выкл.",
+      "Die Ecken des Bildes werden dunkler, wie durch ein Kameraobjektiv. 0%: aus",
+      "Las esquinas de la imagen se oscurecen, como a través de un objetivo de cámara. 0%: desactivado",
+      "Les coins de l'image s'assombrissent, comme à travers un objectif. 0% : désactivé",
+      "Os cantos da imagem ficam mais escuros, como através de uma lente de câmera. 0%: desligado",
+      "カメラのレンズのように、画面の四隅が暗くなります。0%:オフ",
+      "画面四角变暗，如同透过相机镜头。0%：关闭",
+      "Gli angoli dell'immagine si scuriscono, come attraverso un obiettivo. 0%: disattivato",
+      "تصبح زوايا الصورة أغمق، كما عبر عدسة الكاميرا. 0%: إيقاف" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1721,6 +1774,11 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "mods.texdump",  0.0f,  0.f, 1.f, 0.0f },    /* the game writes its textures to texdump\ (DC_TEX_DUMP wins) */
     { "gfx.relief",    0.5f,  0.f, 1.f, 0.5f },    /* 02.12.2026: relief from the texels' brightness, 0 - flat (DC_RELIEF wins) */
     { "mods.maps",     1.0f,  0.f, 1.f, 1.0f },    /* the normal (_n.png) and glow (_e.png) maps of packs (DC_MODS_MAPS wins) */
+    { "gfx.bloom",     0.3f,  0.f, 1.f, 0.3f },    /* 02.12.2026: the halo around bright lights, 0 - off (DC_BLOOM wins) */
+    { "gfx.grade",     0.0f,  0.f, 4.f, 0.0f },    /* the colour preset: 0 as is, 1 cinematic, 2 cold horror, 3 warm film,
+                                                    * 4 bleach bypass (DC_GRADE wins) */
+    { "gfx.grain",     0.0f,  0.f, 1.f, 0.0f },    /* film grain over the 3D picture, 0 - off (DC_GRAIN wins) */
+    { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -1758,6 +1816,11 @@ MINE_ROW(mine_aolit, "gfx.aolit")
 MINE_ROW(mine_texdump, "mods.texdump")
 MINE_ROW(mine_relief, "gfx.relief")
 MINE_ROW(mine_maps, "mods.maps")
+MINE_ROW(mine_bloom, "gfx.bloom")
+MINE_ROW(mine_grade, "gfx.grade")
+MINE_ROW(mine_grain, "gfx.grain")
+MINE_ROW(mine_vignette, "gfx.vignette")
+static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
     const float a = dc_cfg_extra("gfx.aniso", 16.0f);
@@ -1800,6 +1863,16 @@ static const DcOpt s_mine[] = {
     { NULL, "Shade Room Light Only",
       "Ambient occlusion darkens only the room's own light: muzzle flashes and glowing panels stay bright",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_aolit_get, mine_aolit_set, 0, NULL },
+    { NULL, "Halo Around Bright Lights",
+      "A soft halo around lamps, screens, fire and flashes, from the brightest points of the picture. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.3f, NULL, mine_bloom_get, mine_bloom_set, 100.0f, NULL },
+    { NULL, "Colour Preset",
+      "The colour of the 3D picture: as the game has it, or the look of a film. The interface and text stay as they are",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 4, 1, 0, s_ch_grade, mine_grade_get, mine_grade_set, 0, NULL },
+    { NULL, "Film Grain", "A light grain of film over the 3D picture. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_grain_get, mine_grain_set, 100.0f, NULL },
+    { NULL, "Vignette", "The corners of the picture grow darker, as through a camera lens. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vignette_get, mine_vignette_set, 100.0f, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },

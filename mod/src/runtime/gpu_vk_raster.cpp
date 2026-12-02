@@ -3246,7 +3246,7 @@ static VkPipeline            s_gBlurPipe = VK_NULL_HANDLE, s_gCompPipe = VK_NULL
 static VkDescriptorSetLayout s_gdsl = VK_NULL_HANDLE;
 static VkPipelineLayout      s_gplLay = VK_NULL_HANDLE;
 static VkDescriptorPool      s_gdpool = VK_NULL_HANDLE;
-static VkDescriptorSet       s_gset[5] = {};                /* размытия: E, T, E, Q; сложение: G1 + G2 + R */
+static VkDescriptorSet       s_gset[6] = {};                /* размытия: E, T, E, Q; сложение: G1 + G2 + R; 5 - копия кадра (bg_*) */
 static VkSampler             s_fxSamp = VK_NULL_HANDLE;     /* линейный, с краем */
 enum { FXI_E = 0, FXI_R, FXI_T, FXI_G1, FXI_Q, FXI_G2, FXI_N };
 static VkImage               s_fxImg[FXI_N] = {};
@@ -3257,6 +3257,9 @@ static VkDeviceMemory        s_fxDepMem = VK_NULL_HANDLE;
 static VkImageView           s_fxDepView = VK_NULL_HANDLE;
 static VkFramebuffer         s_fbFXe = VK_NULL_HANDLE, s_fbFXr = VK_NULL_HANDLE, s_fbT = VK_NULL_HANDLE, s_fbG1 = VK_NULL_HANDLE,
                              s_fbQ = VK_NULL_HANDLE, s_fbG2 = VK_NULL_HANDLE, s_fbGC = VK_NULL_HANDLE;
+/* 02.12.2026: the halo around bright lights (bloom_run) writes into E over what the glow pass put there: E with its load */
+static VkRenderPass          s_rpGL = VK_NULL_HANDLE;
+static VkFramebuffer         s_fbBE = VK_NULL_HANDLE;
 static int                   s_fxOk = 0;                    /* 1 — собрано, -1 — не вышло (эффектов не будет) */
 static int                   s_fxW = 0, s_fxH = 0;
 static VkImageView           s_fxColOf = VK_NULL_HANDLE;
@@ -3325,7 +3328,8 @@ static bool fx_mkGeomPipe(VkShaderModule vs, VkShaderModule fs, int additive, Vk
     gp.layout = s_plLay; gp.renderPass = s_rpFX; gp.subpass = 0;
     return vkp_create(&gp, out, "fx geometry") == VK_SUCCESS;
 }
-/* полноэкранный проход свечения: blend 0 — без смешения, 2 — сложение (альфа цели не трогается) */
+/* полноэкранный проход свечения: blend 0 — без смешения, 2 — сложение (альфа цели не трогается); 02.12.2026: 3 - сложение,
+ * альфа - большая из двух (ореол поверх свечения в E, bloom_run); 4 - сложение, альфа цели = 1 (выход dc_glow_comp.frag) */
 static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRenderPass rp, VkPipeline* out) {
     VkShaderModule fsm = loadSpv(fsPath);
     if (!fsm) return false;
@@ -3347,10 +3351,12 @@ static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRende
     VkPipelineDepthStencilStateCreateInfo ds{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
     VkPipelineColorBlendAttachmentState ba{};
     ba.colorWriteMask = 0xF;
-    if (blend == 2) {
+    if (blend >= 2 && blend <= 4) {
         ba.blendEnable = VK_TRUE;
         ba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE; ba.colorBlendOp = VK_BLEND_OP_ADD;
         ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.alphaBlendOp = VK_BLEND_OP_ADD;
+        if (blend == 3) ba.alphaBlendOp = VK_BLEND_OP_MAX;   /* 02.12.2026: the halo over the glow - its mark "the light itself" too */
+        if (blend == 4) { ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; }   /* alpha = 1 */
     }
     VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
     cb.attachmentCount = 1; cb.pAttachments = &ba;
@@ -3369,8 +3375,8 @@ static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRende
     return ok;
 }
 static void fx_freeTargets(void) {
-    VkFramebuffer* fbs[7] = { &s_fbFXe, &s_fbFXr, &s_fbT, &s_fbG1, &s_fbQ, &s_fbG2, &s_fbGC };
-    for (int i = 0; i < 7; i++) if (*fbs[i]) { vkDestroyFramebuffer(C->device, *fbs[i], nullptr); *fbs[i] = VK_NULL_HANDLE; }
+    VkFramebuffer* fbs[8] = { &s_fbFXe, &s_fbFXr, &s_fbT, &s_fbG1, &s_fbQ, &s_fbG2, &s_fbGC, &s_fbBE };
+    for (int i = 0; i < 8; i++) if (*fbs[i]) { vkDestroyFramebuffer(C->device, *fbs[i], nullptr); *fbs[i] = VK_NULL_HANDLE; }
     for (int i = 0; i < FXI_N; i++) pp_freeImage(&s_fxImg[i], &s_fxMem[i], &s_fxView[i]);
     pp_freeImage(&s_fxDep, &s_fxDepMem, &s_fxDepView);
 }
@@ -3419,6 +3425,10 @@ static int fxObjects(void) {
         if (!pp_mkPass(VK_FORMAT_R8G8B8A8_UNORM, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, &s_rpGC))
             return 0;
+        /* 02.12.2026: E with its load (the halo adds to the glow; E is in SHADER_READ_ONLY between passes, fx_init_layouts) */
+        if (!pp_mkPass(HF, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, &s_rpGL))
+            return 0;
         {   VkSamplerCreateInfo sci{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
             sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
             sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -3437,13 +3447,13 @@ static int fxObjects(void) {
             VkPipelineLayoutCreateInfo plci{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
             plci.setLayoutCount = 1; plci.pSetLayouts = &s_gdsl; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pr;
             if (vkCreatePipelineLayout(C->device, &plci, nullptr, &s_gplLay) != VK_SUCCESS) return 0;
-            VkDescriptorPoolSize psz{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 15 };
+            VkDescriptorPoolSize psz{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 18 };   /* 02.12.2026: 15 -> 18, the frame's copy */
             VkDescriptorPoolCreateInfo dpci{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-            dpci.maxSets = 5; dpci.poolSizeCount = 1; dpci.pPoolSizes = &psz;
+            dpci.maxSets = 6; dpci.poolSizeCount = 1; dpci.pPoolSizes = &psz;
             if (vkCreateDescriptorPool(C->device, &dpci, nullptr, &s_gdpool) != VK_SUCCESS) return 0;
-            VkDescriptorSetLayout ls[5] = { s_gdsl, s_gdsl, s_gdsl, s_gdsl, s_gdsl };
+            VkDescriptorSetLayout ls[6] = { s_gdsl, s_gdsl, s_gdsl, s_gdsl, s_gdsl, s_gdsl };
             VkDescriptorSetAllocateInfo dsa{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-            dsa.descriptorPool = s_gdpool; dsa.descriptorSetCount = 5; dsa.pSetLayouts = ls;
+            dsa.descriptorPool = s_gdpool; dsa.descriptorSetCount = 6; dsa.pSetLayouts = ls;
             if (vkAllocateDescriptorSets(C->device, &dsa, s_gset) != VK_SUCCESS) return 0; }
         {   VkShaderModule fvs = loadSpv("dc_fx.vert.spv"), ffs = loadSpv(fx_fs_name());
             bool r2[2] = { false, false };              /* 11.10: the two side by side (vkp_par) */
@@ -3495,7 +3505,8 @@ static int fxEnsure(void) {
                 && mkfb(s_rpGB, s_fxView[FXI_G1], VK_NULL_HANDLE, hw, hh, &s_fbG1)
                 && mkfb(s_rpGB, s_fxView[FXI_Q], VK_NULL_HANDLE, qw, qh, &s_fbQ)
                 && mkfb(s_rpGB, s_fxView[FXI_G2], VK_NULL_HANDLE, qw, qh, &s_fbG2)
-                && mkfb(s_rpGC, s_colView, VK_NULL_HANDLE, s_fbW, s_fbH, &s_fbGC);
+                && mkfb(s_rpGC, s_colView, VK_NULL_HANDLE, s_fbW, s_fbH, &s_fbGC)
+                && mkfb(s_rpGL, s_fxView[FXI_E], VK_NULL_HANDLE, hw, hh, &s_fbBE);   /* 02.12.2026: the halo (bloom_run) */
         if (!ok) { fx_freeTargets(); s_fxOk = -1; std::fprintf(stderr, "fx: glow/reflection targets not created - no effects%c", 10); return 0; }
         {   const int src[5][3] = { { FXI_E, -1, -1 }, { FXI_T, -1, -1 }, { FXI_E, -1, -1 }, { FXI_Q, -1, -1 }, { FXI_G1, FXI_G2, FXI_R } };
             VkDescriptorImageInfo ii[15]; VkWriteDescriptorSet wd[15]{}; int nw = 0;
@@ -3747,7 +3758,23 @@ static void veil_ubo(void) {
 }
 /* после прохода кадра (и SSAO): размытия свечения и сложение с кадром; dbg 1/2 — вместо кадра буфер свечения / отражения.
  * Цветная цель на входе и выходе — TRANSFER_SRC_OPTIMAL. */
-static void fx_glow_post(int w, int h, int blur, int dbg) {
+/* 02.12.2026: the halo around bright lights (bloom_run) goes the same way as the glow: E -> blur -> addition. Its strength,
+ * radius and share on the light itself - its own while the glow of the textures is off (that is the default) */
+static float bloom_strength(void);
+static float bloom_radius(int h);
+static const float BLOOM_SELF = 0.35f;
+/* the addition with the frame's alpha set to 1 (bgObjects): the mask "3D / flat on top" that the halo asked the main pass for
+ * must not reach the screen - the frame is drawn there with its alpha. SSAO and the haze set it to 1 themselves */
+static VkPipeline s_bgCompA1Pipe = VK_NULL_HANDLE;
+/* the multiplier of the addition (dc_glow_comp.frag pc.a.x): the glow's strength; the halo alone - 1 (bloom_run divides its
+ * strength by it, so the halo does not depend on the glow's settings) */
+static float glow_comp_gain(int glow, int bloom) {
+    if (!glow) return bloom ? 1.f : 0.f;
+    const float g = s_pp[PP_GL_STR];
+    return bloom ? (g > 0.05f ? g : 0.05f) : g;
+}
+static void fx_glow_post(int w, int h, int glow, int bloom, int dbg, int alpha1 = 0) {
+    const int blur = glow || bloom;
     const int hw = (w + 1) / 2, hh = (h + 1) / 2, qw = (hw + 1) / 2, qh = (hh + 1) / 2;
     auto pass = [&](VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, VkDescriptorSet set, const float* p8,
                     uint32_t pbytes = 32) {
@@ -3764,7 +3791,7 @@ static void fx_glow_post(int w, int h, int blur, int dbg) {
         vkCmdEndRenderPass(s_cmd);
     };
     if (blur) {
-        const float r = s_pp[PP_GL_RAD];
+        const float r = glow ? s_pp[PP_GL_RAD] : bloom_radius(h);
         /* a: шаг выборки в пикселях источника (x, y), во сколько раз источник крупнее цели; b: активная область источника */
         const float b1[8] = { r, 0.f, 1.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
         const float b2[8] = { 0.f, r, 1.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
@@ -3786,7 +3813,8 @@ static void fx_glow_post(int w, int h, int blur, int dbg) {
     /* a.w — доля ореола на самой светящейся текстуре (25.09 ночь (3), glow_self);
      * 28.09 (6): c.x — число полос пелены игры, vv[4] — полосы во всю ширину: (строка от, строка до — точки цели, множитель,
      * вычитание); dc_glow_comp.frag гасит ими добавку свечения (см. «ПЕЛЕНА ИГРЫ») */
-    float cp[28] = { blur ? s_pp[PP_GL_STR] : 0.f, s_pp[PP_GL_WIDE], (float)dbg, g_dc_gfx_materials ? s_pp[PP_GL_SELF] : 1.f,
+    float cp[28] = { glow_comp_gain(glow, bloom), s_pp[PP_GL_WIDE], (float)dbg,
+                     glow ? (g_dc_gfx_materials ? s_pp[PP_GL_SELF] : 1.f) : BLOOM_SELF,
                      (float)hw, (float)hh, (float)qw, (float)qh };
     cp[8] = (float)s_veilN;
     for (int q = 0; q < 4; q++) {
@@ -3794,7 +3822,200 @@ static void fx_glow_post(int w, int h, int blur, int dbg) {
         cp[12 + q * 4 + 0] = ok ? s_veil[q].y0 : 0.f;  cp[12 + q * 4 + 1] = ok ? s_veil[q].y1 : 0.f;
         cp[12 + q * 4 + 2] = ok ? s_veil[q].mul : 1.f; cp[12 + q * 4 + 3] = ok ? s_veil[q].sub : 0.f;
     }
-    pass(s_rpGC, s_fbGC, w, h, dbg ? s_gCompDbgPipe : s_gCompPipe, s_gset[4], cp, 112);
+    pass(s_rpGC, s_fbGC, w, h, dbg ? s_gCompDbgPipe : (alpha1 && s_bgCompA1Pipe) ? s_bgCompA1Pipe : s_gCompPipe, s_gset[4], cp, 112);
+}
+
+/* ===== HALO AROUND BRIGHT LIGHTS AND THE COLOUR OF THE PICTURE (02.12.2026) =============================================
+ * Player: "an automatic halo around bright lights from the brightest points of the frame, without maps" and "colour presets
+ * (as is, cinematic, cold horror) with a light film grain and a vignette if wanted". After the AA filter and the sharpening,
+ * before SSAO: the alpha of the frame's target still holds the mask "3D / flat on top" (dc_raster.frag aoMaskOut), which SSAO
+ * and the haze set to 1 (maskFrame asks the main pass for it). The frame is copied (bg_copy, s_bgImg), then:
+ *  * HALO (bloom_run, dc_bloom.frag): the brightest points of the 3D picture -> the glow buffer E at half resolution (over
+ *    the glow of the textures, if that is on); the blur and the addition of the glow (fx_glow_post) after SSAO make the halo,
+ *    under the game's veil like the glow. GRAPHICS > Experimental: Halo Around Bright Lights (gfx.bloom; DC_BLOOM wins).
+ *    DC_BLOOM_THR - the threshold (the brightest channel, 0.80), DC_BLOOM_KNEE - half of its soft edge (0.12), DC_BLOOM_RAD -
+ *    the step of the blur (by the frame's height: 1 up to 540 lines, 2 from 1080).
+ *  * COLOUR (grade_run, dc_grade.frag): the copy -> the frame's target, only on 3D: a preset (gfx.grade / DC_GRADE: 0 As Is,
+ *    1 Cinematic, 2 Cold Horror, 3 Warm Film, 4 Bleach Bypass), a vignette (gfx.vignette / DC_VIGNETTE) and film grain
+ *    (gfx.grain / DC_GRAIN). The interface, text and 2D screens stay as they are.
+ * Only frames of the world with 3D and not in the original look (O), like the glow. */
+static VkPipeline     s_bgBloomPipe = VK_NULL_HANDLE, s_bgBloomAddPipe = VK_NULL_HANDLE, s_bgGradePipe = VK_NULL_HANDLE;
+static int            s_bgOk = 0;                   /* 1 - built, -1 - not (no halo and no colour presets) */
+static VkImage        s_bgImg = VK_NULL_HANDLE;     /* the copy of the frame (RGBA8, the size of the frame's target) */
+static VkDeviceMemory s_bgMem = VK_NULL_HANDLE;
+static VkImageView    s_bgView = VK_NULL_HANDLE;
+static int            s_bgW = 0, s_bgH = 0;
+static VkImageView    s_bgColOf = VK_NULL_HANDLE;   /* the frame's target the copy was made for, and its generation */
+static unsigned       s_bgColGen = 0;
+static int            s_bgUsed = 0;                 /* the copy has been made: it is in SHADER_READ_ONLY */
+static const float    BLOOM_GAIN = 0.6f;            /* the strength in E at 100% */
+
+/* a setting of the page GRAPHICS > Experimental (dc_cfg_extra, read every frame); DC_<var> >= 0 in the environment wins */
+static float env_or_cfg(float* env, const char* var, const char* key, float def, float lo, float hi) {
+    if (*env == -2.f) { const char* e = getenv(var); *env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float v = *env >= 0.f ? *env : dc_cfg_extra(key, def);
+    return v < lo ? lo : v > hi ? hi : v;
+}
+static float env_num(float* v, const char* var, float def) {   /* a tuning number from the environment (tests) */
+    if (*v == -2.f) { const char* e = getenv(var); *v = (e && *e) ? (float)atof(e) : def; }
+    return *v;
+}
+static float bloom_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_BLOOM", "gfx.bloom", 0.3f, 0.f, 1.f); }
+static float bloom_thr(void) { static float v = -2.f; return env_num(&v, "DC_BLOOM_THR", 0.80f); }
+static float bloom_knee(void) { static float v = -2.f; const float k = env_num(&v, "DC_BLOOM_KNEE", 0.12f); return k < 0.01f ? 0.01f : k; }
+static float bloom_radius(int h) {
+    static float v = -2.f;
+    const float e = env_num(&v, "DC_BLOOM_RAD", 0.f);
+    if (e > 0.f) return e;
+    const float r = (float)h / 540.f;
+    return r < 1.f ? 1.f : r > 2.f ? 2.f : r;
+}
+static int   grade_preset(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_GRADE", "gfx.grade", 0.f, 0.f, 4.f) + 0.5f); }
+static float grade_grain(void) { static float env = -2.f; return env_or_cfg(&env, "DC_GRAIN", "gfx.grain", 0.f, 0.f, 1.f); }
+static float grade_vignette(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VIGNETTE", "gfx.vignette", 0.f, 0.f, 1.f); }
+static int bloom_wanted(void) { return s_bgOk >= 0 && bloom_strength() > 0.001f; }
+static int grade_wanted(void) {
+    return s_bgOk >= 0 && (grade_preset() > 0 || grade_grain() > 0.001f || grade_vignette() > 0.001f);
+}
+/* the pipelines (built ahead by the shader preparation screen, dcvk_prepare_all). 1 - built */
+static int bgObjects(void) {
+    if (s_bgOk) return s_bgOk > 0;
+    if (!fxObjects()) return 0;
+    s_bgOk = -1;
+    VkShaderModule pvs = loadSpv("dc_post.vert.spv");
+    const bool ok = pvs && fx_mkPost(pvs, "shaders\\dc_bloom.frag.spv", 0, s_rpGB, &s_bgBloomPipe)
+                 && fx_mkPost(pvs, "shaders\\dc_bloom.frag.spv", 3, s_rpGB, &s_bgBloomAddPipe)
+                 && fx_mkPost(pvs, "shaders\\dc_grade.frag.spv", 0, s_rpGC, &s_bgGradePipe)
+                 && fx_mkPost(pvs, "shaders\\dc_glow_comp.frag.spv", 4, s_rpGC, &s_bgCompA1Pipe);
+    if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
+    if (!ok) { std::fprintf(stderr, "bloom/grade: no shaders\\dc_bloom.frag.spv / dc_grade.frag.spv or a pipeline failed - no halo and no colour presets%c", 10); return 0; }
+    s_bgOk = 1;
+    rlog("[VKR] halo and colour presets ready\n");
+    return 1;
+}
+/* 1 - the halo or the colour can be written in this frame (after fxEnsure: E, the addition's pass on the frame's target).
+ * Before the frame's commands (a new copy waits for the GPU to be idle) */
+static int bgEnsure(void) {
+    if (s_bgOk < 0) return 0;
+    if (!s_bgOk && !bgObjects()) return 0;
+    if (!s_colView || !s_fbGC || !s_fbBE || s_fbW <= 0 || s_fbH <= 0) return 0;
+    if (s_bgW != s_fbW || s_bgH != s_fbH || s_bgColOf != s_colView || (vk_viewgen_on() && s_bgColGen != s_colGen)) {
+        vkDeviceWaitIdle(C->device);
+        pp_freeImage(&s_bgImg, &s_bgMem, &s_bgView);
+        if (!pp_mkImage(VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT, s_fbW, s_fbH, &s_bgImg, &s_bgMem, &s_bgView)) {
+            pp_freeImage(&s_bgImg, &s_bgMem, &s_bgView);
+            s_bgOk = -1;
+            std::fprintf(stderr, "bloom/grade: the copy of the frame was not created - no halo and no colour presets%c", 10);
+            return 0;
+        }
+        const VkDescriptorImageInfo ii{ s_fxSamp, s_bgView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkWriteDescriptorSet wd[3]{};
+        for (int b = 0; b < 3; b++) {
+            wd[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wd[b].dstSet = s_gset[5]; wd[b].dstBinding = (uint32_t)b;
+            wd[b].descriptorCount = 1; wd[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wd[b].pImageInfo = &ii;
+        }
+        vkUpdateDescriptorSets(C->device, 3, wd, 0, nullptr);
+        s_bgW = s_fbW; s_bgH = s_fbH; s_bgColOf = s_colView; s_bgColGen = s_colGen;
+        s_bgUsed = 0;
+        std::fprintf(stderr, "bloom/grade: the copy of the frame %dx%d%c", s_fbW, s_fbH, 10);
+    }
+    return 1;
+}
+static void bg_pass(VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, const float* pcs, uint32_t bytes) {
+    const VkViewport vpt{ 0.f, 0.f, (float)pw, (float)ph, 0.f, 1.f };
+    const VkRect2D sc{ { 0, 0 }, { (uint32_t)pw, (uint32_t)ph } };
+    VkRenderPassBeginInfo rb{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
+    rb.renderPass = rp; rb.framebuffer = fb; rb.renderArea = sc;
+    vkCmdBeginRenderPass(s_cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdSetViewport(s_cmd, 0, 1, &vpt); vkCmdSetScissor(s_cmd, 0, 1, &sc);
+    vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    vkCmdBindDescriptorSets(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_gplLay, 0, 1, &s_gset[5], 0, nullptr);
+    vkCmdPushConstants(s_cmd, s_gplLay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes, pcs);
+    vkCmdDraw(s_cmd, 3, 1, 0, 0);
+    vkCmdEndRenderPass(s_cmd);
+}
+/* the frame's target (TRANSFER_SRC after the main pass, the AA filter and the sharpening, and stays in it) -> the copy */
+static void bg_copy(int w, int h) {
+    VkImageMemoryBarrier b[2]{};
+    for (int i = 0; i < 2; i++) {
+        b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b[i].srcQueueFamilyIndex = b[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b[i].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    }
+    b[0].oldLayout = b[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;            /* the writes of the passes - before the copy */
+    b[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; b[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    b[0].image = s_colImg;
+    b[1].oldLayout = (s_bgUsed && rp_keep_on()) ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+    b[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    b[1].srcAccessMask = 0; b[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    b[1].image = s_bgImg;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, b);
+    VkImageCopy cp{};
+    cp.srcSubresource = cp.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    cp.extent = { (uint32_t)w, (uint32_t)h, 1 };
+    vkCmdCopyImage(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s_bgImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    b[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    b[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    /* and the copy's read of the frame's target - before what comes next changes its layout: SSAO, the glow's addition and the
+     * haze wait only for the colour writes (COLOR_ATTACHMENT_OUTPUT), the chain goes on from there */
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &b[1]);
+    s_bgUsed = 1;
+}
+/* after bg_copy: the brightest points of the 3D picture -> E; glow - over what the glow pass of this frame put there, otherwise
+ * in place of the old (the blur reads only this frame's area). fx_glow_post does the rest after SSAO */
+static void bloom_run(int w, int h, int glow) {
+    VkMemoryBarrier m{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };   /* the glow pass's writes into E - before our load */
+    m.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    m.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 1, &m, 0, nullptr, 0, nullptr);
+    const float pcs[8] = { bloom_thr(), bloom_knee(), bloom_strength() * BLOOM_GAIN / glow_comp_gain(glow, 1), 0.f,
+                           (float)w, (float)h, 0.f, 0.f };
+    bg_pass(s_rpGL, s_fbBE, (w + 1) / 2, (h + 1) / 2, glow ? s_bgBloomAddPipe : s_bgBloomPipe, pcs, sizeof pcs);
+}
+/* the presets of colour: saturation, white balance (r, g, b - the brightness of white stays), exposure, contrast around its
+ * pivot, the tints of the shadows and of the highlights (multipliers), the lift of the black */
+static const struct { float sat, wb[3], expo, con, piv, fade, sh[3], hi[3]; } s_looks[5] = {
+    { 1.00f, { 1.00f, 1.00f, 1.00f }, 1.00f, 1.00f, 0.50f, 0.000f, { 1.00f, 1.00f, 1.00f }, { 1.00f, 1.00f, 1.00f } },   /* As Is */
+    { 1.06f, { 1.00f, 1.00f, 1.00f }, 1.04f, 1.12f, 0.30f, 0.000f, { 0.90f, 1.00f, 1.10f }, { 1.08f, 1.00f, 0.90f } },   /* Cinematic: teal shadows, warm light */
+    { 0.70f, { 0.95f, 1.00f, 1.07f }, 1.02f, 1.10f, 0.30f, 0.000f, { 0.88f, 1.00f, 1.12f }, { 0.97f, 1.00f, 1.03f } },   /* Cold Horror */
+    { 0.92f, { 1.05f, 1.00f, 0.92f }, 1.03f, 1.05f, 0.35f, 0.020f, { 1.04f, 0.99f, 0.94f }, { 1.06f, 1.02f, 0.92f } },   /* Warm Film */
+    { 0.55f, { 1.00f, 1.00f, 1.00f }, 1.05f, 1.30f, 0.35f, 0.000f, { 1.00f, 1.00f, 1.00f }, { 1.00f, 1.00f, 1.00f } },   /* Bleach Bypass */
+};
+/* after bg_copy (and bloom_run): the copy, coloured on 3D -> the frame's target, which goes back to TRANSFER_SRC (s_rpGC).
+ * keepMask - the alpha stays the mask (SSAO or the haze come next and set it to 1), else 1 at once (the screen) */
+static void grade_run(int w, int h, int keepMask) {
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copy has read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    float p[32] = {};
+    const int k = grade_preset();
+    if (k > 0 && k < 5) {
+        static const float LW[3] = { 0.2126f, 0.7152f, 0.0722f };
+        const auto& L = s_looks[k];
+        const float n = 1.f / (LW[0] * L.wb[0] + LW[1] * L.wb[1] + LW[2] * L.wb[2]);
+        for (int r = 0; r < 3; r++)
+            for (int q = 0; q < 3; q++) p[r * 4 + q] = L.wb[r] * n * ((1.f - L.sat) * LW[q] + (r == q ? L.sat : 0.f));
+        p[3] = L.expo; p[7] = L.con; p[11] = L.piv;
+        p[12] = L.sh[0]; p[13] = L.sh[1]; p[14] = L.sh[2]; p[15] = L.fade;
+        p[16] = L.hi[0]; p[17] = L.hi[1]; p[18] = L.hi[2]; p[19] = 1.f;
+    }
+    p[20] = 0.5f * (float)w; p[21] = 0.5f * (float)h; p[22] = 2.f / (float)w; p[23] = 2.f / (float)h;
+    p[24] = grade_vignette(); p[25] = grade_grain();
+    p[26] = (float)((GetTickCount64() / 42ull) % 251ull);   /* the grain changes 24 times a second, at any frame rate */
+    p[27] = (float)h > 720.f ? (float)h / 720.f : 1.f;      /* its cell: as on a 720p picture */
+    p[28] = keepMask ? 1.f : 0.f;
+    bg_pass(s_rpGC, s_fbGC, w, h, s_bgGradePipe, p, sizeof p);
 }
 
 /* ===== ОБЪЁМНЫЙ СВЕТ У ЛАМП (27.09.2026) =================================================================================
@@ -7829,6 +8050,7 @@ extern "C" void dcvk_prepare_all(void) {
     const int aok = (pok && s_ppAA) ? aaObjects(s_ppAA) : 0;   /* 25.10.2026: сглаживание выбранного режима */
     if (pok && cas_strength() > 0.001f) aaObjects(4);          /* 30.11.2026: and the sharpening (CAS) */
     int lok = 0;
+    const int bok = fxok ? bgObjects() : 0;                     /* 02.12.2026: the halo and the colour presets */
     if (fxok) {                                                 /* гладкая луна (mpfEnsure) и тени без зерна (spfEnsure) */
         VkShaderModule pvs = loadSpv("dc_post.vert.spv");
         if (pvs) {
@@ -7851,10 +8073,10 @@ extern "C" void dcvk_prepare_all(void) {
     QueryPerformanceCounter(&t2);
     ptvk_gpu_unlock();
     if (s_pcNew) { s_pcNew = 0; pc_write_now(); }               /* не ждать первых кадров: кэш на диске сразу */
-    std::fprintf(stderr, "shaders: prepared - MSAA %dx%s, glow and reflections %s, SSAO %s, haze %s, AA filter %s, moon and shadows %d of 4;"
-                         " %d pipelines, %.0f ms (MSAA and glow %.0f ms)%c",
+    std::fprintf(stderr, "shaders: prepared - MSAA %dx%s, glow and reflections %s, halo and colour %s, SSAO %s, haze %s, AA filter %s,"
+                         " moon and shadows %d of 4; %d pipelines, %.0f ms (MSAA and glow %.0f ms)%c",
                  want, (want > 1 && s_msPrewarm.load() == 2) ? " into the cache" : (want > 1 ? " (no cache - at its first frame)" : " (off)"),
-                 fxok ? "ok" : "FAILED", pok ? "ok" : "FAILED", vok ? "ok" : "FAILED",
+                 fxok ? "ok" : "FAILED", bok ? "ok" : "FAILED", pok ? "ok" : "FAILED", vok ? "ok" : "FAILED",
                  !s_ppAA ? "off" : aok ? PP_AA_NAME[s_ppAA] : "FAILED", lok, s_vkpN - n0,
                  (double)(t2.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart,
                  (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
@@ -9809,6 +10031,9 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int glowFrame = fxWorld && (s_pp[PP_GL_ON] > 0.5f || fxDbg == 1) && fxEnsure();
     const int reflFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_RF_ON] > 0.5f && s_rfPlaneOk && fxEnsure();
     s_fxGlowFrame = glowFrame; s_fxReflFrame = reflFrame;
+    /* 02.12.2026: the halo around bright lights and the colour of the picture - frames of the world, as the glow (bg_*) */
+    const int bloomFrame = fxWorld && bloom_wanted() && fxEnsure() && bgEnsure();
+    const int gradeFrame = fxWorld && grade_wanted() && fxEnsure() && bgEnsure();
     /* 25.09 ночь: блики материалов — кадр мира, материалы включены (dc_raster.frag «БЛИКИ МАТЕРИАЛОВ») */
     const int specFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_SP_ON] > 0.5f;
     /* 27.09: объёмный свет у ламп — кадр мира, не в родном режиме; глубина — проход 1 SSAO (при выключенном SSAO он идёт
@@ -9818,7 +10043,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int aaMode = aa_frame(msN, ppWorld, w, h);
     s_ppAAFrame = aaMode != 0;
     const int casFrame = cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too */
-    const int maskFrame = aoFrame || volFrame || aaMode || casFrame;
+    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame;   /* 02.12.2026: they read it too */
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
         /* 29.09 поздно: rfc.x/.y (были не заняты) — время и сила мигания текстуры, выделенной в приложении («Найти в игре»,
@@ -9878,7 +10103,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     cmdBegin();
     pp_ts_reset();
     pp_ts(3);                 /* 09.10: начало кадра на GPU (DC_VK_STAGES) */
-    if (glowFrame || reflFrame) fx_init_layouts();
+    if (glowFrame || reflFrame || bloomFrame) fx_init_layouts();   /* 02.12.2026: the halo writes into E */
     if (s_mpfOk > 0) mpf_init_layouts();
     if (s_spfOk > 0) spf_init_layouts();
 
@@ -10878,10 +11103,15 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: цвет - TRANSFER_SRC, глубина - DEPTH_STENCIL_ATTACHMENT */
     pp_ts(1);
-    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casFrame) aa_run(4, w, h, aoFrame || volFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
+    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
+    if (bloomFrame || gradeFrame) {                  /* 02.12.2026: halo and colour - from a copy of the frame, while the mask is there */
+        bg_copy(w, h);
+        if (bloomFrame) bloom_run(w, h, glowFrame);
+        if (gradeFrame) grade_run(w, h, aoFrame || volFrame);
+    }
     pp_ts(13);
-    if (glowFrame || volFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
+    if (glowFrame || volFrame || bloomFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
     else s_veilN = 0;
     if (!aoFrame) { pp_ts(10); pp_ts(11); pp_ts(12); }   /* 09.10 (2): метки SSAO есть в каждом кадре (DC_VK_STAGES) */
     if (aoFrame) {                                   /* 25.09: затенение углов — по готовому кадру */
@@ -10897,7 +11127,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                                g_pt_proj_h * dc_ws_sq() };
         pp_zonly(w, h, msN, viewA, wpA);
     }
-    if (glowFrame || (reflFrame && fxDbg == 2)) fx_glow_post(w, h, glowFrame, fxDbg);   /* 25.09 вечер: свечение — после SSAO */
+    if (glowFrame || bloomFrame || (reflFrame && fxDbg == 2))                    /* 25.09 вечер: свечение — после SSAO */
+        fx_glow_post(w, h, glowFrame, bloomFrame, fxDbg, bloomFrame && !aoFrame && !volFrame);   /* 02.12.2026: the mask - to 1 */
     if (volFrame) {                                  /* 27.09: объёмный свет у ламп и пыль — после SSAO и свечения */
         int doxv = 0, doyv = 0; gpu_get_draw_offset(&doxv, &doyv);
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
@@ -12265,7 +12496,9 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int aaModeB = aa_frame(msN, ppWorldB, w, h);   /* 25.10.2026: FXAA / SMAA / CMAA2 - как в кадре A */
     s_ppAAFrame = aaModeB != 0;
     const int casB = cas_frame(ppWorldB, w, h);   /* 30.11.2026: sharpening (CAS) - as in frame A */
-    const int maskB = aoFrameB || volB || aaModeB || casB;
+    const int bloomB = !dc_orig_nogfx() && bloom_wanted() && fxEnsure() && bgEnsure();   /* 02.12.2026: as in frame A */
+    const int gradeB = !dc_orig_nogfx() && grade_wanted() && fxEnsure() && bgEnsure();
+    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
     VkPipeline* const P  = (msN > 1) ? s_pipesMS : raster_pipes_1x();   /* 30.10.2026: без вспышки - набор без её рельефа */
@@ -12288,7 +12521,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         for (size_t qi = 0; qi < s_wsnap.draws.size() && !scapFrameB; qi++) if (s_wsnap.draws[qi].scap > 0) scapFrameB = 1;
     if (scapFrameB || aoFrameB || volB) rbi.renderPass = (msN > 1) ? s_rpMSFirst : s_rpFirst;   /* 25.09: SSAO (27.09: и дымка) — глубина сохраняется */
     s_rpResumeCur = (msN > 1) ? s_rpMSResume : s_rpResume;
-    if (glowB || reflB) {
+    if (glowB || reflB || bloomB) {
         fx_init_layouts();
         if (reflB) fx_geom_pass(2, s_wsnap.draws, &s_wsnap.order, 0, w, h, s_wsnap.dispX, s_wsnap.dispY, s_wsnap.dispW, s_wsnap.dispH, wpc,
                                 wvb, &s_wsnap.mrefs, wpv);
@@ -12370,10 +12603,15 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: как в кадре A */
     pp_ts(1);
-    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casB) aa_run(4, w, h, aoFrameB || volB);   /* 30.11.2026: sharpening (CAS), as in frame A */
+    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB);   /* 30.11.2026: sharpening (CAS), as in frame A */
+    if (bloomB || gradeB) {                          /* 02.12.2026: halo and colour, as in frame A */
+        bg_copy(w, h);
+        if (bloomB) bloom_run(w, h, glowB);
+        if (gradeB) grade_run(w, h, aoFrameB || volB);
+    }
     pp_ts(13);
-    if (glowB || volB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
+    if (glowB || volB || bloomB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
     if (aoFrameB) {                                  /* 25.09: затенение углов кадра B — проекция снимка */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
@@ -12383,7 +12621,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         pp_zonly(w, h, msN, viewB, wpB);
     }
-    if (glowB || (reflB && fxDbgB == 2)) fx_glow_post(w, h, glowB, fxDbgB);
+    if (glowB || bloomB || (reflB && fxDbgB == 2)) fx_glow_post(w, h, glowB, bloomB, fxDbgB, bloomB && !aoFrameB && !volB);
     if (volB) {                                      /* 27.09: объёмный свет кадра B — проекция снимка, точки — в кадр A */
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpV[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
