@@ -9695,7 +9695,7 @@ static void glint_ubo_update(void) {
  * up to 1500). The haze's colour: the mean vertex light of the room's 3D vertices (128 - as lit by the game) x 40, a little
  * cool, followed slowly (a cut does not flash it). Up to CS_MAX characters; frames without a world - none. */
 static float s_atmCol[3] = { -1.f, -1.f, -1.f };
-static int s_csView = 0;    /* this frame needs the view point for them (the push of s_shWp, dc_raster.vert needView) */
+static int s_csView = 0;    /* the view point for the frame (the push of s_shWp, dc_raster.vert needView); 05.12.2026: frames of the world */
 static void cs_build(int world) {
     float* U = s_shUboMap + SH_UBO_CS;
     U[3] = 0.f;
@@ -10241,8 +10241,13 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
             e = getenv("DC_RELIEF_LAMPS"); eLamp = (e && *e) ? (float)atof(e) : -1.f;
             e = getenv("DC_GLOWMAP"); eGlow = (e && *e) ? (float)atof(e) : -1.f;
         }
+        /* 05.12.2026 (review of the changes): the relief, the detail, the contact shadows, the rim light and the haze - only in a frame
+         * of the world, as the glow and the reflections (fxWorld); in a frame of 3D that is not one (the puzzle on a monitor, a copy
+         * of the frame, mode O without our graphics - DC_ORIG_GFX=0) they are 0. Before they were there in every frame, and such a
+         * frame did not push the view point (with the lamps' shadows off): the shader divided by 0 - the haze over all of its 3D,
+         * NaN in the relief, the detail and the rim light (dc_raster.vert needView) */
         const float rel = eRel >= 0.f ? eRel : dc_cfg_extra("gfx.relief", 0.5f);
-        s_shUboMap[460] = rel < 0.f ? 0.f : rel > 1.f ? 1.f : rel;
+        s_shUboMap[460] = (!fxWorld || rel < 0.f) ? 0.f : rel > 1.f ? 1.f : rel;
         s_shUboMap[461] = eLamp >= 0.f ? eLamp : 1.f;
         s_shUboMap[462] = eGlow >= 0.f ? eGlow : 1.f;
         s_shUboMap[463] = trep_maps_on() ? 1.f : 0.f;
@@ -10251,20 +10256,26 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         static float eDtl = -2.f;
         if (eDtl == -2.f) { const char* e = getenv("DC_DETAIL"); eDtl = (e && *e) ? (float)atof(e) : -1.f; }
         const float dtl = eDtl >= 0.f ? eDtl : dc_cfg_extra("gfx.detail", 0.5f);
-        s_shUboMap[SH_UBO_DTL] = dtl < 0.f ? 0.f : dtl > 1.f ? 1.f : dtl;
+        s_shUboMap[SH_UBO_DTL] = (!fxWorld || dtl < 0.f) ? 0.f : dtl > 1.f ? 1.f : dtl;
         /* 03.12.2026: contact shadows, the characters' rim light, the depth haze (GRAPHICS > Experimental: Contact Shadows,
          * Rim Light, Depth Haze; DC_CONTACT, DC_RIM, DC_DEPTHFOG win) - the characters and the haze's colour (cs_build) */
         static float eCs = -2.f, eRim = -2.f, eFog = -2.f;
         const float cst = env_or_cfg(&eCs, "DC_CONTACT", "gfx.contact", 0.6f, 0.f, 1.f);
         const float rim = env_or_cfg(&eRim, "DC_RIM", "gfx.rim", 0.4f, 0.f, 1.f);
         const float fog = env_or_cfg(&eFog, "DC_DEPTHFOG", "gfx.depthfog", 0.4f, 0.f, 1.f);
-        s_shUboMap[SH_UBO_DTL + 1] = cst; s_shUboMap[SH_UBO_DTL + 2] = rim; s_shUboMap[SH_UBO_DTL + 3] = fog;
+        s_shUboMap[SH_UBO_DTL + 1] = fxWorld ? cst : 0.f;
+        s_shUboMap[SH_UBO_DTL + 2] = fxWorld ? rim : 0.f;
+        s_shUboMap[SH_UBO_DTL + 3] = fxWorld ? fog : 0.f;
         cs_build(fxWorld && (cst > 0.f || rim > 0.f || fog > 0.f));
         s_shUboMap[SH_UBO_ATM + 0] = s_atmCol[0] < 0.f ? 30.f : s_atmCol[0];
         s_shUboMap[SH_UBO_ATM + 1] = s_atmCol[1] < 0.f ? 32.f : s_atmCol[1];
         s_shUboMap[SH_UBO_ATM + 2] = s_atmCol[2] < 0.f ? 38.f : s_atmCol[2];
         s_shUboMap[SH_UBO_ATM + 3] = 3000.f;
-        s_csView = fxWorld && (cst > 0.f || rim > 0.f || fog > 0.f);
+        /* 05.12.2026 (review): the view point in every frame of the world - the relief, the detail and the dither read it too, and
+         * they went out with the shadows, Materials, contact shadows, rim and haze all off (dc_raster.vert takes the point when the
+         * frame gave it). In the frames that the frames between the ticks draw anew (s_wsnap.world: frame B always has it, in mode
+         * O without our graphics too) - or the dither and the glass would blink between the two. s_prev_no3d is this frame's here */
+        s_csView = !s_prev_no3d && !s_flat_frame && !s_frameCopy && !s_prev_copyflat && !s_mon_frame && g_pt_proj_h > 0.f;
     }
     /* 25.09 ночь: луна гладкой тенью — объекты собираются до записи команд (создание ждёт простоя GPU) */
     const int mpfFrame = s_shOk && s_shN > 0 && s_mpfWant && s_shUboMap && s_shUboMap[115] >= 0.f

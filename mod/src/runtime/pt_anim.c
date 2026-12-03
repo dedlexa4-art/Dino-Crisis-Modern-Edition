@@ -779,26 +779,31 @@ int pt_anim_aim_patch_toggle(int on) {
  * (its low byte is the pad's second data byte, L2..Square; active low). */
 uint16_t pt_anim_pad_gate(uint16_t btn) {
     static int on = -1, pend = 0, pulse = 0;
-    static long held = 0;
+    static int holding = 0;      /* 05.12.2026 (review): the log counts the raises and lowerings that held Cross back, not vblanks */
+    static long held = 0;        /* (it counted vblanks: 8 of one raise, and the log went silent for the rest of the game) */
     const uint16_t CROSS = 0x0040u;
     if (on < 0) { const char *e = getenv("DC_AIM_FIRE_WAIT"); on = (e && *e == '0') ? 0 : 1;
                   fprintf(stderr, "aimfire: no shot before the weapon is up %s (DC_AIM_FIRE_WAIT)\n", on ? "on" : "off"); }
     if (!on) return btn;
-    { extern int dc_orig_pure(void); if (dc_orig_pure()) { pend = pulse = 0; return btn; } }
+    { extern int dc_orig_pure(void); if (dc_orig_pure()) { pend = pulse = holding = 0; return btn; } }
     const uint8_t *ram = memory_get_ram_ptr();
     if (!ram) return btn;
     const int aim = ram[AP_NODES - 0x223u] == 6, sub = ram[AP_NODES - 0x222u];
     const int pressed = (btn & CROSS) == 0;
-    if (!aim) { pend = pulse = 0; return btn; }
+    if (!aim) { pend = pulse = holding = 0; return btn; }
     if (sub == 0 || sub == 4) {
         if (pressed) {
             if (sub == 0) pend = 1;
-            if (++held <= 8 || (held % 500) == 0)
-                fprintf(stderr, "aimfire: Cross held back - the weapon is %s (%ld)\n", sub == 0 ? "being raised" : "being lowered", held);
+            if (!holding) {
+                holding = 1;
+                if (++held <= 8 || (held % 50) == 0)
+                    fprintf(stderr, "aimfire: Cross held back - the weapon is %s (%ld)\n", sub == 0 ? "being raised" : "being lowered", held);
+            }
         }
         if (sub == 4) pend = 0;
         return (uint16_t)(btn | CROSS);
     }
+    holding = 0;
     if (pend) { pend = 0; if (!pressed) pulse = 4; }
     if (pulse > 0) { pulse--; return (uint16_t)(btn & (uint16_t)~CROSS); }
     return btn;

@@ -65,8 +65,6 @@ layout(binding = 4, std140) uniform ShadowUBO {
     vec4 pq;          // x > 0.5 - пары вместо камеры, y - проход кадра A & 3, z - число кусков; 29.10.2026: w > 0.5 - строки
                       // актёров (враги, NPC) в pr[] вместо пар: по две на узел (gpu_vk_raster.cpp actor_warp_make)
     vec4 pr[768];     // по три строки на кусок: xyz - строка матрицы на эту долю пути, w - сдвиг
-    vec4 pad3740_[64];   // 03.12.2026: glp3, glc3, ghz, mtab (dc_raster.frag) - only for the layout
-    vec4 dtl;            // 03.12.2026: y - contact shadows, z - rim light, w - depth haze (dc_raster.frag): they need the point
 } sh;
 
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -91,8 +89,12 @@ void main() {
     // выкладка, что у перепроецирования кадра B (18.09: нужна теням)
     // 19.10.2026: и свету светящихся текстур (spare.x — их число), и бликам материалов (spare.y): прежде точка была только
     // в кадре с тенью лампы, вспышкой или отражением, и без них свет и блики гасли целиком
-    const bool needView = sh.cfg.x > 0.5 || sh.flp.w > 0.0 || sh.rfc.w > 0.5 || sh.spare.x > 0.5 || sh.spare.y > 0.5 ||
-                          sh.dtl.y > 0.0 || sh.dtl.z > 0.0 || sh.dtl.w > 0.0;   // 03.12.2026: and the contact shadows, rim, haze
+    // 05.12.2026 (review of the changes): the point is there when the frame gave it - pc.wp (gpu_vk_raster.cpp pushes it in
+    // every frame of the world; a frame without it leaves the block at 0). Before, a list of who needs it decided: it missed
+    // the relief, the close-up detail and the dither (they went out with the lamps' shadows, Materials and the rest off), and
+    // a frame of 3D that did not push wp (the puzzle on a monitor, a copy of the frame) divided by 0 - the depth haze over all
+    // of its 3D, NaN in the relief and the rim light. Every effect that reads the point has its own switch in dc_raster.frag
+    const bool needView = pc.wp.z != 0.0 && pc.wp.w != 0.0;
     v_view = (needView && in_w >= 1.5)     // 25.09: и для вспышки; вечер — и отражению
            ? vec3((in_pos.x - pc.wp.x) * w / pc.wp.w, (in_pos.y - pc.wp.y) * w / pc.wp.z, w)
            : vec3(0.0);

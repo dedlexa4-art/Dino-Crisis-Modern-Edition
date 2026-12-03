@@ -1009,7 +1009,10 @@ bool texelPath(const int flags, const int pass_blend, out vec3 rgb8, out vec3 al
 #ifndef DC_FX_PASS
             // 30.11.2026: NO EDGE BLENDING - the four texels stay inside the polygon's UV rectangle (gpu_vk_raster.cpp trep_tri
             // puts it where a picture from mods would go: umin, umax, vmin in the number -1 - code, vmax + 1 in the place): an
-            // edge texel is repeated instead of mixing in the neighbouring picture of the texture page - no coloured seams
+            // edge texel is repeated instead of mixing in the neighbouring picture of the texture page - no coloured seams.
+            // 05.12.2026 (review): the price - where one picture goes on over several polygons, the step between the texels on
+            // their common edge stays sharp. The windows of the pictures (texdump) are no better a limit: two pictures side by
+            // side on a page with one palette fall into one window, and their seam would come back
             if (v_rep < 0 && v_repuv.x > 0.5) {
                 const int L = -1 - v_rep;
                 lim = ivec4(L & 255, (L >> 8) & 255, (L >> 16) & 255, int(v_repuv.x + 0.5) - 1);
