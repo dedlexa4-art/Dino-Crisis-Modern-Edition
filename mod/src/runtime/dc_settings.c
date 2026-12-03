@@ -810,6 +810,17 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "TAB/Q 标签   方向键/WASD 选择   ENTER 更改   ESC 返回   |   L1/R1   ×   ○",
       "TAB/Q schede   frecce/WASD scegli   INVIO cambia   ESC indietro   |   L1/R1   Croce   Cerchio",
       "TAB/Q تبويب   الأسهم/WASD اختيار   ENTER تغيير   ESC رجوع   |   L1/R1   إكس   دائرة" },
+    /* 01.12.2026: the same line of the text menu when the gamepad was the last thing pressed */
+    { "L1/R1 tabs   D-pad select   Left/Right change   Cross/A confirm   Circle/B back",
+      "L1/R1 вкладки   крестовина выбор   влево/вправо изменить   Крест/A подтвердить   Круг/B назад",
+      "L1/R1 Reiter   Steuerkreuz Auswahl   links/rechts ändern   Kreuz/A bestätigen   Kreis/B zurück",
+      "L1/R1 pestañas   cruceta elegir   izquierda/derecha cambiar   Cruz/A confirmar   Círculo/B atrás",
+      "L1/R1 onglets   croix choisir   gauche/droite modifier   Croix/A valider   Rond/B retour",
+      "L1/R1 abas   direcional escolher   esquerda/direita mudar   X/A confirmar   Círculo/B voltar",
+      "L1/R1 タブ   十字キー 選択   左右 変更   ×/A 決定   ○/B 戻る",
+      "L1/R1 标签   方向键 选择   左右 更改   ×/A 确认   ○/B 返回",
+      "L1/R1 schede   croce scegli   sinistra/destra cambia   Croce/A conferma   Cerchio/B indietro",
+      "L1/R1 تبويب   أزرار الاتجاه اختيار   يسار/يمين تغيير   إكس/A تأكيد   دائرة/B رجوع" },
     /* подсказка пропуска сцены */
     { "Skip", "Пропустить", "Überspringen", "Omitir", "Passer", "Pular", "スキップ", "跳过", "Salta", "تخطي" },
     { "Skipping...", "Пропускаем...", "Wird übersprungen...", "Omitiendo...", "Passage...", "Pulando...",
@@ -1250,6 +1261,314 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller" },
     { "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller",
       "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller" },
+    /* 01.12.2026: the subpage GRAPHICS > Experimental - the settings of the mod's renderer (s_mine below). Its strings are not
+     * in the menu atlas, so the subpage is drawn by the text menu (dc_menu_draw) */
+    { "TEXTURES & PICTURE", "ТЕКСТУРЫ И КАРТИНКА", "TEXTUREN & BILD", "TEXTURAS E IMAGEN", "TEXTURES ET IMAGE",
+      "TEXTURAS E IMAGEM", "テクスチャと映像", "纹理与画质", "TEXTURE E IMMAGINE", "الخامات والصورة" },
+    { "Game Textures", "Текстуры игры", "Spieltexturen", "Texturas del juego", "Textures du jeu", "Texturas do jogo",
+      "ゲームのテクスチャ", "游戏纹理", "Texture del gioco", "خامات اللعبة" },
+    { "Smooth Textures", "Сглаживание текстур", "Glatte Texturen", "Texturas suavizadas", "Textures lissées",
+      "Texturas suavizadas", "テクスチャのスムージング", "纹理平滑", "Texture levigate", "تنعيم الخامات" },
+    { "The game's textures are filtered smoothly, without seams between neighbours. Off: the original sharp texels",
+      "Текстуры игры фильтруются плавно, без швов между соседями. Выкл - исходные чёткие тексели",
+      "Die Texturen des Spiels werden weich gefiltert, ohne Nähte zwischen Nachbarn. Aus: die ursprünglichen scharfen Texel",
+      "Las texturas del juego se filtran con suavidad, sin costuras entre vecinas. No: los téxeles nítidos originales",
+      "Les textures du jeu sont filtrées en douceur, sans coutures entre voisines. Non : les texels nets d'origine",
+      "As texturas do jogo são filtradas suavemente, sem emendas entre vizinhas. Não: os texels nítidos originais",
+      "ゲームのテクスチャを継ぎ目なく滑らかに補間します。オフ:元のくっきりしたテクセル",
+      "平滑过滤游戏纹理，相邻纹理之间没有接缝。关：原始清晰的纹素",
+      "Le texture del gioco vengono filtrate in modo morbido, senza giunture tra vicine. No: i texel nitidi originali",
+      "تُرشَّح خامات اللعبة بنعومة دون فواصل بين المتجاورات. إيقاف: البكسلات الحادة الأصلية" },
+    { "Texture Crispness", "Чёткость текстур", "Texturschärfe", "Nitidez de texturas", "Netteté des textures",
+      "Nitidez das texturas", "テクスチャのくっきり度", "纹理清晰度", "Nitidezza texture", "حدة الخامات" },
+    { "How crisp the smooth textures are: 0% soft, 100% crisp",
+      "Насколько чёткие сглаженные текстуры: 0% - мягкие, 100% - чёткие",
+      "Wie scharf die geglätteten Texturen sind: 0% weich, 100% scharf",
+      "Nitidez de las texturas suavizadas: 0% suave, 100% nítida",
+      "Netteté des textures lissées : 0% douces, 100% nettes",
+      "Nitidez das texturas suavizadas: 0% suave, 100% nítida",
+      "スムージングしたテクスチャのくっきり度。0%:やわらか、100%:くっきり",
+      "平滑纹理的清晰程度：0% 柔和，100% 清晰",
+      "Quanto sono nitide le texture levigate: 0% morbide, 100% nitide",
+      "مدى حدة الخامات المنعّمة: 0% ناعمة، 100% حادة" },
+    { "Steady Distant Textures", "Стабильные дальние текстуры", "Ruhige ferne Texturen", "Texturas lejanas estables",
+      "Textures lointaines stables", "Texturas distantes estáveis", "遠景テクスチャのちらつき防止", "远处纹理稳定",
+      "Texture lontane stabili", "ثبات الخامات البعيدة" },
+    { "Several samples along slanted floors and far walls, so they do not shimmer when the camera moves",
+      "Несколько выборок вдоль наклонного пола и дальних стен - они не мерцают, когда движется камера",
+      "Mehrere Abtastungen entlang schräger Böden und ferner Wände, damit sie bei Kamerabewegung nicht flimmern",
+      "Varias muestras a lo largo de suelos inclinados y paredes lejanas, para que no parpadeen al mover la cámara",
+      "Plusieurs échantillons le long des sols en biais et des murs lointains, pour qu'ils ne scintillent pas quand la caméra bouge",
+      "Várias amostras ao longo de pisos inclinados e paredes distantes, para que não cintilem quando a câmera se move",
+      "斜めの床や遠くの壁に沿って複数回サンプリングし、カメラ移動時のちらつきを防ぎます",
+      "沿倾斜地面和远处墙壁多次采样，镜头移动时不再闪烁",
+      "Più campioni lungo pavimenti inclinati e pareti lontane, così non tremolano quando la telecamera si muove",
+      "عدة عينات على امتداد الأرضيات المائلة والجدران البعيدة كي لا تومض عند تحرك الكاميرا" },
+    { "Screens and Videos", "Экраны и ролики", "Bildschirme und Videos", "Pantallas y vídeos", "Écrans et vidéos",
+      "Telas e vídeos", "画面とムービー", "画面与视频", "Schermate e video", "الشاشات والفيديو" },
+    { "Smooth Screens and Videos", "Сглаживание экранов и роликов", "Glatte Bildschirme und Videos",
+      "Pantallas y vídeos suavizados", "Écrans et vidéos lissés", "Telas e vídeos suavizados", "画面とムービーのスムージング",
+      "画面与视频平滑", "Schermate e video levigati", "تنعيم الشاشات والفيديو" },
+    { "The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before",
+      "Титульный экран, меню, картинки и ролики фильтруются плавно. Выкл - по пикселям, как раньше",
+      "Titelbild, Menüs, Bilder und Videos werden weich gefiltert. Aus: Pixel für Pixel wie bisher",
+      "La pantalla de título, los menús, las imágenes y los vídeos se filtran con suavidad. No: píxel a píxel, como antes",
+      "L'écran titre, les menus, les images et les vidéos sont filtrés en douceur. Non : pixel par pixel, comme avant",
+      "A tela de título, os menus, as imagens e os vídeos são filtrados suavemente. Não: pixel a pixel, como antes",
+      "タイトル、メニュー、画像、ムービーを滑らかに補間します。オフ:以前どおりピクセル単位",
+      "平滑过滤标题、菜单、图片和视频。关：与之前一样逐像素显示",
+      "Titolo, menu, immagini e video vengono filtrati in modo morbido. No: pixel per pixel, come prima",
+      "تُرشَّح شاشة العنوان والقوائم والصور والفيديو بنعومة. إيقاف: بكسلًا ببكسل كما في السابق" },
+    { "Screen Crispness", "Чёткость экранов", "Bildschirmschärfe", "Nitidez de pantallas", "Netteté des écrans",
+      "Nitidez das telas", "画面のくっきり度", "画面清晰度", "Nitidezza schermate", "حدة الشاشات" },
+    { "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
+      "Насколько чёткие сглаженные экраны и ролики: 0% - мягкие, 100% - чёткие",
+      "Wie scharf die geglätteten Bildschirme und Videos sind: 0% weich, 100% scharf",
+      "Nitidez de las pantallas y vídeos suavizados: 0% suave, 100% nítida",
+      "Netteté des écrans et vidéos lissés : 0% doux, 100% nets",
+      "Nitidez das telas e vídeos suavizados: 0% suave, 100% nítida",
+      "スムージングした画面とムービーのくっきり度。0%:やわらか、100%:くっきり",
+      "平滑画面和视频的清晰程度：0% 柔和，100% 清晰",
+      "Quanto sono nitidi schermate e video levigati: 0% morbidi, 100% nitidi",
+      "مدى حدة الشاشات والفيديو المنعّمة: 0% ناعمة، 100% حادة" },
+    { "Picture", "Картинка", "Bild", "Imagen", "Image", "Imagem", "映像", "画质", "Immagine", "الصورة" },
+    { "Sharpening", "Резкость", "Nachschärfen", "Enfoque", "Accentuation", "Nitidez", "シャープネス", "锐化", "Nitidezza",
+      "زيادة الحدة" },
+    { "Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are",
+      "Адаптивная по контрасту резкость 3D-картинки; интерфейс и текст не меняются",
+      "Kontrastadaptives Nachschärfen des 3D-Bildes; Oberfläche und Text bleiben unverändert",
+      "Enfoque adaptativo al contraste de la imagen 3D; la interfaz y el texto no cambian",
+      "Accentuation adaptative au contraste de l'image 3D ; l'interface et le texte restent inchangés",
+      "Nitidez adaptativa ao contraste da imagem 3D; a interface e o texto ficam como estão",
+      "3D映像をコントラストに応じてシャープにします。インターフェースと文字はそのまま",
+      "对 3D 画面进行对比度自适应锐化；界面和文字保持不变",
+      "Nitidezza adattiva al contrasto dell'immagine 3D; interfaccia e testo restano invariati",
+      "زيادة حدة الصورة ثلاثية الأبعاد بحسب التباين؛ تبقى الواجهة والنصوص كما هي" },
+    { "Dithering", "Дизеринг", "Dithering", "Tramado", "Tramage", "Pontilhado", "ディザリング", "抖动", "Dithering", "التنقيط" },
+    { "Removes banding in dark gradients of light and shadow", "Убирает полосы в тёмных переходах света и тени",
+      "Entfernt Streifen in dunklen Verläufen von Licht und Schatten", "Elimina las bandas en los degradados oscuros de luz y sombra",
+      "Supprime les bandes dans les dégradés sombres de lumière et d'ombre", "Remove as faixas nos gradientes escuros de luz e sombra",
+      "暗い光と影のグラデーションに出る縞を消します", "消除光影暗部渐变中的色带",
+      "Elimina le bande nei gradienti scuri di luce e ombra", "يزيل الأشرطة في التدرجات الداكنة للضوء والظل" },
+    { "Soft Highlights", "Мягкие блики", "Weiche Lichter", "Brillos suaves", "Reflets doux", "Brilhos suaves",
+      "ソフトハイライト", "柔和高光", "Luci morbide", "إضاءات ناعمة" },
+    { "Flashes, the moon and glowing panels roll off softly instead of burning a surface white",
+      "Вспышки, луна и светящиеся панели гаснут мягко, а не выжигают поверхность добела",
+      "Blitze, Mond und leuchtende Paneele klingen weich aus, statt eine Fläche weiß auszubrennen",
+      "Los destellos, la luna y los paneles luminosos se atenúan con suavidad en vez de quemar la superficie en blanco",
+      "Les éclairs, la lune et les panneaux lumineux s'atténuent en douceur au lieu de brûler la surface en blanc",
+      "Clarões, a lua e os painéis luminosos se atenuam suavemente em vez de estourar a superfície em branco",
+      "閃光、月明かり、光るパネルが面を白く飛ばさず、なめらかに収まります",
+      "闪光、月光和发光面板柔和过渡，不会把表面烧成一片白",
+      "Lampi, luna e pannelli luminosi sfumano dolcemente invece di bruciare la superficie in bianco",
+      "تخفت الومضات والقمر واللوحات المتوهجة بنعومة بدل أن تحرق السطح إلى الأبيض" },
+    { "Shade Room Light Only", "Затенение только света комнаты", "Nur Raumlicht abschatten", "Sombrear solo la luz de la sala",
+      "Ombrer seulement la lumière de la pièce", "Sombrear só a luz da sala", "部屋の光だけを遮蔽", "仅遮蔽房间光照",
+      "Ombreggia solo la luce della stanza", "تظليل ضوء الغرفة فقط" },
+    { "Ambient occlusion darkens only the room's own light: muzzle flashes and glowing panels stay bright",
+      "Затенение углов приглушает только свет самой комнаты: вспышки выстрелов и светящиеся панели остаются яркими",
+      "Die Umgebungsverdeckung dunkelt nur das eigene Licht des Raums ab: Mündungsfeuer und leuchtende Paneele bleiben hell",
+      "La oclusión ambiental oscurece solo la luz propia de la sala: los fogonazos y los paneles luminosos siguen brillantes",
+      "L'occlusion ambiante n'assombrit que la lumière propre de la pièce : les éclairs des tirs et les panneaux lumineux restent vifs",
+      "A oclusão de ambiente escurece só a luz da própria sala: clarões de disparos e painéis luminosos continuam brilhantes",
+      "環境遮蔽は部屋そのものの光だけを暗くします。銃口の閃光や光るパネルは明るいまま",
+      "环境光遮蔽只压暗房间自身的光照：枪口火光和发光面板保持明亮",
+      "L'occlusione ambientale scurisce solo la luce propria della stanza: vampate e pannelli luminosi restano brillanti",
+      "يُعتِّم الإطباق المحيطي ضوء الغرفة نفسها فقط: تبقى ومضات الطلقات واللوحات المتوهجة ساطعة" },
+    { "Textures from Mods", "Текстуры из модов", "Texturen aus Mods", "Texturas de mods", "Textures des mods",
+      "Texturas de mods", "MODのテクスチャ", "模组纹理", "Texture delle mod", "خامات التعديلات" },
+    { "Anisotropic Filtering", "Анизотропная фильтрация", "Anisotrope Filterung", "Filtrado anisotrópico",
+      "Filtrage anisotrope", "Filtragem anisotrópica", "異方性フィルタリング", "各向异性过滤", "Filtro anisotropico",
+      "الترشيح متباين الخواص" },
+    { "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
+      "Чёткость HD-текстур из модов на наклонных полах и стенах. Применится после перезапуска",
+      "Schärfe der HD-Texturen aus Mods auf schrägen Böden und Wänden. Gilt nach einem Neustart",
+      "Nitidez de las texturas HD de los mods en suelos y paredes inclinados. Se aplica tras reiniciar",
+      "Netteté des textures HD des mods sur les sols et murs en biais. S'applique après un redémarrage",
+      "Nitidez das texturas HD dos mods em pisos e paredes inclinados. Aplica-se após reiniciar",
+      "斜めの床や壁でのMODのHDテクスチャの鮮明さ。再起動後に反映されます",
+      "模组 HD 纹理在倾斜地面和墙壁上的清晰度。重启后生效",
+      "Nitidezza delle texture HD delle mod su pavimenti e pareti inclinati. Si applica dopo un riavvio",
+      "حدة خامات HD من التعديلات على الأرضيات والجدران المائلة. يُطبَّق بعد إعادة التشغيل" },
+    { "Export Game Textures", "Выгрузка текстур игры", "Spieltexturen exportieren", "Exportar texturas del juego",
+      "Exporter les textures du jeu", "Exportar texturas do jogo", "ゲームのテクスチャを書き出す", "导出游戏纹理",
+      "Esporta texture del gioco", "تصدير خامات اللعبة" },
+    { "Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt",
+      "Каждая текстура, которую рисует игра, попадает в папку texdump рядом с игрой вместе со строкой index.txt",
+      "Jede Textur, die das Spiel zeichnet, landet mit ihrer Zeile der index.txt im Ordner texdump neben dem Spiel",
+      "Cada textura que dibuja el juego va a la carpeta texdump junto al juego, con su línea de index.txt",
+      "Chaque texture dessinée par le jeu va dans le dossier texdump à côté du jeu, avec sa ligne d'index.txt",
+      "Cada textura que o jogo desenha vai para a pasta texdump ao lado do jogo, com sua linha do index.txt",
+      "ゲームが描くテクスチャを、index.txt の行とともにゲームの隣の texdump フォルダーへ書き出します",
+      "游戏绘制的每张纹理连同 index.txt 中的一行写入游戏旁边的 texdump 文件夹",
+      "Ogni texture disegnata dal gioco finisce nella cartella texdump accanto al gioco, con la sua riga di index.txt",
+      "تُكتب كل خامة ترسمها اللعبة في مجلد texdump بجوار اللعبة مع سطرها في index.txt" },
+    /* 02.12.2026: the relief of every surface and the maps of packs */
+    { "Surface Relief", "Рельеф поверхностей", "Oberflächenrelief", "Relieve de superficies", "Relief des surfaces",
+      "Relevo das superfícies", "表面の凹凸", "表面浮雕", "Rilievo delle superfici", "تضاريس الأسطح" },
+    { "Bumps, seams and bricks drawn from each texture catch the light of lamps, flashes and the moon. 0%: flat, as before",
+      "Неровности, швы и кирпичи, взятые из самой текстуры, ловят свет ламп, вспышек и луны. 0% - плоско, как раньше",
+      "Unebenheiten, Fugen und Ziegel aus jeder Textur fangen das Licht von Lampen, Blitzen und Mond ein. 0%: flach wie bisher",
+      "Los relieves, juntas y ladrillos de cada textura captan la luz de lámparas, destellos y la luna. 0%: plano, como antes",
+      "Les bosses, joints et briques de chaque texture captent la lumière des lampes, des éclairs et de la lune. 0% : plat, comme avant",
+      "Saliências, juntas e tijolos de cada textura captam a luz de lâmpadas, clarões e da lua. 0%: plano, como antes",
+      "各テクスチャから作る凹凸・目地・レンガがランプ、閃光、月の光を受けます。0%:以前どおり平ら",
+      "从每张纹理生成的凹凸、缝隙和砖块会接受灯光、闪光和月光。0%：与之前一样平坦",
+      "Rilievi, fughe e mattoni ricavati da ogni texture catturano la luce di lampade, lampi e luna. 0%: piatto, come prima",
+      "تلتقط النتوءات والفواصل والطوب المأخوذة من كل خامة ضوء المصابيح والومضات والقمر. 0%: مسطح كما كان" },
+    { "Maps from Packs", "Карты из паков", "Maps aus Paketen", "Mapas de los paquetes", "Cartes des packs", "Mapas dos pacotes",
+      "パックのマップ", "资源包贴图", "Mappe dei pacchetti", "خرائط الحزم" },
+    { "A picture's normal map (name_n.png) shapes its relief, its glow map (name_e.png) shines by itself",
+      "Карта нормалей картинки (имя_n.png) задаёт её рельеф, карта свечения (имя_e.png) светится сама",
+      "Die Normal-Map eines Bildes (name_n.png) formt sein Relief, seine Leucht-Map (name_e.png) leuchtet von selbst",
+      "El mapa de normales de una imagen (nombre_n.png) da forma a su relieve; su mapa de brillo (nombre_e.png) brilla solo",
+      "La carte de normales d'une image (nom_n.png) façonne son relief, sa carte de lueur (nom_e.png) brille d'elle-même",
+      "O mapa de normais de uma imagem (nome_n.png) dá forma ao relevo; o mapa de brilho (nome_e.png) brilha sozinho",
+      "画像の法線マップ(名前_n.png)が凹凸を形づくり、発光マップ(名前_e.png)はそれ自体が光ります",
+      "图片的法线贴图(名称_n.png)决定其浮雕，发光贴图(名称_e.png)自行发光",
+      "La normal map di un'immagine (nome_n.png) modella il suo rilievo, la mappa di luce (nome_e.png) brilla da sola",
+      "خريطة الاتجاهات للصورة (الاسم_n.png) تشكّل تضاريسها، وخريطة التوهج (الاسم_e.png) تضيء بنفسها" },
+    /* 02.12.2026: the halo around bright lights, the colour presets, film grain, vignette */
+    { "Halo Around Bright Lights", "Ореол вокруг ярких огней", "Lichthof um helle Lichter", "Halo alrededor de luces brillantes",
+      "Halo autour des lumières vives", "Halo ao redor de luzes fortes", "明るい光のハロー", "明亮光源光晕",
+      "Alone intorno alle luci forti", "هالة حول الأضواء الساطعة" },
+    { "A soft halo around lamps, screens, fire and flashes, from the brightest points of the picture. 0%: off",
+      "Мягкий ореол вокруг ламп, экранов, огня и вспышек - из самых ярких точек картинки. 0% - выкл.",
+      "Ein weicher Lichthof um Lampen, Bildschirme, Feuer und Blitze, aus den hellsten Punkten des Bildes. 0%: aus",
+      "Un halo suave alrededor de lámparas, pantallas, fuego y destellos, a partir de los puntos más brillantes de la imagen. 0%: desactivado",
+      "Un halo doux autour des lampes, des écrans, du feu et des éclairs, à partir des points les plus lumineux de l'image. 0% : désactivé",
+      "Um halo suave ao redor de lâmpadas, telas, fogo e clarões, a partir dos pontos mais claros da imagem. 0%: desligado",
+      "画面のいちばん明るい点から、ランプ、モニター、炎、閃光のまわりにやわらかなハローを加えます。0%:オフ",
+      "根据画面最亮的点，在灯、屏幕、火焰和闪光周围加上柔和光晕。0%：关闭",
+      "Un alone morbido intorno a lampade, schermi, fuoco e lampi, dai punti più luminosi dell'immagine. 0%: disattivato",
+      "هالة ناعمة حول المصابيح والشاشات والنار والومضات، من أسطع نقاط الصورة. 0%: إيقاف" },
+    { "Colour Preset", "Цветовой стиль", "Farbstil", "Estilo de color", "Style de couleur", "Estilo de cor", "カラースタイル",
+      "色彩风格", "Stile colore", "نمط الألوان" },
+    { "The colour of the 3D picture: as the game has it, or the look of a film. The interface and text stay as they are",
+      "Цвет 3D-картинки: как в игре или как в кино. Интерфейс и текст не меняются",
+      "Die Farbe des 3D-Bildes: wie im Spiel oder wie im Film. Oberfläche und Text bleiben unverändert",
+      "El color de la imagen 3D: como en el juego o con aspecto de película. La interfaz y el texto no cambian",
+      "La couleur de l'image 3D : telle que dans le jeu ou avec un aspect de film. L'interface et le texte restent inchangés",
+      "A cor da imagem 3D: como no jogo ou com visual de filme. A interface e o texto ficam como estão",
+      "3D映像の色合い:ゲームのまま、または映画風。インターフェースと文字はそのまま",
+      "3D 画面的色彩：保持游戏原样，或呈现电影风格。界面和文字保持不变",
+      "Il colore dell'immagine 3D: come nel gioco o con l'aspetto di un film. Interfaccia e testo restano invariati",
+      "ألوان الصورة ثلاثية الأبعاد: كما في اللعبة أو بطابع سينمائي. تبقى الواجهة والنصوص كما هي" },
+    { "As Is", "Как есть", "Original", "Original", "D'origine", "Original", "そのまま", "原样", "Originale", "كما هو" },
+    { "Cinematic", "Кинематографичный", "Filmisch", "Cinematográfico", "Cinématographique", "Cinematográfico", "シネマティック",
+      "电影感", "Cinematografico", "سينمائي" },
+    { "Cold Horror", "Холодный ужас", "Kalter Horror", "Horror frío", "Horreur froide", "Terror frio", "冷たい恐怖", "冰冷恐怖",
+      "Orrore freddo", "رعب بارد" },
+    { "Warm Film", "Тёплая плёнка", "Warmer Film", "Película cálida", "Pellicule chaude", "Filme quente", "暖かいフィルム",
+      "暖色胶片", "Pellicola calda", "فيلم دافئ" },
+    { "Bleach Bypass", "Без отбеливания", "Bleach Bypass", "Bleach bypass", "Sans blanchiment", "Bleach bypass", "銀残し", "留银",
+      "Bleach bypass", "تجاوز التبييض" },
+    { "Film Grain", "Зерно плёнки", "Filmkorn", "Grano de película", "Grain de pellicule", "Granulação de filme",
+      "フィルムグレイン", "胶片颗粒", "Grana della pellicola", "حبيبات الفيلم" },
+    { "A light grain of film over the 3D picture. 0%: off", "Лёгкое зерно плёнки поверх 3D-картинки. 0% - выкл.",
+      "Leichtes Filmkorn über dem 3D-Bild. 0%: aus", "Un leve grano de película sobre la imagen 3D. 0%: desactivado",
+      "Un léger grain de pellicule sur l'image 3D. 0% : désactivé", "Uma leve granulação de filme sobre a imagem 3D. 0%: desligado",
+      "3D映像に軽いフィルムの粒子を重ねます。0%:オフ", "在 3D 画面上叠加轻微的胶片颗粒。0%：关闭",
+      "Una leggera grana di pellicola sull'immagine 3D. 0%: disattivato", "حبيبات فيلم خفيفة فوق الصورة ثلاثية الأبعاد. 0%: إيقاف" },
+    { "Vignette", "Виньетка", "Vignette", "Viñeta", "Vignettage", "Vinheta", "周辺減光", "暗角", "Vignettatura", "تعتيم الحواف" },
+    { "The corners of the picture grow darker, as through a camera lens. 0%: off",
+      "Углы картинки темнее, как в объективе камеры. 0% - выкл.",
+      "Die Ecken des Bildes werden dunkler, wie durch ein Kameraobjektiv. 0%: aus",
+      "Las esquinas de la imagen se oscurecen, como a través de un objetivo de cámara. 0%: desactivado",
+      "Les coins de l'image s'assombrissent, comme à travers un objectif. 0% : désactivé",
+      "Os cantos da imagem ficam mais escuros, como através de uma lente de câmera. 0%: desligado",
+      "カメラのレンズのように、画面の四隅が暗くなります。0%:オフ",
+      "画面四角变暗，如同透过相机镜头。0%：关闭",
+      "Gli angoli dell'immagine si scuriscono, come attraverso un obiettivo. 0%: disattivato",
+      "تصبح زوايا الصورة أغمق، كما عبر عدسة الكاميرا. 0%: إيقاف" },
+    /* 03.12.2026: smooth outlines, close-up detail */
+    { "Smooth Outlines", "Сглаживание контуров", "Glatte Konturen", "Contornos suaves", "Contours lisses", "Contornos suaves",
+      "輪郭のスムージング", "平滑轮廓", "Contorni morbidi", "تنعيم الحواف" },
+    { "Close up, slanted lines, letters and outlines of the game's textures and screens become slopes instead of steps",
+      "Вблизи наклонные линии, буквы и контуры текстур и экранов игры становятся ровными, а не ступенчатыми",
+      "Aus der Nähe werden schräge Linien, Buchstaben und Konturen der Texturen und Bildschirme des Spiels zu glatten Schrägen statt Treppen",
+      "De cerca, las líneas inclinadas, letras y contornos de las texturas y pantallas del juego se vuelven rectas en vez de escalones",
+      "De près, les lignes obliques, lettres et contours des textures et écrans du jeu deviennent des pentes lisses au lieu de marches",
+      "De perto, linhas inclinadas, letras e contornos das texturas e telas do jogo ficam retos em vez de degraus",
+      "近くで見ると、ゲームのテクスチャや画面の斜めの線・文字・輪郭が階段状ではなく滑らかな斜線になります",
+      "近距离时，游戏纹理和画面中的斜线、文字和轮廓不再呈阶梯状，而是平滑的斜线",
+      "Da vicino, linee oblique, lettere e contorni di texture e schermate del gioco diventano pendenze lisce invece di gradini",
+      "عن قرب تصبح الخطوط المائلة والحروف والحواف في خامات اللعبة وشاشاتها منحدرات ناعمة بدل الدرجات" },
+    { "Close-Up Detail", "Детали вблизи", "Details aus der Nähe", "Detalle de cerca", "Détail de près", "Detalhe de perto",
+      "近距離のディテール", "近处细节", "Dettaglio da vicino", "التفاصيل عن قرب" },
+    { "A fine grain of the material on surfaces close to the camera hides their blur. 0%: off",
+      "Мелкое зерно материала на поверхностях рядом с камерой скрывает их размытость. 0% - выкл.",
+      "Feine Materialkörnung auf Flächen nahe der Kamera verbirgt ihre Unschärfe. 0%: aus",
+      "Un grano fino del material en las superficies cercanas a la cámara oculta su desenfoque. 0%: desactivado",
+      "Un grain fin de matière sur les surfaces proches de la caméra masque leur flou. 0% : désactivé",
+      "Uma granulação fina do material nas superfícies perto da câmera esconde o borrado. 0%: desligado",
+      "カメラに近い面に素材の細かな粒子を加え、ぼやけを目立たなくします。0%:オフ",
+      "在靠近镜头的表面加上细微的材质颗粒，掩盖模糊。0%：关闭",
+      "Una grana fine del materiale sulle superfici vicine alla telecamera ne nasconde la sfocatura. 0%: disattivato",
+      "حبيبات دقيقة للمادة على الأسطح القريبة من الكاميرا تخفي ضبابيتها. 0%: إيقاف" },
+    /* 03.12.2026: contact shadows, rim light, depth haze */
+    { "Characters and Depth", "Персонажи и глубина", "Figuren und Tiefe", "Personajes y profundidad", "Personnages et profondeur",
+      "Personagens e profundidade", "キャラクターと奥行き", "角色与纵深", "Personaggi e profondità", "الشخصيات والعمق" },
+    { "Contact Shadows", "Контактные тени", "Kontaktschatten", "Sombras de contacto", "Ombres de contact", "Sombras de contato",
+      "接地影", "接触阴影", "Ombre di contatto", "ظلال التلامس" },
+    { "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
+      "Мягкая тень под ногами Регины и существ, даже без теней от ламп. 0% - выкл.",
+      "Ein weicher Schatten unter den Füßen von Regina und den Kreaturen, auch ohne die Schatten der Lampen. 0%: aus",
+      "Una sombra suave bajo los pies de Regina y las criaturas, incluso sin las sombras de las lámparas. 0%: desactivado",
+      "Une ombre douce sous les pieds de Regina et des créatures, même sans les ombres des lampes. 0% : désactivé",
+      "Uma sombra suave sob os pés de Regina e das criaturas, mesmo sem as sombras das lâmpadas. 0%: desligado",
+      "ランプの影がなくても、レジーナや生き物の足もとにやわらかな影を落とします。0%:オフ",
+      "即使没有灯光阴影，也会在 Regina 和生物的脚下加上柔和的阴影。0%：关闭",
+      "Un'ombra morbida sotto i piedi di Regina e delle creature, anche senza le ombre delle lampade. 0%: disattivato",
+      "ظل ناعم تحت قدمي ريجينا والمخلوقات، حتى دون ظلال المصابيح. 0%: إيقاف" },
+    { "Rim Light", "Контурный свет", "Kantenlicht", "Luz de contorno", "Lumière de contour", "Luz de contorno", "リムライト",
+      "轮廓光", "Luce di contorno", "إضاءة الحواف" },
+    { "A thin light along the edges of Regina and the creatures, so they do not sink into dark rooms. 0%: off",
+      "Тонкий свет по краям силуэта Регины и существ, чтобы они не тонули в тёмных комнатах. 0% - выкл.",
+      "Ein feines Licht an den Rändern von Regina und den Kreaturen, damit sie in dunklen Räumen nicht versinken. 0%: aus",
+      "Una luz fina en los bordes de Regina y las criaturas, para que no se pierdan en salas oscuras. 0%: desactivado",
+      "Une fine lumière le long des contours de Regina et des créatures, pour qu'elles ne se perdent pas dans les pièces sombres. 0% : désactivé",
+      "Uma luz fina nas bordas de Regina e das criaturas, para que não se percam em salas escuras. 0%: desligado",
+      "レジーナや生き物の輪郭に細い光を加え、暗い部屋でも見失わないようにします。0%:オフ",
+      "在 Regina 和生物的轮廓边缘加上一道细光，使其在昏暗的房间中不被淹没。0%：关闭",
+      "Una luce sottile lungo i contorni di Regina e delle creature, perché non si perdano nelle stanze buie. 0%: disattivato",
+      "ضوء رفيع على حواف ريجينا والمخلوقات كي لا تغيب في الغرف المظلمة. 0%: إيقاف" },
+    { "Depth Haze", "Дымка глубины", "Tiefendunst", "Bruma de profundidad", "Brume de profondeur", "Névoa de profundidade",
+      "奥行きのかすみ", "景深雾气", "Foschia di profondità", "ضباب العمق" },
+    { "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
+      "Дальние поверхности немного уходят в собственный свет комнаты, как в воздухе, - у комнаты появляется глубина. 0% - выкл.",
+      "Ferne Flächen verblassen leicht im eigenen Licht des Raums, wie durch Luft - der Raum bekommt Tiefe. 0%: aus",
+      "Las superficies lejanas se funden un poco con la luz de la propia sala, como en el aire: la sala gana profundidad. 0%: desactivado",
+      "Les surfaces lointaines se fondent un peu dans la lumière de la pièce, comme dans l'air : la pièce gagne en profondeur. 0% : désactivé",
+      "As superfícies distantes se fundem um pouco à luz da própria sala, como no ar: a sala ganha profundidade. 0%: desligado",
+      "遠くの面が空気のように部屋の光へ少し溶け込み、部屋に奥行きが生まれます。0%:オフ",
+      "远处的表面会像隔着空气一样微微融入房间自身的光线，让房间更有纵深。0%：关闭",
+      "Le superfici lontane sfumano un poco nella luce propria della stanza, come nell'aria: la stanza acquista profondità. 0%: disattivato",
+      "تتلاشى الأسطح البعيدة قليلاً في ضوء الغرفة نفسه كما في الهواء، فتكتسب الغرفة عمقاً. 0%: إيقاف" },
+    /* 04.12.2026: Faster on Steam Deck */
+    { "Performance", "Производительность", "Leistung", "Rendimiento", "Performances", "Desempenho", "パフォーマンス", "性能",
+      "Prestazioni", "الأداء" },
+    { "Faster on Steam Deck", "Быстрее на Steam Deck", "Schneller auf dem Steam Deck", "Más rápido en Steam Deck",
+      "Plus rapide sur Steam Deck", "Mais rápido no Steam Deck", "Steam Deckで高速化", "在 Steam Deck 上更快",
+      "Più veloce su Steam Deck", "أسرع على Steam Deck" },
+    { "For more frames: 720p, FXAA, Low ambient occlusion; Shadows, Lamp Haze, Materials, outlines, relief and detail off",
+      "Больше кадров: 720p, FXAA, слабое затенение; выкл. тени, дымка у ламп, материалы, контуры, рельеф и детали",
+      "Mehr Bilder: 720p, FXAA, niedrige Umgebungsverdeckung; Schatten, Lampendunst, Materialien, Konturen, Relief, Details aus",
+      "Más fotogramas: 720p, FXAA, oclusión ambiental baja; sin sombras, neblina de luces, materiales, contornos, relieve ni detalle",
+      "Plus d'images : 720p, FXAA, occlusion ambiante faible ; ombres, brume, matériaux, contours, relief et détail désactivés",
+      "Mais quadros: 720p, FXAA, oclusão de ambiente baixa; sem sombras, névoa das luzes, materiais, contornos, relevo e detalhe",
+      "フレームレート優先:720p、FXAA、アンビエントオクルージョン弱。影、ランプのもや、マテリアル、輪郭、凹凸、ディテールはオフ",
+      "提高帧率：720p、FXAA、环境光遮蔽为弱；关闭阴影、灯光雾气、材质、轮廓、浮雕和细节",
+      "Più fotogrammi: 720p, FXAA, occlusione ambientale bassa; ombre, foschia, materiali, contorni, rilievo e dettaglio disattivati",
+      "إطارات أكثر: 720p وFXAA وإطباق محيطي منخفض، مع إيقاف الظلال وضباب المصابيح والمواد والحواف والتضاريس والتفاصيل" },
+    { "Lighter settings for Steam Deck are on", "Включены облегчённые настройки для Steam Deck",
+      "Leichtere Einstellungen für das Steam Deck sind aktiv", "Ajustes más ligeros para Steam Deck activados",
+      "Réglages allégés pour Steam Deck activés", "Configurações mais leves para o Steam Deck ativadas",
+      "Steam Deck向けの軽い設定にしました", "已启用适合 Steam Deck 的轻量设置", "Impostazioni più leggere per Steam Deck attivate",
+      "تم تفعيل إعدادات أخف لجهاز Steam Deck" },
+    { "These settings are already light", "Настройки уже облегчены", "Die Einstellungen sind bereits leicht",
+      "Los ajustes ya son ligeros", "Les réglages sont déjà allégés", "As configurações já estão leves", "すでに軽い設定です",
+      "设置已经是轻量的", "Le impostazioni sono già leggere", "الإعدادات خفيفة بالفعل" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1276,6 +1595,22 @@ typedef struct { int x, y, w, h, idx; } DcHit;
 static DcHit s_row_hit[64];   int s_row_hits;
 static DcHit s_tab_hit[12];   int s_tab_hits;
 static int   s_val_x, s_val_x2;   /* зона значения: левая стрелка и правая */
+/* 01.12.2026 (player: "the scrollbar does not work; and there may be a gamepad"): the text menu (now the page GRAPHICS >
+ * Experimental) as the styled one has it since 20.10 - a thick scrollbar taken by the mouse and dragged while the left button
+ * is held, a click on the bar puts the thumb under the mouse; the list follows the selected row only when the selection
+ * changed (keys, gamepad, wheel, hover), else a drag would be undone the next frame. main.cpp asks dc_menu_mouse every frame
+ * with the cursor where it is: a cursor resting on a row took the selection back from the keys, the gamepad and the wheel
+ * each frame - the list did not move. Hover now needs the mouse to move, as in the styled menu (dc_menu_ui_mouse). */
+static int   s_sb_on, s_sb_x0, s_sb_x1, s_sb_y0, s_sb_h, s_sb_ty, s_sb_th, s_sb_n, s_sb_fit;   /* the scrollbar drawn */
+static int   s_sb_drag, s_sb_grab;
+static int   s_sel_seen = -2, s_page_seen = -1;   /* the selection the list last followed */
+static int   s_mx, s_my, s_mprimed;               /* where the mouse was: hover only when it moves */
+static void sb_to(int my) {
+    const int span = s_sb_h - s_sb_th;
+    float f = span > 0 ? (float)(my - s_sb_grab - s_sb_y0) / (float)span : 0.0f;
+    f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    s_scroll = (int)lroundf(f * (float)(s_sb_n - s_sb_fit));
+}
 
 /* Сообщение внизу («Настройки сохранены», «Применится после перезапуска»). */
 static char  s_note[128];
@@ -1309,16 +1644,26 @@ static int          s_sub_parent = -1, s_sub_parent_sel = -1;   /* откуда 
 static int          s_cap_opt = -1, s_cap_add;                   /* строка назначения ждёт новую клавишу/кнопку */
 static int        (*s_cfg_rd)(const char *, const char *);
 static void       (*s_cfg_wr)(FILE *);
-static int is_sub(int page) { return s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count; }
+/* 01.12.2026: the subpage of the mod's renderer settings (GRAPHICS > Experimental, s_mine): a page no row of main.cpp uses */
+static int          s_mine_page = -1;
+static const char  *const MINE_TITLE = "TEXTURES & PICTURE";
+static void mine_place(void);
+static int is_sub(int page) {
+    return (s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count) || (page >= 0 && page == s_mine_page);
+}
 void dc_menu_set_subpages(const char **titles, int first_page, int count) {
     s_sub_titles = titles; s_sub_first = first_page; s_sub_count = count;
+    mine_place();                                     /* 01.12.2026: our subpage stays past these */
 }
 void dc_menu_set_cfg_ext(int (*rd)(const char *, const char *), void (*wr)(FILE *)) { s_cfg_rd = rd; s_cfg_wr = wr; }
 static int        (*s_dev_count)(void);
 static const char *(*s_dev_label)(int);
 void dc_menu_set_dev_hooks(int (*count)(void), const char *(*label)(int)) { s_dev_count = count; s_dev_label = label; }
 int  dc_menu_page_parent(void) { return is_sub(s_page) ? s_sub_parent : s_page; }
-const char *dc_menu_sub_title(void) { return is_sub(s_page) ? s_sub_titles[s_page - s_sub_first] : NULL; }
+const char *dc_menu_sub_title(void) {
+    if (s_page >= 0 && s_page == s_mine_page) return MINE_TITLE;   /* not in the atlas: the text menu draws the subpage */
+    return is_sub(s_page) ? s_sub_titles[s_page - s_sub_first] : NULL;
+}
 int  dc_menu_capturing(void) { return (s_open && s_cap_opt >= 0) ? 1 + (int)(s_opts[s_cap_opt].hi + 0.5f) : 0; }
 int  dc_menu_capture_add(void) { return s_cap_add; }
 static void sub_leave(void) {
@@ -1497,6 +1842,169 @@ static void opt_adjust(const DcOpt *o, int dir) {
 
 static const char *cfg_path(void) { return "dc_user.cfg"; }
 
+/* 30.11.2026: SETTINGS WITHOUT A MENU ROW, kept in dc_user.cfg all the same. The menu's table lives in main.cpp (a file of
+ * the framework); these belong to the mod's renderer (gpu_vk_raster.cpp asks for them by name, dc_cfg_extra). dc_menu_load
+ * reads them and menu_write writes them back - a line the table does not know would be lost at the next save. */
+/* 01.12.2026: and now they have menu rows too - GRAPHICS > Experimental opens the subpage s_mine (below); d - the value a
+ * new install has (Restore Defaults there takes dc_user_default.cfg first, as dc_menu_reset_page does) */
+static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
+    { "gfx.texfilter", 1.0f,  0.f, 1.f, 1.0f },    /* the game's textures: 0 - their own sharp texels, 1 - smooth, no seams */
+    { "gfx.texsharp",  0.35f, 0.f, 1.f, 0.35f },   /* how crisp the smooth texels are: 0 - soft (bilinear) ... 1 - crisp */
+    { "gfx.sharpen",   0.35f, 0.f, 1.f, 0.35f },   /* sharpening of the 3D picture (contrast adaptive): 0 - off ... 1 */
+    { "gfx.screenfilter", 1.0f, 0.f, 1.f, 1.0f },  /* 2D screens, pictures, videos: 1 - smooth, 0 - pixel by pixel */
+    { "gfx.screensharp",  0.5f, 0.f, 1.f, 0.5f },  /* how crisp the smooth 2D is: 0 - soft ... 1 - crisp */
+    { "gfx.texfar",    1.0f,  0.f, 1.f, 1.0f },    /* 01.12.2026: far textures - taps along the footprint (DC_TEX_FAR wins) */
+    { "gfx.dither",    1.0f,  0.f, 1.f, 1.0f },    /* dither against bands in the dark (DC_DITHER wins) */
+    { "gfx.lightsoft", 1.0f,  0.f, 1.f, 1.0f },    /* added light rolls off softly (DC_LIGHT_SOFT wins) */
+    { "gfx.aolit",     1.0f,  0.f, 1.f, 1.0f },    /* SSAO only on the room's own light (DC_AO_LIT wins) */
+    { "gfx.aniso",     16.0f, 1.f, 16.f, 16.0f },  /* anisotropic filtering of the pictures from mods, 1 - off (DC_TEX_ANISO
+                                                    * wins); the sampler is made once - after a restart */
+    { "mods.texdump",  0.0f,  0.f, 1.f, 0.0f },    /* the game writes its textures to texdump\ (DC_TEX_DUMP wins) */
+    { "gfx.relief",    0.5f,  0.f, 1.f, 0.5f },    /* 02.12.2026: relief from the texels' brightness, 0 - flat (DC_RELIEF wins) */
+    { "mods.maps",     1.0f,  0.f, 1.f, 1.0f },    /* the normal (_n.png) and glow (_e.png) maps of packs (DC_MODS_MAPS wins) */
+    { "gfx.bloom",     0.3f,  0.f, 1.f, 0.3f },    /* 02.12.2026: the halo around bright lights, 0 - off (DC_BLOOM wins) */
+    { "gfx.grade",     0.0f,  0.f, 4.f, 0.0f },    /* the colour preset: 0 as is, 1 cinematic, 2 cold horror, 3 warm film,
+                                                    * 4 bleach bypass (DC_GRADE wins) */
+    { "gfx.grain",     0.0f,  0.f, 1.f, 0.0f },    /* film grain over the 3D picture, 0 - off (DC_GRAIN wins) */
+    { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
+    { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
+    { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
+    { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
+    { "gfx.rim",       0.4f,  0.f, 1.f, 0.4f },    /* a thin light along the characters' edges (DC_RIM wins) */
+    { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
+};
+static int extra_set(const char *id, float v) {
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
+        if (strcmp(id, s_extra[i].id) != 0) continue;
+        s_extra[i].v = v < s_extra[i].lo ? s_extra[i].lo : v > s_extra[i].hi ? s_extra[i].hi : v;
+        return 1;
+    }
+    return 0;
+}
+float dc_cfg_extra(const char *id, float def) {
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++)
+        if (strcmp(id, s_extra[i].id) == 0) return s_extra[i].v;
+    return def;
+}
+
+/* 01.12.2026 (player: "can you add all your settings to the menu? Let it be text and not so pretty"): THE SUBPAGE
+ * GRAPHICS > Experimental. The table of the menu lives in main.cpp (a file of the framework); dc_menu_init puts these rows
+ * after it in a table of its own (s_all): the row "Experimental" (its string is in the menu atlas, so the GRAPHICS tab keeps
+ * its look) before the tab's Restore Defaults, and the subpage's rows on a page of their own. The subpage's strings are not
+ * in the atlas: dc_splash.cpp draws it with the text menu (dc_menu_draw), as the player allowed. The rows have no id - the
+ * values live in s_extra (dc_user.cfg, dc_cfg_extra), the renderer reads them every frame; anisotropic filtering - after a
+ * restart. The environment's DC_* switches still win over them (tests). */
+#define MINE_ROW(fn, key) \
+    static float fn##_get(void) { return dc_cfg_extra(key, 0.0f); } \
+    static void fn##_set(float v) { extra_set(key, v); }
+MINE_ROW(mine_texfilter, "gfx.texfilter")
+MINE_ROW(mine_texsharp, "gfx.texsharp")
+MINE_ROW(mine_texfar, "gfx.texfar")
+MINE_ROW(mine_scrfilter, "gfx.screenfilter")
+MINE_ROW(mine_scrsharp, "gfx.screensharp")
+MINE_ROW(mine_sharpen, "gfx.sharpen")
+MINE_ROW(mine_dither, "gfx.dither")
+MINE_ROW(mine_lightsoft, "gfx.lightsoft")
+MINE_ROW(mine_aolit, "gfx.aolit")
+MINE_ROW(mine_texdump, "mods.texdump")
+MINE_ROW(mine_relief, "gfx.relief")
+MINE_ROW(mine_maps, "mods.maps")
+MINE_ROW(mine_bloom, "gfx.bloom")
+MINE_ROW(mine_grade, "gfx.grade")
+MINE_ROW(mine_grain, "gfx.grain")
+MINE_ROW(mine_vignette, "gfx.vignette")
+MINE_ROW(mine_texedge, "gfx.texedge")
+MINE_ROW(mine_detail, "gfx.detail")
+MINE_ROW(mine_contact, "gfx.contact")
+MINE_ROW(mine_rim, "gfx.rim")
+MINE_ROW(mine_depthfog, "gfx.depthfog")
+static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
+static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
+static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
+    const float a = dc_cfg_extra("gfx.aniso", 16.0f);
+    return a >= 12.0f ? 4.0f : a >= 6.0f ? 3.0f : a >= 3.0f ? 2.0f : a >= 1.5f ? 1.0f : 0.0f;
+}
+static void mine_aniso_set(float v) {
+    const int i = (int)(v + 0.5f);
+    extra_set("gfx.aniso", (float)(1 << (i < 0 ? 0 : i > 4 ? 4 : i)));
+}
+static void mine_open(float v);
+static void mine_reset(float v);
+static void mine_fast(float v);
+static const DcOpt s_mine_entry =
+    { NULL, "Experimental", NULL, 0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_open, 0, NULL };
+static const DcOpt s_mine[] = {
+    { NULL, "Game Textures", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Smooth Textures",
+      "The game's textures are filtered smoothly, without seams between neighbours. Off: the original sharp texels",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texfilter_get, mine_texfilter_set, 0, NULL },
+    { NULL, "Texture Crispness", "How crisp the smooth textures are: 0% soft, 100% crisp",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_texsharp_get, mine_texsharp_set, 100.0f, NULL },
+    { NULL, "Steady Distant Textures",
+      "Several samples along slanted floors and far walls, so they do not shimmer when the camera moves",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texfar_get, mine_texfar_set, 0, NULL },
+    { NULL, "Smooth Outlines",
+      "Close up, slanted lines, letters and outlines of the game's textures and screens become slopes instead of steps",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texedge_get, mine_texedge_set, 0, NULL },
+    { NULL, "Surface Relief",
+      "Bumps, seams and bricks drawn from each texture catch the light of lamps, flashes and the moon. 0%: flat, as before",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_relief_get, mine_relief_set, 100.0f, NULL },
+    { NULL, "Close-Up Detail", "A fine grain of the material on surfaces close to the camera hides their blur. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_detail_get, mine_detail_set, 100.0f, NULL },
+    { NULL, "Screens and Videos", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Smooth Screens and Videos",
+      "The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_scrfilter_get, mine_scrfilter_set, 0, NULL },
+    { NULL, "Screen Crispness", "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_scrsharp_get, mine_scrsharp_set, 100.0f, NULL },
+    { NULL, "Picture", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Sharpening", "Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_sharpen_get, mine_sharpen_set, 100.0f, NULL },
+    { NULL, "Dithering", "Removes banding in dark gradients of light and shadow",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_dither_get, mine_dither_set, 0, NULL },
+    { NULL, "Soft Highlights", "Flashes, the moon and glowing panels roll off softly instead of burning a surface white",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_lightsoft_get, mine_lightsoft_set, 0, NULL },
+    { NULL, "Shade Room Light Only",
+      "Ambient occlusion darkens only the room's own light: muzzle flashes and glowing panels stay bright",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_aolit_get, mine_aolit_set, 0, NULL },
+    { NULL, "Halo Around Bright Lights",
+      "A soft halo around lamps, screens, fire and flashes, from the brightest points of the picture. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.3f, NULL, mine_bloom_get, mine_bloom_set, 100.0f, NULL },
+    { NULL, "Colour Preset",
+      "The colour of the 3D picture: as the game has it, or the look of a film. The interface and text stay as they are",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 4, 1, 0, s_ch_grade, mine_grade_get, mine_grade_set, 0, NULL },
+    { NULL, "Film Grain", "A light grain of film over the 3D picture. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_grain_get, mine_grain_set, 100.0f, NULL },
+    { NULL, "Vignette", "The corners of the picture grow darker, as through a camera lens. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vignette_get, mine_vignette_set, 100.0f, NULL },
+    { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
+    { NULL, "Rim Light", "A thin light along the edges of Regina and the creatures, so they do not sink into dark rooms. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_rim_get, mine_rim_set, 100.0f, NULL },
+    { NULL, "Depth Haze", "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_depthfog_get, mine_depthfog_set, 100.0f, NULL },
+    { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
+      0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
+    { NULL, "Maps from Packs",
+      "A picture's normal map (name_n.png) shapes its relief, its glow map (name_e.png) shines by itself",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_maps_get, mine_maps_set, 0, NULL },
+    { NULL, "Export Game Textures",
+      "Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_texdump_get, mine_texdump_set, 0, NULL },
+    /* 04.12.2026: one press - the lighter settings for the Steam Deck (mine_fast) */
+    { NULL, "Performance", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Faster on Steam Deck",
+      "For more frames: 720p, FXAA, Low ambient occlusion; Shadows, Lamp Haze, Materials, outlines, relief and detail off",
+      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_fast, 0, NULL },
+    { NULL, "Restore Defaults", "Every setting on this tab goes back to its default value",
+      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_reset, 0, NULL },
+};
+#define MINE_N ((int)(sizeof s_mine / sizeof s_mine[0]))
+static DcOpt *s_all;                                 /* main.cpp's rows and ours (dc_menu_init) */
+static int    s_all_mine = -1;                       /* where our subpage's rows begin in it */
+
 /* 18.10.2026 (разбор кода): файл пишется рядом (dc_user.cfg.tmp) и встаёт на место одной операцией (savestate.c) -
  * прежде "w" поверх старого стирал все настройки ещё до записи, и сбой или выход в этот миг оставлял пустой файл. */
 extern int dc_file_finish(FILE *f);
@@ -1512,6 +2020,8 @@ static int menu_write(void) {
         if (!o->id || o->type == DC_OPT_HEADER || o->type == DC_OPT_ACTION || o->type == DC_OPT_BIND || !o->get) continue;
         fprintf(f, "%s=%.4f\n", o->id, o->get());
     }
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++)   /* 30.11.2026: без строки в меню */
+        fprintf(f, "%s=%.4f\n", s_extra[i].id, s_extra[i].v);
     if (s_cfg_wr) s_cfg_wr(f);                        /* 04.10 (6): своя раскладка кнопок */
     if (!dc_file_finish(f) || !dc_replace_file(tmp, cfg_path())) { remove(tmp); return 0; }
     return 1;
@@ -1553,6 +2063,7 @@ void dc_menu_load(void) {
             found = 1;
             break;
         }
+        if (!found && extra_set(line, v)) { applied++; found = 1; }   /* 30.11.2026: без строки в меню */
         if (!found && s_cfg_rd) {                     /* 04.10 (6): строки своей раскладки кнопок */
             char *val = eq + 1;
             size_t n = strlen(val);
@@ -1568,9 +2079,50 @@ void dc_menu_load(void) {
 
 /* ---- состояние ------------------------------------------------------------ */
 
+/* 01.12.2026: our subpage - past every page main.cpp's rows use, its subpages too (dc_menu_set_subpages may come after) */
+static void mine_place(void) {
+    if (!s_all || s_all_mine < 0) return;
+    int top = s_page_count - 1;
+    for (int i = 0; i < s_all_mine; i++) if (s_all[i].page > top) top = s_all[i].page;
+    if (s_sub_count > 0 && s_sub_first + s_sub_count - 1 > top) top = s_sub_first + s_sub_count - 1;
+    s_mine_page = top + 1;
+    for (int i = s_all_mine; i < s_count; i++) s_all[i].page = s_mine_page;
+}
+static void mine_open(float v) {
+    (void)v;
+    if (s_mine_page >= 0) dc_menu_open_sub(s_mine_page);
+}
+
 void dc_menu_init(const DcOpt *opts, int count, const char **pages, int page_count) {
-    s_opts = opts; s_count = count;
     s_pages = pages; s_page_count = page_count;
+    /* 01.12.2026: main.cpp's table and our rows (s_mine) in one - "Experimental" on GRAPHICS before the tab's Restore Defaults
+     * (the last row of a tab: dc_splash.cpp gives it a gap), else after the tab's last row; the subpage's rows at the end.
+     * main.cpp does not index its table by the menu's numbers - the rows are reached through these functions only */
+    int gfx = -1;
+    for (int p = 0; p < page_count; p++) if (pages && pages[p] && strcmp(pages[p], "GRAPHICS") == 0) gfx = p;
+    DcOpt *all = (opts && count >= 0 && gfx >= 0) ? (DcOpt *)realloc(s_all, sizeof(DcOpt) * (size_t)(count + 1 + MINE_N)) : NULL;
+    if (!all) {                                       /* no GRAPHICS tab: the table as it is */
+        s_opts = opts; s_count = count;
+        s_all_mine = -1; s_mine_page = -1;
+    } else {
+        s_all = all;
+        int last = -1, rd = -1;
+        for (int i = 0; i < count; i++) {
+            if (opts[i].page != gfx) continue;
+            last = i;
+            if (opts[i].type == DC_OPT_ACTION && opts[i].title && strcmp(opts[i].title, "Restore Defaults") == 0) rd = i;
+        }
+        const int ins = (rd >= 0 && rd == last) ? rd : last + 1;
+        int n = 0;
+        for (int i = 0; i <= count; i++) {
+            if (i == ins) { all[n] = s_mine_entry; all[n].page = gfx; n++; }
+            if (i < count) all[n++] = opts[i];
+        }
+        s_all_mine = n;
+        for (int i = 0; i < MINE_N; i++) all[n++] = s_mine[i];
+        s_opts = all; s_count = n;
+        mine_place();
+    }
     s_page = 0;
     s_sel = page_first();
 }
@@ -1589,6 +2141,7 @@ void dc_menu_toggle(void) {
     s_open = 1;
     if (s_sel < 0 || s_sel >= s_count || !opt_on_page(s_sel)) s_sel = page_first();
     s_scroll = 0;
+    s_mprimed = 0; s_sb_drag = 0; s_sel_seen = -2;   /* 01.12.2026: where the mouse stands at opening is not a move */
 }
 
 void dc_menu_open_sub(int page) {
@@ -1742,7 +2295,7 @@ void dc_menu_draw(void) {
     for (int p = 0; p < s_page_count && p < 12; p++) {
         const char *name = dc_tr(s_pages[p]);
         int w = tabw[p];
-        if (p == s_page) {
+        if (p == dc_menu_page_parent()) {                 /* 01.12.2026: on a subpage - its tab, as the styled menu has it */
             dc_ui_rect(tx - 6, 22, w + 12, lh + 6, COL_SELBG);
             if (use_bold) dc_ui_text_b(tx, 24, name, COL_TAB_ON, 1); else dc_ui_text(tx, 24, name, COL_TAB_ON, 1);
         } else {
@@ -1766,15 +2319,27 @@ void dc_menu_draw(void) {
     int visible = 0;
     for (int i = 0; i < s_count; i++) if (opt_on_page(i)) visible++;
 
-    /* прокрутка так, чтобы выбранная строка была на экране */
+    /* прокрутка так, чтобы выбранная строка была на экране - 01.12.2026: только когда выбор сменился (полосу прокрутки тянут
+     * мышью - список стоит, где его поставили) */
     int idx_of_sel = 0, k = 0;
     for (int i = 0; i < s_count; i++) {
         if (!opt_on_page(i)) continue;
         if (i == s_sel) idx_of_sel = k;
         k++;
     }
-    if (idx_of_sel < s_scroll)                 s_scroll = idx_of_sel;
-    if (idx_of_sel >= s_scroll + rows_fit)     s_scroll = idx_of_sel - rows_fit + 1;
+    if (s_sel != s_sel_seen || s_page != s_page_seen) {
+        s_sel_seen = s_sel; s_page_seen = s_page;
+        /* up: the headers right above the row come into view with it (the first group's title was left above the edge) */
+        int idx_top = idx_of_sel;
+        for (int i = s_sel - 1, j = idx_of_sel - 1; i >= 0 && j >= 0; i--) {
+            if (!opt_on_page(i)) continue;
+            if (s_opts[i].type != DC_OPT_HEADER) break;
+            idx_top = j--;
+        }
+        if (idx_top < s_scroll)                    s_scroll = idx_top;
+        if (idx_of_sel >= s_scroll + rows_fit)     s_scroll = idx_of_sel - rows_fit + 1;
+    }
+    if (s_scroll > visible - rows_fit) s_scroll = visible - rows_fit;
     if (s_scroll < 0) s_scroll = 0;
 
     int y = list_top;
@@ -1838,13 +2403,20 @@ void dc_menu_draw(void) {
         y += row;
     }
 
+    s_sb_on = 0;
     if (visible > rows_fit) {
-        /* полоска прокрутки */
-        int track_h = list_bot - list_top;
+        /* полоска прокрутки - 01.12.2026: толстая, бегунок тянется мышью, щелчок по полосе ставит его под мышь (s_sb_*) */
+        const int track_h = list_bot - list_top;
         int bar_h = track_h * rows_fit / visible;
-        int bar_y = list_top + track_h * s_scroll / visible;
-        dc_ui_rect(x1 + 10, list_top, 2, track_h, COL_LINE);
-        dc_ui_rect(x1 + 9,  bar_y, 4, bar_h, COL_VALUE);
+        if (bar_h < 16) bar_h = 16;
+        const int span = visible - rows_fit;
+        const int bar_y = list_top + (track_h - bar_h) * s_scroll / span;
+        const int sx = x1 + 14, sw = 6;
+        dc_ui_rect(sx, list_top, sw, track_h, COL_LINE);
+        dc_ui_rect(sx, bar_y, sw, bar_h, s_sb_drag ? COL_ITEM_ON : COL_VALUE);
+        s_sb_on = 1;
+        s_sb_x0 = sx - 6; s_sb_x1 = sx + sw + 6; s_sb_y0 = list_top; s_sb_h = track_h;
+        s_sb_ty = bar_y; s_sb_th = bar_h; s_sb_n = visible; s_sb_fit = rows_fit;
     }
 
     /* Подсказка к выбранной строке (до двух строк, перенос по словам — ничего
@@ -1890,8 +2462,10 @@ void dc_menu_draw(void) {
          * языки; русская не влезала и раньше) — снимаем группы с конца целиком,
          * а не режем посреди слова краем экрана. */
         char help[256];
+        /* 01.12.2026: the gamepad was the last thing pressed (dc_menu_set_dev) - its buttons, as the styled menu shows them */
         snprintf(help, sizeof help, "%s",
-                 dc_tr("TAB/Q tabs   arrows/WASD select   ENTER change   ESC back   |   L1/R1   Cross   Circle"));
+                 dc_tr(dc_menu_dev() ? "L1/R1 tabs   D-pad select   Left/Right change   Cross/A confirm   Circle/B back"
+                                 : "TAB/Q tabs   arrows/WASD select   ENTER change   ESC back   |   L1/R1   Cross   Circle"));
         while (help[0] && dc_font_text_width(help) > (x1 - x0)) {
             char *cut = NULL;
             for (char *p = strstr(help, "   "); p; p = strstr(p + 1, "   ")) cut = p;
@@ -1923,13 +2497,28 @@ int dc_menu_mouse(int x, int y, int click, int wheel) {
         return 1;
     }
 
+    /* 01.12.2026: the scrollbar - a click on it takes the thumb (on the bar beside it - the thumb comes under the mouse), and it
+     * follows the mouse while the left button is held (main.cpp passes only the click, the button is asked from SDL) */
+    const int held = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0;
+    if (s_sb_drag && (!held || !s_sb_on)) s_sb_drag = 0;
+    if (s_sb_drag) { sb_to(y); s_mx = x; s_my = y; return 1; }
+    if (click && s_cap_opt < 0 && s_sb_on && x >= s_sb_x0 && x < s_sb_x1 && y >= s_sb_y0 && y < s_sb_y0 + s_sb_h) {
+        s_sb_grab = (y >= s_sb_ty && y < s_sb_ty + s_sb_th) ? y - s_sb_ty : s_sb_th / 2;
+        s_sb_drag = 1;
+        sb_to(y);
+        s_mx = x; s_my = y; s_mprimed = 1;
+        dc_menu_set_dev(0);
+        return 1;
+    }
+    /* 01.12.2026: a cursor at rest takes nothing - the keys, the gamepad and the wheel keep their row */
+    const int moved = s_mprimed && (x != s_mx || y != s_my);
+    s_mx = x; s_my = y; s_mprimed = 1;
+    if (!moved && !click) return 1;
+    dc_menu_set_dev(0);                               /* мышь - подсказки клавиатуры */
+
     int tab = hit_test(s_tab_hit, s_tab_hits, x, y);
     if (tab >= 0) {
-        if (click && tab != s_page) {
-            s_page = tab;
-            s_sel = page_first();
-            s_scroll = 0;
-        }
+        if (click) dc_menu_set_page(tab);             /* 01.12.2026: from a subpage too (back to the tab first) */
         return 1;
     }
 
@@ -2150,6 +2739,72 @@ void dc_menu_reset_page(int page) {
     }
     fprintf(stderr, "dc_settings: page %d back to the defaults, changed %d\n", page, n);
     note_en("Restored the default settings");
+}
+
+/* 01.12.2026: Restore Defaults of the subpage GRAPHICS > Experimental - its values as a new install has them
+ * (dc_user_default.cfg; a key not there - the d of s_extra) */
+static void mine_reset(float v) {
+    (void)v;
+    defaults_load();
+    int n = 0;
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
+        float d = s_extra[i].d;
+        for (int k = 0; k < s_def_n; k++)
+            if (strcmp(s_def_key[k], s_extra[i].id) == 0) d = s_def_val[k];
+        if (fabsf(s_extra[i].v - d) > 1e-4f) { extra_set(s_extra[i].id, d); n++; }
+    }
+    fprintf(stderr, "dc_settings: GRAPHICS > Experimental back to the defaults, changed %d\n", n);
+    note_en("Restored the default settings");
+}
+
+/* 04.12.2026 (player: "can you optimise the rendering? I want more frames on the Deck"): FASTER ON STEAM DECK - a row of the
+ * subpage that turns the heavy settings down in one press. Render Resolution to 720p (the Deck's screen has 800 rows: 960p
+ * shades 1.44 times its pixels, 1200p 2.25 times, 720p 0.81), Anti-Aliasing to FXAA (MSAA shades the raster per sample, SMAA
+ * and CMAA2 are passes of their own), Ambient Occlusion to Low; Shadows, Lamp Haze and Materials off; of ours Smooth Outlines, Surface Relief and
+ * Close-Up Detail - the costliest parts of dc_raster.frag, which leave the shader when off (gpu_vk_raster.cpp raster_fx_mask).
+ * What is lower already stays; the light touches (contact shadows, rim light, depth haze, halo, sharpening) stay on. main.cpp's
+ * rows are found by their keys and their choices by name, through their own set() - as the tab's Restore Defaults does it;
+ * a row or a choice not there is left alone. Each setting can be changed back by hand afterwards. */
+static const DcOpt *opt_by_id(const char *id) {
+    for (int i = 0; i < s_count; i++) if (s_opts[i].id && strcmp(s_opts[i].id, id) == 0) return &s_opts[i];
+    return NULL;
+}
+static int choice_of(const DcOpt *o, const char *name) {
+    for (int k = 0; o->choices && o->choices[k]; k++) if (strcmp(o->choices[k], name) == 0) return k;
+    return -1;
+}
+/* an ENUM row to the choice `to`: above - when the present one is further down the list (or Auto), else - when it is not Off */
+static int fast_choice(const char *id, const char *to, int above) {
+    const DcOpt *o = opt_by_id(id);
+    if (!o || o->type != DC_OPT_ENUM || !o->get || !o->set) return 0;
+    const int t = choice_of(o, to), cur = (int)(o->get() + 0.5f);
+    if (t < 0 || cur == t) return 0;
+    if (above ? !(cur > t || cur == choice_of(o, "Auto")) : cur == choice_of(o, "Off")) return 0;
+    o->set((float)t);
+    return 1;
+}
+/* a row off: a switch - 0, a list - its Off, a number - its least */
+static int fast_off(const char *id) {
+    const DcOpt *o = opt_by_id(id);
+    if (!o || !o->get || !o->set) return 0;
+    float off;
+    if (o->type == DC_OPT_BOOL) off = 0.0f;
+    else if (o->type == DC_OPT_ENUM) { const int k = choice_of(o, "Off"); if (k < 0) return 0; off = (float)k; }
+    else if (o->type == DC_OPT_INT || o->type == DC_OPT_FLOAT) off = o->lo;
+    else return 0;
+    if (fabsf(o->get() - off) < 1e-4f) return 0;
+    o->set(off);
+    return 1;
+}
+static void mine_fast(float v) {
+    (void)v;
+    int n = fast_choice("scr.render", "720p", 1) + fast_choice("gfx.aa", "FXAA", 0) + fast_choice("gfx.ao", "Low", 1);
+    n += fast_off("gfx.shadows") + fast_off("gfx.haze") + fast_off("gfx.materials");
+    static const char *const ours[] = { "gfx.texedge", "gfx.relief", "gfx.detail" };
+    for (size_t i = 0; i < sizeof ours / sizeof ours[0]; i++)
+        if (dc_cfg_extra(ours[i], 0.0f) > 0.0f) { extra_set(ours[i], 0.0f); n++; }
+    fprintf(stderr, "dc_settings: Faster on Steam Deck, changed %d\n", n);
+    note_en(n ? "Lighter settings for Steam Deck are on" : "These settings are already light");
 }
 
 void dc_menu_set_page(int page) {

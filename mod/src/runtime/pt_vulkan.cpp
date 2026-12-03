@@ -22,6 +22,7 @@ static VkInstance       s_instance = VK_NULL_HANDLE;
 extern "C" { int g_vk_conservative = 0; }
 extern "C" { int g_vk_nonuniform_tex = 0; }   /* 05.10: массив текстур с номером из вершины (подмена текстур из mods) */
 extern "C" { int g_vk_d3d11_share = 0; }      /* 09.10: общая с Direct3D 11 текстура (VK_KHR_external_memory_win32 + keyed mutex) */
+extern "C" { float g_vk_aniso_max = 0.f; }    /* 30.11.2026: anisotropic filtering of the pictures from mods - the device's limit, 0 - none */
 static VkPhysicalDevice s_phys     = VK_NULL_HANDLE;
 static VkDevice         s_device   = VK_NULL_HANDLE;
 static VkQueue          s_queue    = VK_NULL_HANDLE;
@@ -274,6 +275,13 @@ extern "C" int ptvk_init(void)
     want.wideLines        = avail.wideLines;
     /* 25.09: MSAA «по выборкам» (dc_raster_ss.frag.spv, квалификатор sample) — только если устройство умеет */
     want.sampleRateShading = avail.sampleRateShading;
+    /* 30.11.2026: anisotropic filtering of the pictures from mods (gpu_vk_raster.cpp trep_gpu_init) - when the device has it */
+    want.samplerAnisotropy = avail.samplerAnisotropy;
+    if (avail.samplerAnisotropy) {
+        VkPhysicalDeviceProperties pp{};
+        vkGetPhysicalDeviceProperties(s_phys, &pp);
+        g_vk_aniso_max = pp.limits.maxSamplerAnisotropy;
+    }
 
     /* 05.10.2026: текстуры PNG из mods (gpu_vk_raster.cpp TEXREP) — массив картинок в шейдере растра с номером из вершины
      * (nonuniformEXT). Есть у всех устройств с трассировкой лучей; если вдруг нет — устройство поднимается как раньше,

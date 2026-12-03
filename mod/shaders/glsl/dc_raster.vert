@@ -89,7 +89,13 @@ void main() {
     // выкладка, что у перепроецирования кадра B (18.09: нужна теням)
     // 19.10.2026: и свету светящихся текстур (spare.x — их число), и бликам материалов (spare.y): прежде точка была только
     // в кадре с тенью лампы, вспышкой или отражением, и без них свет и блики гасли целиком
-    const bool needView = sh.cfg.x > 0.5 || sh.flp.w > 0.0 || sh.rfc.w > 0.5 || sh.spare.x > 0.5 || sh.spare.y > 0.5;
+    // 05.12.2026 (review of the changes): the point is there when the frame gave it - pc.wp (gpu_vk_raster.cpp pushes it in
+    // every frame of the world; a frame without it leaves the block at 0). Before, a list of who needs it decided: it missed
+    // the relief, the close-up detail and the dither (they went out with the lamps' shadows, Materials and the rest off), and
+    // a frame of 3D that did not push wp (the puzzle on a monitor, a copy of the frame) divided by 0 - the depth haze over all
+    // of its 3D, the rim light over the characters whole, or NaN. Every effect that reads the point has its own switch in
+    // dc_raster.frag
+    const bool needView = pc.wp.z != 0.0 && pc.wp.w != 0.0;
     v_view = (needView && in_w >= 1.5)     // 25.09: и для вспышки; вечер — и отражению
            ? vec3((in_pos.x - pc.wp.x) * w / pc.wp.w, (in_pos.y - pc.wp.y) * w / pc.wp.z, w)
            : vec3(0.0);

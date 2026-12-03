@@ -74,14 +74,48 @@ the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).
 Vibration (gamepad): on or off in the OPTION screen of the game itself;
 strength: inp.rumble in data\dc_user.cfg (1 - full, 0 - off).
+No early shot: Fire pressed while Regina raises the weapon fires as
+soon as the weapon is up.
 Shot kick: with each shot the camera jumps up a little, by the weapon;
 cam.recoil in data\dc_user.cfg (1 - default, 2 - double, 0 - off).
+Textures: the game's texels are smoothed, without seams between the
+pictures of a texture page. That, sharpening, smooth 2D screens and
+videos, light without bands and the other picture settings of the mod
+are in Modern Options > Graphics > Experimental (a page in plain text;
+the values are kept in data\dc_user.cfg).
+Relief: bumps and seams of the textures catch the light of the lamps and
+the shots (Surface Relief there). An HD pack may put name_n.png (its
+normal map) and name_e.png (what glows) beside a picture. The relief is
+as strong with Shadows on as with them off.
+Light and colour (there too): a soft halo around lamps, screens, fire
+and flashes (Halo Around Bright Lights, 0% - off), the colour of the
+3D picture as the game has it or as a film (Colour Preset: Cinematic,
+Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
+interface and text stay as they are.
+Close up (there too): Smooth Outlines - slanted lines, letters and
+outlines of the textures and screens become slopes, not steps;
+Close-Up Detail - a fine grain of the material on surfaces near the
+camera hides their blur (0% - off).
+Characters and depth (there too): Contact Shadows under the feet of
+Regina and the creatures (also without the lamps' shadows), Rim Light
+along their edges in dark rooms, Depth Haze - far surfaces fade a
+little into the room's own light.
+Steam Deck: Faster on Steam Deck (there too) lowers the heavy settings
+in one press - Render Resolution 720p, FXAA, Ambient Occlusion Low;
+Shadows, Lamp Haze, Materials, Smooth Outlines, Surface Relief and
+Close-Up Detail off. Each can be turned back by hand.
 Install again into the same folder (an update): the saves, the settings
 and your buttons stay (data\dc_user.cfg); input.ini is this version's,
 the old one kept as input.ini.bak.
 Remove the game: Uninstall.exe in its folder (the saves and mods there go too).
 Mods: the mods folder next to DinoCrisisME.exe, made with Dino Crisis ME
 Studio (separate download). A downloaded mod: its folder into mods.
+Textures without Studio: Modern Options > Graphics > Experimental >
+Export Game Textures, and play. The game writes each texture it draws
+to texdump\textures next to DinoCrisisME.exe, with its line of
+index.txt. Copy that textures folder into mods (or into mods\<pack>\
+with a mod.json) and draw over the PNGs, keeping their names, 2 or 4
+times bigger.
 
 Dino Crisis belongs to Capcom. This is a fan mod, not made or endorsed by
 Capcom. Mod: MIT (LICENSE.txt). Recompiler framework: PolyForm

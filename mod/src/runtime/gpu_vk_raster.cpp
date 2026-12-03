@@ -37,10 +37,14 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include "dc_texmip.h"          /* 30.11.2026: the mip levels of the pictures from mods, made by the thread that decodes them */
+#include "dc_texdump.h"         /* 01.12.2026: texdump - the game's textures as PNG with their lines of index.txt (trep_tri) */
 
 extern "C" {
 extern int g_vk_conservative;   /* pt_vulkan.cpp: GPU supports conservative raster */
 extern int g_vk_nonuniform_tex; /* pt_vulkan.cpp: 05.10 — массив текстур с номером из вершины (подмена текстур из mods) */
+extern float g_vk_aniso_max;    /* pt_vulkan.cpp: 30.11.2026 - anisotropic filtering: the device's limit, 0 - it has none */
+float dc_cfg_extra(const char* id, float def);   /* dc_settings.c: 30.11.2026 - dc_user.cfg settings with no menu row */
 extern int g_vk_d3d11_share;    /* pt_vulkan.cpp: 09.10 — расширения общей с D3D11 текстуры включены */
 const unsigned short* sw_vram_base(void);
 void ptvk_upload_vram(const unsigned short*);
@@ -278,7 +282,22 @@ static_assert((ACTW_ROWS + PIECEW_ROWS) * 8 <= PAIR_MAX * 12, "piece rows must f
 static unsigned s_awDrawn = 0;
 static int s_awLive = 0;
 #define SH_UBO_GL3 (668 + PAIR_MAX * 12)
-#define SH_UBO_FLOATS (SH_UBO_GL3 + 160)
+/* 02.12.2026 MAPS OF PACKS (dc_raster.frag mtab; trep_mat): SH_UBO_MAT.. for materials 1..TREP_MATS two floats - the place of its
+ * normal map in repTex + 1 and of its glow map + 1 (0 - none or not on the video card). 460..463 rlf - the relief (texRelief):
+ * strength from the texels' brightness, its share in the lamps' light, strength of the glow maps, maps of packs on.
+ * The block stays within 16 KB - the size of a uniform block every Vulkan device takes */
+#define SH_UBO_MAT (SH_UBO_GL3 + 160)
+#define TREP_MATS 48
+/* 03.12.2026 (dc_raster.frag dtl): x - close-up detail (gfx.detail), y - contact shadows (gfx.contact), z - the characters'
+ * rim light (gfx.rim), w - the depth haze (gfx.depthfog); dc_raster.vert reads y..w too (it then gives the view point) */
+#define SH_UBO_DTL (SH_UBO_MAT + TREP_MATS * 2)
+/* 03.12.2026: THE DEPTH HAZE (dc_raster.frag atm): xyz - its colour (0..255), w - where it starts (units of the room) */
+#define SH_UBO_ATM (SH_UBO_DTL + 4)
+/* 03.12.2026: CHARACTERS ON THE FLOOR (cs_build; dc_raster.frag csu, cs): up + count, then two vec4 a character */
+#define CS_MAX 8
+#define SH_UBO_CS (SH_UBO_ATM + 4)
+#define SH_UBO_FLOATS (SH_UBO_CS + 4 + CS_MAX * 8)
+static_assert(SH_UBO_FLOATS * 4 <= 16384, "the shadow and light block must stay within 16 KB");
 
 static float s_shWp[4] = { 0.f, 0.f, 0.f, 0.f };   /* ox, oy, H, H * сжатие */
 
@@ -493,21 +512,33 @@ static const VkSpecializationInfo s_repSpec = { 1, &s_repSpecMap, sizeof(int32_t
  * тексель читается раз на пиксель, а не на каждую выборку (там все выборки в одной точке текстуры). 0 - как было. */
 /* 30.10.2026: flRelief - константа 4 (DC_F_FLASH_RELIEF): VK_FALSE - без рельефа металла у вспышки (бит 4 опций, набор
  * s_pipesNF ниже, у raster_feat_sync) */
-struct RasterSpec { int32_t repN; VkBool32 shadow, mater; int32_t msFull; VkBool32 flRelief; };
-static const VkSpecializationMapEntry s_rspecMap[5] = {
+/* 04.12.2026: fx - константа 5 (DC_F_X): новые эффекты мода по меню (raster_fx_mask ниже) - биты 8..13 опций */
+struct RasterSpec { int32_t repN; VkBool32 shadow, mater; int32_t msFull; VkBool32 flRelief; int32_t fx; };
+static const VkSpecializationMapEntry s_rspecMap[6] = {
     { 0, (uint32_t)offsetof(RasterSpec, repN), sizeof(int32_t) },
     { 1, (uint32_t)offsetof(RasterSpec, shadow), sizeof(VkBool32) },
     { 2, (uint32_t)offsetof(RasterSpec, mater), sizeof(VkBool32) },
     { 3, (uint32_t)offsetof(RasterSpec, msFull), sizeof(int32_t) },
-    { 4, (uint32_t)offsetof(RasterSpec, flRelief), sizeof(VkBool32) } };
+    { 4, (uint32_t)offsetof(RasterSpec, flRelief), sizeof(VkBool32) },
+    { 5, (uint32_t)offsetof(RasterSpec, fx), sizeof(int32_t) } };
+#define RASTER_FEAT_ALL (3 | (63 << 8))                 /* 04.12.2026: всё в шейдере */
+static int raster_fx_mask(void);                        /* 04.12.2026: ниже, по настройкам кадра */
+static std::atomic<bool> s_trepNmapSeen{ false };      /* 04.12.2026: известна карта нормалей из пака (raster_fx_mask) */
 extern "C" int g_dc_gfx_shadows;                       /* pt_renderer.c: GRAPHICS -> Shadows */
 static int raster_feat_want(void) {
     static int on = -1;
     if (on < 0) { const char* e = getenv("DC_RASTER_FEAT"); on = (e && *e == '0') ? 0 : 1; }
-    if (!on) return 3;
-    return (g_dc_gfx_shadows ? 1 : 0) | (g_dc_gfx_materials ? 2 : 0);
+    if (!on) return RASTER_FEAT_ALL;
+    return (g_dc_gfx_shadows ? 1 : 0) | (g_dc_gfx_materials ? 2 : 0) | (raster_fx_mask() << 8);
 }
-static int s_featPipes = 3, s_featMS = 3;               /* с какими опциями собраны s_pipes и s_pipesMS */
+/* 04.12.2026: the options of a set in words for the log */
+static void feat_text(int feat, char* b, size_t n) {
+    const int x = feat >> 8;
+    snprintf(b, n, "shadows %s, materials %s, relief %s, outlines %s, detail %s, contact shadows %s, rim light %s, depth haze %s",
+             (feat & 1) ? "on" : "off", (feat & 2) ? "on" : "off", (x & 1) ? "on" : "off", (x & 2) ? "on" : "off",
+             (x & 4) ? "on" : "off", (x & 8) ? "on" : "off", (x & 16) ? "on" : "off", (x & 32) ? "on" : "off");
+}
+static int s_featPipes = RASTER_FEAT_ALL, s_featMS = RASTER_FEAT_ALL;   /* с какими опциями собраны s_pipes и s_pipesMS */
 static int s_featGoal = -1;                             /* с какими должны быть сейчас (raster_feat_sync), -1 - ещё не решено */
 static int raster_feat_goal(void) { return s_featGoal >= 0 ? s_featGoal : raster_feat_want(); }
 /* 25.10.2026: БЕЗОПАСНЫЕ ШЕЙДЕРЫ. Игрок с Intel Iris Xe на v1.04: «The modern graphics could not start ... the renderer could not
@@ -1418,7 +1449,7 @@ static double s_gpuMain = 0.0, s_gpuPost = 0.0;   /* мс на GPU: проход
  * 2 - SMAA, 3 - CMAA2 («СГЛАЖИВАНИЕ FXAA / SMAA / CMAA2» ниже) */
 static int    s_ppAA = 0, s_ppAAFrame = 0, s_ppAAFail = 0;
 static double s_gpuAA = 0.0;                      /* мс на GPU: сглаживание (сглаженные) */
-static const char* const PP_AA_NAME[4] = { "off", "FXAA", "SMAA", "CMAA2" };
+static const char* const PP_AA_NAME[5] = { "off", "FXAA", "SMAA", "CMAA2", "CAS" };   /* 30.11.2026: + 4 - sharpening */
 static VkQueryPool s_tq = VK_NULL_HANDLE;
 static int    s_tqOk = 0; static uint32_t s_tsBits = 0; static float s_tsPeriod = 0.f;
 static const char* const PP_FILE = "dc_post_user.cfg";
@@ -2111,8 +2142,8 @@ static VkPipeline mesh_main_pipe(VkRenderPass rp, VkSampleCountFlagBits ns, VkSh
 static bool mkRasterPipes(VkRenderPass rp, VkSampleCountFlagBits ns, int sshade, VkPipeline* pipes, VkPipeline* bgOut, int feat) {
     const RasterSpec rsd = { s_trepCap, (feat & 1) ? VK_TRUE : VK_FALSE, (feat & 2) ? VK_TRUE : VK_FALSE,
                              (sshade == 2 && s_ppMsFast && ns > VK_SAMPLE_COUNT_1_BIT) ? (1 << (int)ns) - 1 : 0,
-                             (feat & 4) ? VK_FALSE : VK_TRUE };
-    const VkSpecializationInfo rsi = { 5, s_rspecMap, sizeof(RasterSpec), &rsd };
+                             (feat & 4) ? VK_FALSE : VK_TRUE, (feat >> 8) & 63 };
+    const VkSpecializationInfo rsi = { 6, s_rspecMap, sizeof(RasterSpec), &rsd };
     VkShaderModule vs  = loadSpv("dc_raster.vert.spv");
     VkShaderModule fs  = loadSpv(raster_fs_name(sshade));   /* 25.10.2026: безопасные шейдеры (s_rasterSafe) */
     VkShaderModule bvs = loadSpv("dc_bg.vert.spv");
@@ -2361,8 +2392,9 @@ static void feat_prewarm(int feat, int n, int ss) {
     }
     if (n > 1) msaaPrewarm(n, ss, feat);
     QueryPerformanceCounter(&t1);
-    std::fprintf(stderr, "raster: pipelines for shadows %s, materials %s built in the background in %.0f ms%c", (feat & 1) ? "on" : "off",
-                 (feat & 2) ? "on" : "off", (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
+    char ft[200]; feat_text(feat, ft, sizeof ft);
+    std::fprintf(stderr, "raster: pipelines for %s built in the background in %.0f ms%c", ft,
+                 (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
     s_featPrepMask = feat;
     s_featPrep = 2;
 }
@@ -2407,8 +2439,9 @@ static void nf_build(int feat, unsigned gen) {
     }
     if (!used) for (int k = 0; k < 13; k++) if (p[k]) vkDestroyPipeline(C->device, p[k], nullptr);
     if (stale) return;
-    if (ok) std::fprintf(stderr, "raster: pipelines without the flash relief (frames without a flash, shadows %s, materials off) built "
-                         "in the background in %.0f ms (DC_RASTER_NOFLASH=1)%c", (feat & 1) ? "on" : "off",
+    char ft[200]; feat_text(feat, ft, sizeof ft);
+    if (ok) std::fprintf(stderr, "raster: pipelines without the flash relief (frames without a flash; %s) built "
+                         "in the background in %.0f ms (DC_RASTER_NOFLASH=1)%c", ft,
                          (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
     else std::fprintf(stderr, "raster: pipelines without the flash relief failed to build - frames use the usual ones%c", 10);
 }
@@ -2474,8 +2507,9 @@ static void raster_feat_sync(void) {
     s_featPipes = s_featGoal;
     nf_drop();                                       /* 30.10.2026: набор без рельефа вспышки - под прежние опции */
     QueryPerformanceCounter(&t1);
-    std::fprintf(stderr, "raster: options in the shader - shadows %s, materials %s (pipelines again, %.1f ms)%c", (s_featPipes & 1) ? "on" : "off",
-                 (s_featPipes & 2) ? "on" : "off", (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
+    char ft[200]; feat_text(s_featPipes, ft, sizeof ft);
+    std::fprintf(stderr, "raster: options in the shader - %s (pipelines again, %.1f ms)%c", ft,
+                 (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
 }
 /* выборок в этом кадре (1 — без MSAA); собирает/пересобирает объекты по настройке. До записи команд кадра.
  * ⭐ 24.10.2026: ЦЕЛИ MSAA - ПО КАДРАМ С 3D (игроки: «сглаживание на встроенной видеокарте - игра и звук на 20 % скорости»).
@@ -3007,8 +3041,8 @@ static VkRenderPass     s_aaRpE = VK_NULL_HANDLE, s_aaRpW = VK_NULL_HANDLE, s_aa
 static VkSampler        s_aaSamp = VK_NULL_HANDLE;
 static VkDescriptorPool s_aaPool = VK_NULL_HANDLE;
 static VkDescriptorSet  s_aaSet[3] = {};                  /* [0] копия кадра (FXAA, рёбра), [1] + рёбра, [2] + веса */
-static VkPipeline       s_aaPipe[4][3] = {};              /* [режим][проход]: FXAA - [1][0]; SMAA, CMAA2 - рёбра, веса, смешение */
-static int              s_aaBase = 0, s_aaMode[4] = {};   /* 1 - собрано, -1 - не вышло */
+static VkPipeline       s_aaPipe[5][3] = {};              /* [режим][проход]: FXAA - [1][0]; SMAA, CMAA2 - рёбра, веса, смешение */
+static int              s_aaBase = 0, s_aaMode[5] = {};   /* 1 - собрано, -1 - не вышло; 30.11.2026: [4] - CAS (aa_run 4) */
 static VkImage          s_aaSrcImg = VK_NULL_HANDLE, s_aaEImg = VK_NULL_HANDLE, s_aaWImg = VK_NULL_HANDLE;
 static VkDeviceMemory   s_aaSrcMem = VK_NULL_HANDLE, s_aaEMem = VK_NULL_HANDLE, s_aaWMem = VK_NULL_HANDLE;
 static VkImageView      s_aaSrcView = VK_NULL_HANDLE, s_aaEView = VK_NULL_HANDLE, s_aaWView = VK_NULL_HANDLE;
@@ -3029,7 +3063,7 @@ static void aa_free_targets(void) {
 }
 /* проходы, наборы и конвейеры режима mode (1..3). 1 - собраны */
 static int aaObjects(int mode) {
-    if (mode < 1 || mode > 3) return 0;
+    if (mode < 1 || mode > 4) return 0;
     if (s_aaMode[mode]) return s_aaMode[mode] > 0;
     if (s_aaBase < 0) return 0;
     if (!s_aaBase) {
@@ -3083,6 +3117,8 @@ static int aaObjects(int mode) {
         ok = pp_mkPipe(pvs, "shaders\\dc_aa_smaa_edge.frag.spv",   0, s_aaRpE,   &s_aaPipe[2][0])
           && pp_mkPipe(pvs, "shaders\\dc_aa_smaa_weight.frag.spv", 0, s_aaRpW,   &s_aaPipe[2][1])
           && pp_mkPipe(pvs, "shaders\\dc_aa_smaa_blend.frag.spv",  0, s_aaRpOut, &s_aaPipe[2][2]);
+    else if (mode == 4)                                 /* 30.11.2026: sharpening - one pass into the frame target, as FXAA */
+        ok = pp_mkPipe(pvs, "shaders\\dc_cas.frag.spv", 0, s_aaRpOut, &s_aaPipe[4][0]);
     else
         ok = pp_mkPipe(pvs, "shaders\\dc_aa_cmaa_edge.frag.spv",   0, s_aaRpE,   &s_aaPipe[3][0])
           && pp_mkPipe(pvs, "shaders\\dc_aa_cmaa_weight.frag.spv", 0, s_aaRpW,   &s_aaPipe[3][1])
@@ -3097,7 +3133,7 @@ static int aaObjects(int mode) {
 static int aaEnsure(int mode, int w, int h) {
     if (!aaObjects(mode)) return 0;
     int TW, TH; post_fit_size(&TW, &TH);
-    const int ew = mode >= 2;
+    const int ew = mode == 2 || mode == 3;              /* edges and weights: SMAA and CMAA2 (30.11.2026: not CAS) */
     if (s_aaTW != TW || s_aaTH != TH || s_aaColOf != s_colView || s_aaFW != s_fbW || s_aaFH != s_fbH || s_aaEW < ew ||
         (vk_viewgen_on() && s_aaColGen != s_colGen)) {
         vkDeviceWaitIdle(C->device);
@@ -3139,15 +3175,28 @@ static int aaEnsure(int mode, int w, int h) {
 }
 /* режим сглаживания этого кадра (0 - без него): выбран, кадр мира с 3D без MSAA. Выключили - цели освобождаются.
  * До записи команд кадра; aa_run - с тем же режимом */
+/* 30.11.2026: SHARPENING (CAS, dc_cas.frag) of the 3D picture - gfx.sharpen in dc_user.cfg (dc_cfg_extra; 0 - off), the
+ * environment's DC_SHARPEN=<0..1> wins over it. The fourth mode of the objects above: one pass into the frame target, as FXAA
+ * - after the AA filter (if one runs), before SSAO, glow and haze; in every frame of the world with 3D, MSAA ones too. The
+ * mask "3D / flat on top" in alpha keeps the interface and the text as they are. */
+static float cas_strength(void) {
+    static float env = -2.f;
+    if (env == -2.f) { const char* e = getenv("DC_SHARPEN"); env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float s = env >= 0.f ? env : dc_cfg_extra("gfx.sharpen", 0.35f);
+    return s < 0.f ? 0.f : s > 1.f ? 1.f : s;
+}
+static int cas_wanted(void) { return cas_strength() > 0.001f && s_aaMode[4] >= 0 && !s_ppAAFail; }
 static int aa_frame(int msN, int world, int w, int h) {
     pp_init();
     const int mode = s_ppAA;
     if (!mode || s_ppAAFail) {
-        if (s_aaTW) { vkDeviceWaitIdle(C->device); aa_free_targets(); }
+        if (s_aaTW && !cas_wanted()) { vkDeviceWaitIdle(C->device); aa_free_targets(); }   /* 30.11.2026: CAS keeps them */
         return 0;
     }
     return (msN == 1 && world && aaEnsure(mode, w, h)) ? mode : 0;
 }
+/* 30.11.2026: 1 - the sharpening runs in this frame (aa_run(4, ...) after the AA filter). Before the frame's commands */
+static int cas_frame(int world, int w, int h) { return (world && cas_wanted() && aaEnsure(4, w, h)) ? 1 : 0; }
 /* после основного прохода: s_colImg в TRANSFER_SRC и остаётся в ней. keepAlpha - маска остаётся в альфе (дальше SSAO, дымка) */
 static void aa_run(int mode, int w, int h, int keepAlpha) {
     VkImageMemoryBarrier b[2]{};
@@ -3173,7 +3222,8 @@ static void aa_run(int mode, int w, int h, int keepAlpha) {
     b[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     b[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b[1]);
-    const float pcs[8] = { (float)w, (float)h, 1.f / (float)s_aaTW, 1.f / (float)s_aaTH, keepAlpha ? 1.f : 0.f, 0.f, 0.f, 0.f };
+    const float pcs[8] = { (float)w, (float)h, 1.f / (float)s_aaTW, 1.f / (float)s_aaTH, keepAlpha ? 1.f : 0.f,
+                           mode == 4 ? cas_strength() : 0.f, 0.f, 0.f };   /* 30.11.2026: par.y - the strength of CAS */
     const VkViewport vpt{ 0.f, 0.f, (float)w, (float)h, 0.f, 1.f };
     const VkRect2D sc{ { 0, 0 }, { (uint32_t)w, (uint32_t)h } };
     const VkClearValue zero{};                                   /* заливка рёбер и весов (у прохода в цель кадра - не нужна) */
@@ -3189,7 +3239,7 @@ static void aa_run(int mode, int w, int h, int keepAlpha) {
         vkCmdDraw(s_cmd, 3, 1, 0, 0);
         vkCmdEndRenderPass(s_cmd);
     };
-    if (mode == 1) { pass(s_aaRpOut, s_aaFbOut, s_aaPipe[1][0], s_aaSet[0]); return; }
+    if (mode == 1 || mode == 4) { pass(s_aaRpOut, s_aaFbOut, s_aaPipe[mode][0], s_aaSet[0]); return; }   /* FXAA; CAS */
     /* 30.10.2026: рёбра и веса прошлого кадра - в SHADER_READ_ONLY (s_aaEWUsed) */
     pass(rp_keep_pick(s_aaRpE, s_aaRpEk, s_aaEWUsed), s_aaFbE, s_aaPipe[mode][0], s_aaSet[0]);   /* рёбра */
     pass(rp_keep_pick(s_aaRpW, s_aaRpWk, s_aaEWUsed), s_aaFbW, s_aaPipe[mode][1], s_aaSet[1]); s_aaEWUsed = rp_keep_on();   /* веса вдоль рёбер */
@@ -3219,7 +3269,7 @@ static VkPipeline            s_gBlurPipe = VK_NULL_HANDLE, s_gCompPipe = VK_NULL
 static VkDescriptorSetLayout s_gdsl = VK_NULL_HANDLE;
 static VkPipelineLayout      s_gplLay = VK_NULL_HANDLE;
 static VkDescriptorPool      s_gdpool = VK_NULL_HANDLE;
-static VkDescriptorSet       s_gset[5] = {};                /* размытия: E, T, E, Q; сложение: G1 + G2 + R */
+static VkDescriptorSet       s_gset[6] = {};                /* размытия: E, T, E, Q; сложение: G1 + G2 + R; 5 - копия кадра (bg_*) */
 static VkSampler             s_fxSamp = VK_NULL_HANDLE;     /* линейный, с краем */
 enum { FXI_E = 0, FXI_R, FXI_T, FXI_G1, FXI_Q, FXI_G2, FXI_N };
 static VkImage               s_fxImg[FXI_N] = {};
@@ -3230,6 +3280,9 @@ static VkDeviceMemory        s_fxDepMem = VK_NULL_HANDLE;
 static VkImageView           s_fxDepView = VK_NULL_HANDLE;
 static VkFramebuffer         s_fbFXe = VK_NULL_HANDLE, s_fbFXr = VK_NULL_HANDLE, s_fbT = VK_NULL_HANDLE, s_fbG1 = VK_NULL_HANDLE,
                              s_fbQ = VK_NULL_HANDLE, s_fbG2 = VK_NULL_HANDLE, s_fbGC = VK_NULL_HANDLE;
+/* 02.12.2026: the halo around bright lights (bloom_run) writes into E over what the glow pass put there: E with its load */
+static VkRenderPass          s_rpGL = VK_NULL_HANDLE;
+static VkFramebuffer         s_fbBE = VK_NULL_HANDLE;
 static int                   s_fxOk = 0;                    /* 1 — собрано, -1 — не вышло (эффектов не будет) */
 static int                   s_fxW = 0, s_fxH = 0;
 static VkImageView           s_fxColOf = VK_NULL_HANDLE;
@@ -3298,7 +3351,8 @@ static bool fx_mkGeomPipe(VkShaderModule vs, VkShaderModule fs, int additive, Vk
     gp.layout = s_plLay; gp.renderPass = s_rpFX; gp.subpass = 0;
     return vkp_create(&gp, out, "fx geometry") == VK_SUCCESS;
 }
-/* полноэкранный проход свечения: blend 0 — без смешения, 2 — сложение (альфа цели не трогается) */
+/* полноэкранный проход свечения: blend 0 — без смешения, 2 — сложение (альфа цели не трогается); 02.12.2026: 3 - сложение,
+ * альфа - большая из двух (ореол поверх свечения в E, bloom_run); 4 - сложение, альфа цели = 1 (выход dc_glow_comp.frag) */
 static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRenderPass rp, VkPipeline* out) {
     VkShaderModule fsm = loadSpv(fsPath);
     if (!fsm) return false;
@@ -3320,10 +3374,12 @@ static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRende
     VkPipelineDepthStencilStateCreateInfo ds{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
     VkPipelineColorBlendAttachmentState ba{};
     ba.colorWriteMask = 0xF;
-    if (blend == 2) {
+    if (blend >= 2 && blend <= 4) {
         ba.blendEnable = VK_TRUE;
         ba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE; ba.colorBlendOp = VK_BLEND_OP_ADD;
         ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.alphaBlendOp = VK_BLEND_OP_ADD;
+        if (blend == 3) ba.alphaBlendOp = VK_BLEND_OP_MAX;   /* 02.12.2026: the halo over the glow - its mark "the light itself" too */
+        if (blend == 4) { ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; }   /* alpha = 1 */
     }
     VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
     cb.attachmentCount = 1; cb.pAttachments = &ba;
@@ -3342,8 +3398,8 @@ static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRende
     return ok;
 }
 static void fx_freeTargets(void) {
-    VkFramebuffer* fbs[7] = { &s_fbFXe, &s_fbFXr, &s_fbT, &s_fbG1, &s_fbQ, &s_fbG2, &s_fbGC };
-    for (int i = 0; i < 7; i++) if (*fbs[i]) { vkDestroyFramebuffer(C->device, *fbs[i], nullptr); *fbs[i] = VK_NULL_HANDLE; }
+    VkFramebuffer* fbs[8] = { &s_fbFXe, &s_fbFXr, &s_fbT, &s_fbG1, &s_fbQ, &s_fbG2, &s_fbGC, &s_fbBE };
+    for (int i = 0; i < 8; i++) if (*fbs[i]) { vkDestroyFramebuffer(C->device, *fbs[i], nullptr); *fbs[i] = VK_NULL_HANDLE; }
     for (int i = 0; i < FXI_N; i++) pp_freeImage(&s_fxImg[i], &s_fxMem[i], &s_fxView[i]);
     pp_freeImage(&s_fxDep, &s_fxDepMem, &s_fxDepView);
 }
@@ -3392,6 +3448,10 @@ static int fxObjects(void) {
         if (!pp_mkPass(VK_FORMAT_R8G8B8A8_UNORM, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, &s_rpGC))
             return 0;
+        /* 02.12.2026: E with its load (the halo adds to the glow; E is in SHADER_READ_ONLY between passes, fx_init_layouts) */
+        if (!pp_mkPass(HF, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, &s_rpGL))
+            return 0;
         {   VkSamplerCreateInfo sci{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
             sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
             sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -3410,13 +3470,13 @@ static int fxObjects(void) {
             VkPipelineLayoutCreateInfo plci{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
             plci.setLayoutCount = 1; plci.pSetLayouts = &s_gdsl; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pr;
             if (vkCreatePipelineLayout(C->device, &plci, nullptr, &s_gplLay) != VK_SUCCESS) return 0;
-            VkDescriptorPoolSize psz{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 15 };
+            VkDescriptorPoolSize psz{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 18 };   /* 02.12.2026: 15 -> 18, the frame's copy */
             VkDescriptorPoolCreateInfo dpci{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-            dpci.maxSets = 5; dpci.poolSizeCount = 1; dpci.pPoolSizes = &psz;
+            dpci.maxSets = 6; dpci.poolSizeCount = 1; dpci.pPoolSizes = &psz;
             if (vkCreateDescriptorPool(C->device, &dpci, nullptr, &s_gdpool) != VK_SUCCESS) return 0;
-            VkDescriptorSetLayout ls[5] = { s_gdsl, s_gdsl, s_gdsl, s_gdsl, s_gdsl };
+            VkDescriptorSetLayout ls[6] = { s_gdsl, s_gdsl, s_gdsl, s_gdsl, s_gdsl, s_gdsl };
             VkDescriptorSetAllocateInfo dsa{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-            dsa.descriptorPool = s_gdpool; dsa.descriptorSetCount = 5; dsa.pSetLayouts = ls;
+            dsa.descriptorPool = s_gdpool; dsa.descriptorSetCount = 6; dsa.pSetLayouts = ls;
             if (vkAllocateDescriptorSets(C->device, &dsa, s_gset) != VK_SUCCESS) return 0; }
         {   VkShaderModule fvs = loadSpv("dc_fx.vert.spv"), ffs = loadSpv(fx_fs_name());
             bool r2[2] = { false, false };              /* 11.10: the two side by side (vkp_par) */
@@ -3468,7 +3528,8 @@ static int fxEnsure(void) {
                 && mkfb(s_rpGB, s_fxView[FXI_G1], VK_NULL_HANDLE, hw, hh, &s_fbG1)
                 && mkfb(s_rpGB, s_fxView[FXI_Q], VK_NULL_HANDLE, qw, qh, &s_fbQ)
                 && mkfb(s_rpGB, s_fxView[FXI_G2], VK_NULL_HANDLE, qw, qh, &s_fbG2)
-                && mkfb(s_rpGC, s_colView, VK_NULL_HANDLE, s_fbW, s_fbH, &s_fbGC);
+                && mkfb(s_rpGC, s_colView, VK_NULL_HANDLE, s_fbW, s_fbH, &s_fbGC)
+                && mkfb(s_rpGL, s_fxView[FXI_E], VK_NULL_HANDLE, hw, hh, &s_fbBE);   /* 02.12.2026: the halo (bloom_run) */
         if (!ok) { fx_freeTargets(); s_fxOk = -1; std::fprintf(stderr, "fx: glow/reflection targets not created - no effects%c", 10); return 0; }
         {   const int src[5][3] = { { FXI_E, -1, -1 }, { FXI_T, -1, -1 }, { FXI_E, -1, -1 }, { FXI_Q, -1, -1 }, { FXI_G1, FXI_G2, FXI_R } };
             VkDescriptorImageInfo ii[15]; VkWriteDescriptorSet wd[15]{}; int nw = 0;
@@ -3517,13 +3578,50 @@ static void fx_init_layouts(void) {
                              0, 0, nullptr, 0, nullptr, 1, &d);
     }
 }
+/* 30.11.2026: THE GAME'S TEXTURES WITHOUT VISIBLE TEXELS (player: "the pixels on the textures catch the eye"). gfx.texfilter
+ * in data\dc_user.cfg (dc_settings.c dc_cfg_extra, no menu row): 1 - bilinear after the palette, without seams (dc_raster.frag:
+ * the four texels stay inside the polygon's UV rectangle, trep_tri), 0 - the texels as the game has them. gfx.texsharp 0..1 -
+ * how crisp: the blend between texels is squeezed towards their border (bits 11..14 of the raster flags). DC_TEX_FILTER=0/1
+ * and DC_TEX_SHARP=0..1 in the environment win over the file (a test). */
+/* 01.12.2026: a switch of the raster flags from the menu (GRAPHICS > Experimental: a key of dc_user.cfg, dc_cfg_extra - read
+ * every frame); DC_<var>=0/1 in the environment wins (a test), as before */
+static int cfg_switch(int* env, const char* var, const char* key) {
+    if (*env == -2) { const char* e = getenv(var); *env = (e && *e) ? (*e == '0' ? 0 : 1) : -1; }
+    return *env >= 0 ? *env : (dc_cfg_extra(key, 1.f) >= 0.5f ? 1 : 0);
+}
+static int tex_filter_on(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_TEX_FILTER"); env = (e && *e) ? (*e == '1' ? 1 : 0) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("gfx.texfilter", 1.f) >= 0.5f ? 1 : 0);
+}
+static int tex_sharp_level(void) {                 /* 0 .. 15 */
+    static float env = -2.f;
+    if (env == -2.f) { const char* e = getenv("DC_TEX_SHARP"); env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float s = env >= 0.f ? env : dc_cfg_extra("gfx.texsharp", 0.35f);
+    const int l = (int)(s * 15.f + 0.5f);
+    return l < 0 ? 0 : l > 15 ? 15 : l;
+}
+/* 30.11.2026: SMOOTH 2D SCREENS AND VIDEOS - the title, menus, pictures and video frames the game puts into VRAM whole (blits,
+ * dc_raster.frag F_TWIN; the background pass dc_bg.frag): gfx.screenfilter (1 - smooth, 0 - pixel by pixel as before) and
+ * gfx.screensharp 0..1 (how crisp) in dc_user.cfg; DC_SCREEN_FILTER / DC_SCREEN_SHARP in the environment win (a test) */
+static int screen_filter_on(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_SCREEN_FILTER"); env = (e && *e) ? (*e == '1' ? 1 : 0) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("gfx.screenfilter", 1.f) >= 0.5f ? 1 : 0);
+}
+static int screen_sharp_level(void) {              /* 0 .. 15 */
+    static float env = -2.f;
+    if (env == -2.f) { const char* e = getenv("DC_SCREEN_SHARP"); env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float s = env >= 0.f ? env : dc_cfg_extra("gfx.screensharp", 0.5f);
+    const int l = (int)(s * 15.f + 0.5f);
+    return l < 0 ? 0 : l > 15 ? 15 : l;
+}
 /* флаги растра (истинный цвет, фильтр, округление UV) — те же, что у основного прохода */
 static float fx_pc7(void) {
-    static int tc = -1, tf = -1, us = -1;
+    static int tc = -1, us = -1;
     if (tc < 0) { const char* e = getenv("DC_TRUE_COLOR"); tc = (e && *e == '0') ? 0 : 1;
-                  e = getenv("DC_TEX_FILTER"); tf = (e && *e == '1') ? 1 : 0;
                   e = getenv("DC_UV_SNAP"); us = (e && *e == '0') ? 0 : 1; }
-    return (float)(tc + 2 * tf + 64 * us);
+    return (float)(tc + 2 * tex_filter_on() + 64 * us);   /* 30.11.2026: the filter as the main pass has it */
 }
 /* проход свечения (mode 1) или отражения (mode 2) по draw кадра — до основного прохода.
  * ord == nullptr — draws по порядку с from (кадр A: порядок основного прохода здесь ещё не собран — для непрозрачного с
@@ -3683,7 +3781,34 @@ static void veil_ubo(void) {
 }
 /* после прохода кадра (и SSAO): размытия свечения и сложение с кадром; dbg 1/2 — вместо кадра буфер свечения / отражения.
  * Цветная цель на входе и выходе — TRANSFER_SRC_OPTIMAL. */
-static void fx_glow_post(int w, int h, int blur, int dbg) {
+/* 02.12.2026: the halo around bright lights (bloom_run) goes the same way as the glow: E -> blur -> addition. Its strength,
+ * radius and share on the light itself - its own while the glow of the textures is off (that is the default) */
+static float bloom_strength(void);
+static float bloom_radius(int h);
+static const float BLOOM_SELF = 0.35f;
+/* the addition with the frame's alpha set to 1 (bgObjects): the mask "3D / flat on top" that the halo asked the main pass for
+ * must not reach the screen - the frame is drawn there with its alpha. SSAO and the haze set it to 1 themselves */
+static VkPipeline s_bgCompA1Pipe = VK_NULL_HANDLE;
+/* the multiplier of the addition (dc_glow_comp.frag pc.a.x): the glow's strength; the halo alone - 1 (bloom_run divides its
+ * strength by it, so the halo does not depend on the glow's settings) */
+static float glow_comp_gain(int glow, int bloom) {
+    if (!glow) return bloom ? 1.f : 0.f;
+    const float g = s_pp[PP_GL_STR];
+    return bloom ? (g > 0.05f ? g : 0.05f) : g;
+}
+/* 04.12.2026 (player: "more frames on the Steam Deck"): THE HALO OF AN IN-BETWEEN FRAME. With the halo alone (no glow of the
+ * textures, no debug view) frame A leaves its blurred halo in G1 and G2 (s_haloA); the in-between frames (B) take it as it is -
+ * no copy of the frame for it (unless the colour preset needs one), no bright pass and no blur, only the addition (noBlur). The
+ * halo is soft and lags half a step of the game at most. DC_BLOOM_REUSE=0 - each frame its own, as before */
+struct HaloA { int ok, w, h; VkImageView g1; };
+static HaloA s_haloA = { 0, 0, 0, VK_NULL_HANDLE };
+static int halo_reuse_on(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("DC_BLOOM_REUSE"); on = (e && *e == '0') ? 0 : 1; }
+    return on;
+}
+static void fx_glow_post(int w, int h, int glow, int bloom, int dbg, int alpha1 = 0, int noBlur = 0) {
+    const int blur = (glow || bloom) && !noBlur;
     const int hw = (w + 1) / 2, hh = (h + 1) / 2, qw = (hw + 1) / 2, qh = (hh + 1) / 2;
     auto pass = [&](VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, VkDescriptorSet set, const float* p8,
                     uint32_t pbytes = 32) {
@@ -3700,12 +3825,16 @@ static void fx_glow_post(int w, int h, int blur, int dbg) {
         vkCmdEndRenderPass(s_cmd);
     };
     if (blur) {
-        const float r = s_pp[PP_GL_RAD];
-        /* a: шаг выборки в пикселях источника (x, y), во сколько раз источник крупнее цели; b: активная область источника */
-        const float b1[8] = { r, 0.f, 1.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
-        const float b2[8] = { 0.f, r, 1.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
+        const float r = glow ? s_pp[PP_GL_RAD] : bloom_radius(h);
+        /* a: шаг выборки в пикселях источника (x, y), во сколько раз источник крупнее цели, 04.12.2026: 1 - шаг в пиксель
+         * (dc_glow_blur.frag: 7 выборок парами вместо 13, сумма та же; DC_BLUR_PAIRS=0 - 13); b: активная область источника */
+        static int pairs = -1;
+        if (pairs < 0) { const char* e = getenv("DC_BLUR_PAIRS"); pairs = (e && *e == '0') ? 0 : 1; }
+        const float fast = (pairs && r > 0.999f && r < 1.001f) ? 1.f : 0.f;
+        const float b1[8] = { r, 0.f, 1.f, fast, (float)hw, (float)hh, 0.f, 0.f };
+        const float b2[8] = { 0.f, r, 1.f, fast, (float)hw, (float)hh, 0.f, 0.f };
         const float b3[8] = { 2.f * r, 0.f, 2.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
-        const float b4[8] = { 0.f, r, 1.f, 0.f, (float)qw, (float)qh, 0.f, 0.f };
+        const float b4[8] = { 0.f, r, 1.f, fast, (float)qw, (float)qh, 0.f, 0.f };
         pass(s_rpGB, s_fbT,  hw, hh, s_gBlurPipe, s_gset[0], b1);   /* E -> T: по горизонтали */
         pass(s_rpGB, s_fbG1, hw, hh, s_gBlurPipe, s_gset[1], b2);   /* T -> G1: по вертикали (ближний ореол) */
         pass(s_rpGB, s_fbQ,  qw, qh, s_gBlurPipe, s_gset[2], b3);   /* E -> Q: вдвое мельче + по горизонтали */
@@ -3722,7 +3851,8 @@ static void fx_glow_post(int w, int h, int blur, int dbg) {
     /* a.w — доля ореола на самой светящейся текстуре (25.09 ночь (3), glow_self);
      * 28.09 (6): c.x — число полос пелены игры, vv[4] — полосы во всю ширину: (строка от, строка до — точки цели, множитель,
      * вычитание); dc_glow_comp.frag гасит ими добавку свечения (см. «ПЕЛЕНА ИГРЫ») */
-    float cp[28] = { blur ? s_pp[PP_GL_STR] : 0.f, s_pp[PP_GL_WIDE], (float)dbg, g_dc_gfx_materials ? s_pp[PP_GL_SELF] : 1.f,
+    float cp[28] = { glow_comp_gain(glow, bloom), s_pp[PP_GL_WIDE], (float)dbg,
+                     glow ? (g_dc_gfx_materials ? s_pp[PP_GL_SELF] : 1.f) : BLOOM_SELF,
                      (float)hw, (float)hh, (float)qw, (float)qh };
     cp[8] = (float)s_veilN;
     for (int q = 0; q < 4; q++) {
@@ -3730,7 +3860,202 @@ static void fx_glow_post(int w, int h, int blur, int dbg) {
         cp[12 + q * 4 + 0] = ok ? s_veil[q].y0 : 0.f;  cp[12 + q * 4 + 1] = ok ? s_veil[q].y1 : 0.f;
         cp[12 + q * 4 + 2] = ok ? s_veil[q].mul : 1.f; cp[12 + q * 4 + 3] = ok ? s_veil[q].sub : 0.f;
     }
-    pass(s_rpGC, s_fbGC, w, h, dbg ? s_gCompDbgPipe : s_gCompPipe, s_gset[4], cp, 112);
+    pass(s_rpGC, s_fbGC, w, h, dbg ? s_gCompDbgPipe : (alpha1 && s_bgCompA1Pipe) ? s_bgCompA1Pipe : s_gCompPipe, s_gset[4], cp, 112);
+}
+
+/* ===== HALO AROUND BRIGHT LIGHTS AND THE COLOUR OF THE PICTURE (02.12.2026) =============================================
+ * Player: "an automatic halo around bright lights from the brightest points of the frame, without maps" and "colour presets
+ * (as is, cinematic, cold horror) with a light film grain and a vignette if wanted". After the AA filter and the sharpening,
+ * before SSAO: the alpha of the frame's target still holds the mask "3D / flat on top" (dc_raster.frag aoMaskOut), which SSAO
+ * and the haze set to 1 (maskFrame asks the main pass for it). The frame is copied (bg_copy, s_bgImg), then:
+ *  * HALO (bloom_run, dc_bloom.frag): the brightest points of the 3D picture -> the glow buffer E at half resolution (over
+ *    the glow of the textures, if that is on); the blur and the addition of the glow (fx_glow_post) after SSAO make the halo,
+ *    under the game's veil like the glow. GRAPHICS > Experimental: Halo Around Bright Lights (gfx.bloom; DC_BLOOM wins).
+ *    DC_BLOOM_THR - the threshold (the brightest channel, 0.80), DC_BLOOM_KNEE - half of its soft edge (0.12), DC_BLOOM_RAD -
+ *    the step of the blur (1; a longer one leaves gaps - dots around a small light).
+ *  * COLOUR (grade_run, dc_grade.frag): the copy -> the frame's target, only on 3D: a preset (gfx.grade / DC_GRADE: 0 As Is,
+ *    1 Cinematic, 2 Cold Horror, 3 Warm Film, 4 Bleach Bypass), a vignette (gfx.vignette / DC_VIGNETTE) and film grain
+ *    (gfx.grain / DC_GRAIN). The interface, text and 2D screens stay as they are.
+ * Only frames of the world with 3D and not in the original look (O), like the glow. */
+static VkPipeline     s_bgBloomPipe = VK_NULL_HANDLE, s_bgBloomAddPipe = VK_NULL_HANDLE, s_bgGradePipe = VK_NULL_HANDLE;
+static int            s_bgOk = 0;                   /* 1 - built, -1 - not (no halo and no colour presets) */
+static VkImage        s_bgImg = VK_NULL_HANDLE;     /* the copy of the frame (RGBA8, the size of the frame's target) */
+static VkDeviceMemory s_bgMem = VK_NULL_HANDLE;
+static VkImageView    s_bgView = VK_NULL_HANDLE;
+static int            s_bgW = 0, s_bgH = 0;
+static VkImageView    s_bgColOf = VK_NULL_HANDLE;   /* the frame's target the copy was made for, and its generation */
+static unsigned       s_bgColGen = 0;
+static int            s_bgUsed = 0;                 /* the copy has been made: it is in SHADER_READ_ONLY */
+static const float    BLOOM_GAIN = 0.6f;            /* the strength in E at 100% */
+
+/* a setting of the page GRAPHICS > Experimental (dc_cfg_extra, read every frame); DC_<var> >= 0 in the environment wins */
+static float env_or_cfg(float* env, const char* var, const char* key, float def, float lo, float hi) {
+    if (*env == -2.f) { const char* e = getenv(var); *env = (e && *e) ? (float)atof(e) : -1.f; }
+    const float v = *env >= 0.f ? *env : dc_cfg_extra(key, def);
+    return v < lo ? lo : v > hi ? hi : v;
+}
+static float env_num(float* v, const char* var, float def) {   /* a tuning number from the environment (tests) */
+    if (*v == -2.f) { const char* e = getenv(var); *v = (e && *e) ? (float)atof(e) : def; }
+    return *v;
+}
+static float bloom_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_BLOOM", "gfx.bloom", 0.3f, 0.f, 1.f); }
+static float bloom_thr(void) { static float v = -2.f; return env_num(&v, "DC_BLOOM_THR", 0.80f); }
+static float bloom_knee(void) { static float v = -2.f; const float k = env_num(&v, "DC_BLOOM_KNEE", 0.12f); return k < 0.01f ? 0.01f : k; }
+/* 03.12.2026 (player: "black dots in a circle near the halo"): the step was the frame's height / 540, up to 2 - the 13 taps of
+ * the blur then stood 2 pixels apart at half resolution (4 in the quarter pass) and a small light left gaps between its copies:
+ * a grid of dark spots in a round envelope. One pixel, as the glow's - no gaps; DC_BLOOM_RAD still sets it (tests) */
+static float bloom_radius(int h) {
+    (void)h;
+    static float v = -2.f;
+    const float e = env_num(&v, "DC_BLOOM_RAD", 0.f);
+    return e > 0.f ? e : 1.f;
+}
+static int   grade_preset(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_GRADE", "gfx.grade", 0.f, 0.f, 4.f) + 0.5f); }
+static float grade_grain(void) { static float env = -2.f; return env_or_cfg(&env, "DC_GRAIN", "gfx.grain", 0.f, 0.f, 1.f); }
+static float grade_vignette(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VIGNETTE", "gfx.vignette", 0.f, 0.f, 1.f); }
+static int bloom_wanted(void) { return s_bgOk >= 0 && bloom_strength() > 0.001f; }
+static int grade_wanted(void) {
+    return s_bgOk >= 0 && (grade_preset() > 0 || grade_grain() > 0.001f || grade_vignette() > 0.001f);
+}
+/* the pipelines (built ahead by the shader preparation screen, dcvk_prepare_all). 1 - built */
+static int bgObjects(void) {
+    if (s_bgOk) return s_bgOk > 0;
+    if (!fxObjects()) return 0;
+    s_bgOk = -1;
+    VkShaderModule pvs = loadSpv("dc_post.vert.spv");
+    const bool ok = pvs && fx_mkPost(pvs, "shaders\\dc_bloom.frag.spv", 0, s_rpGB, &s_bgBloomPipe)
+                 && fx_mkPost(pvs, "shaders\\dc_bloom.frag.spv", 3, s_rpGB, &s_bgBloomAddPipe)
+                 && fx_mkPost(pvs, "shaders\\dc_grade.frag.spv", 0, s_rpGC, &s_bgGradePipe)
+                 && fx_mkPost(pvs, "shaders\\dc_glow_comp.frag.spv", 4, s_rpGC, &s_bgCompA1Pipe);
+    if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
+    if (!ok) { std::fprintf(stderr, "bloom/grade: no shaders\\dc_bloom.frag.spv / dc_grade.frag.spv or a pipeline failed - no halo and no colour presets%c", 10); return 0; }
+    s_bgOk = 1;
+    rlog("[VKR] halo and colour presets ready\n");
+    return 1;
+}
+/* 1 - the halo or the colour can be written in this frame (after fxEnsure: E, the addition's pass on the frame's target).
+ * Before the frame's commands (a new copy waits for the GPU to be idle) */
+static int bgEnsure(void) {
+    if (s_bgOk < 0) return 0;
+    if (!s_bgOk && !bgObjects()) return 0;
+    if (!s_colView || !s_fbGC || !s_fbBE || s_fbW <= 0 || s_fbH <= 0) return 0;
+    if (s_bgW != s_fbW || s_bgH != s_fbH || s_bgColOf != s_colView || (vk_viewgen_on() && s_bgColGen != s_colGen)) {
+        vkDeviceWaitIdle(C->device);
+        pp_freeImage(&s_bgImg, &s_bgMem, &s_bgView);
+        if (!pp_mkImage(VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT, s_fbW, s_fbH, &s_bgImg, &s_bgMem, &s_bgView)) {
+            pp_freeImage(&s_bgImg, &s_bgMem, &s_bgView);
+            s_bgOk = -1;
+            std::fprintf(stderr, "bloom/grade: the copy of the frame was not created - no halo and no colour presets%c", 10);
+            return 0;
+        }
+        const VkDescriptorImageInfo ii{ s_fxSamp, s_bgView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkWriteDescriptorSet wd[3]{};
+        for (int b = 0; b < 3; b++) {
+            wd[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wd[b].dstSet = s_gset[5]; wd[b].dstBinding = (uint32_t)b;
+            wd[b].descriptorCount = 1; wd[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wd[b].pImageInfo = &ii;
+        }
+        vkUpdateDescriptorSets(C->device, 3, wd, 0, nullptr);
+        s_bgW = s_fbW; s_bgH = s_fbH; s_bgColOf = s_colView; s_bgColGen = s_colGen;
+        s_bgUsed = 0;
+        std::fprintf(stderr, "bloom/grade: the copy of the frame %dx%d%c", s_fbW, s_fbH, 10);
+    }
+    return 1;
+}
+static void bg_pass(VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, const float* pcs, uint32_t bytes) {
+    const VkViewport vpt{ 0.f, 0.f, (float)pw, (float)ph, 0.f, 1.f };
+    const VkRect2D sc{ { 0, 0 }, { (uint32_t)pw, (uint32_t)ph } };
+    VkRenderPassBeginInfo rb{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
+    rb.renderPass = rp; rb.framebuffer = fb; rb.renderArea = sc;
+    vkCmdBeginRenderPass(s_cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdSetViewport(s_cmd, 0, 1, &vpt); vkCmdSetScissor(s_cmd, 0, 1, &sc);
+    vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    vkCmdBindDescriptorSets(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_gplLay, 0, 1, &s_gset[5], 0, nullptr);
+    vkCmdPushConstants(s_cmd, s_gplLay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes, pcs);
+    vkCmdDraw(s_cmd, 3, 1, 0, 0);
+    vkCmdEndRenderPass(s_cmd);
+}
+/* the frame's target (TRANSFER_SRC after the main pass, the AA filter and the sharpening, and stays in it) -> the copy */
+static void bg_copy(int w, int h) {
+    VkImageMemoryBarrier b[2]{};
+    for (int i = 0; i < 2; i++) {
+        b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b[i].srcQueueFamilyIndex = b[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b[i].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    }
+    b[0].oldLayout = b[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;            /* the writes of the passes - before the copy */
+    b[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; b[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    b[0].image = s_colImg;
+    b[1].oldLayout = (s_bgUsed && rp_keep_on()) ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+    b[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    b[1].srcAccessMask = 0; b[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    b[1].image = s_bgImg;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, b);
+    VkImageCopy cp{};
+    cp.srcSubresource = cp.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    cp.extent = { (uint32_t)w, (uint32_t)h, 1 };
+    vkCmdCopyImage(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s_bgImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    b[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    b[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    /* and the copy's read of the frame's target - before what comes next changes its layout: SSAO, the glow's addition and the
+     * haze wait only for the colour writes (COLOR_ATTACHMENT_OUTPUT), the chain goes on from there */
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                         VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &b[1]);
+    s_bgUsed = 1;
+}
+/* after bg_copy: the brightest points of the 3D picture -> E; glow - over what the glow pass of this frame put there, otherwise
+ * in place of the old (the blur reads only this frame's area). fx_glow_post does the rest after SSAO */
+static void bloom_run(int w, int h, int glow) {
+    VkMemoryBarrier m{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };   /* the glow pass's writes into E - before our load */
+    m.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    m.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 1, &m, 0, nullptr, 0, nullptr);
+    const float pcs[8] = { bloom_thr(), bloom_knee(), bloom_strength() * BLOOM_GAIN / glow_comp_gain(glow, 1), 0.f,
+                           (float)w, (float)h, 0.f, 0.f };
+    bg_pass(s_rpGL, s_fbBE, (w + 1) / 2, (h + 1) / 2, glow ? s_bgBloomAddPipe : s_bgBloomPipe, pcs, sizeof pcs);
+}
+/* the presets of colour: saturation, white balance (r, g, b - the brightness of white stays), exposure, contrast around its
+ * pivot, the tints of the shadows and of the highlights (multipliers), the lift of the black */
+static const struct { float sat, wb[3], expo, con, piv, fade, sh[3], hi[3]; } s_looks[5] = {
+    { 1.00f, { 1.00f, 1.00f, 1.00f }, 1.00f, 1.00f, 0.50f, 0.000f, { 1.00f, 1.00f, 1.00f }, { 1.00f, 1.00f, 1.00f } },   /* As Is */
+    { 1.06f, { 1.00f, 1.00f, 1.00f }, 1.04f, 1.12f, 0.30f, 0.000f, { 0.90f, 1.00f, 1.10f }, { 1.08f, 1.00f, 0.90f } },   /* Cinematic: teal shadows, warm light */
+    { 0.70f, { 0.95f, 1.00f, 1.07f }, 1.02f, 1.10f, 0.30f, 0.000f, { 0.88f, 1.00f, 1.12f }, { 0.97f, 1.00f, 1.03f } },   /* Cold Horror */
+    { 0.92f, { 1.05f, 1.00f, 0.92f }, 1.03f, 1.05f, 0.35f, 0.020f, { 1.04f, 0.99f, 0.94f }, { 1.06f, 1.02f, 0.92f } },   /* Warm Film */
+    { 0.55f, { 1.00f, 1.00f, 1.00f }, 1.05f, 1.30f, 0.35f, 0.000f, { 1.00f, 1.00f, 1.00f }, { 1.00f, 1.00f, 1.00f } },   /* Bleach Bypass */
+};
+/* after bg_copy (and bloom_run): the copy, coloured on 3D -> the frame's target, which goes back to TRANSFER_SRC (s_rpGC).
+ * keepMask - the alpha stays the mask (SSAO or the haze come next and set it to 1), else 1 at once (the screen) */
+static void grade_run(int w, int h, int keepMask) {
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copy has read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    float p[32] = {};
+    const int k = grade_preset();
+    if (k > 0 && k < 5) {
+        static const float LW[3] = { 0.2126f, 0.7152f, 0.0722f };
+        const auto& L = s_looks[k];
+        const float n = 1.f / (LW[0] * L.wb[0] + LW[1] * L.wb[1] + LW[2] * L.wb[2]);
+        for (int r = 0; r < 3; r++)
+            for (int q = 0; q < 3; q++) p[r * 4 + q] = L.wb[r] * n * ((1.f - L.sat) * LW[q] + (r == q ? L.sat : 0.f));
+        p[3] = L.expo; p[7] = L.con; p[11] = L.piv;
+        p[12] = L.sh[0]; p[13] = L.sh[1]; p[14] = L.sh[2]; p[15] = L.fade;
+        p[16] = L.hi[0]; p[17] = L.hi[1]; p[18] = L.hi[2]; p[19] = 1.f;
+    }
+    p[20] = 0.5f * (float)w; p[21] = 0.5f * (float)h; p[22] = 2.f / (float)w; p[23] = 2.f / (float)h;
+    p[24] = grade_vignette(); p[25] = grade_grain();
+    p[26] = (float)((GetTickCount64() / 42ull) % 251ull);   /* the grain changes 24 times a second, at any frame rate */
+    p[27] = (float)h > 720.f ? (float)h / 720.f : 1.f;      /* its cell: as on a 720p picture */
+    p[28] = keepMask ? 1.f : 0.f;
+    bg_pass(s_rpGC, s_fbGC, w, h, s_bgGradePipe, p, sizeof p);
 }
 
 /* ===== ОБЪЁМНЫЙ СВЕТ У ЛАМП (27.09.2026) =================================================================================
@@ -5634,8 +5959,8 @@ static bool buildFixed() {
         if (!trep_gpu_init()) { snprintf(s_rasterErr, sizeof s_rasterErr, "the texture array could not be set up"); return false; }
     }
     s_featPipes = feat0;
-    std::fprintf(stderr, "raster: options in the shader - shadows %s, materials %s%s%c", (feat0 & 1) ? "on" : "off",
-                 (feat0 & 2) ? "on" : "off", feat0 == 3 ? "" : " (what is off is not in the pipelines)", 10);
+    char ft0[200]; feat_text(feat0, ft0, sizeof ft0);
+    std::fprintf(stderr, "raster: options in the shader - %s%s%c", ft0, feat0 == RASTER_FEAT_ALL ? "" : " (what is off is not in the pipelines)", 10);
     /* состояние вершин и прохода — для конвейера карты теней ниже (как у растра) */
     VkVertexInputBindingDescription vb{ 0, VERT_FLOATS * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX };
     VkVertexInputAttributeDescription va[5]{
@@ -6145,7 +6470,7 @@ struct TRep {
     bool valid = false;
     int state = 0;            /* 0 — не грузили, 1 — в очереди, 2 — декодирована, 4 — заливается, 3 — на GPU, −1 — не читается */
     int slot = -1;
-    std::vector<uint8_t> rgba;
+    std::vector<uint8_t> rgba;        /* 30.11.2026: decoded - with all its mip levels (dc_texmip.h), w x h - level 0 */
     int w = 0, h = 0, mips = 1;
     VkImage img = VK_NULL_HANDLE;
     VkDeviceMemory mem = VK_NULL_HANDLE;
@@ -6166,6 +6491,11 @@ struct TRep {
     int down = 0;
     uint32_t wait = 0;
     bool pin = false;
+    /* 02.12.2026 MAPS OF PACKS: kind - 0 a picture, 1 a normal map (_n.png: data - its levels average the numbers), 2 a glow
+     * map (_e.png); a picture's maps - their records (-1 none) and the material that hands their places to the shader */
+    uint8_t kind = 0;
+    int nmap = -1, emap = -1;
+    int mat = 0;
 };
 /* 05.10 ночь (2): deque — записи мешей добавляются на ходу, ссылки на прежние должны жить */
 static std::deque<TRep> s_trep;
@@ -6287,6 +6617,43 @@ static void trep_maps(void) {
         });
 }
 
+/* 02.12.2026 MAPS OF PACKS (player chose "relief in the game; packs may add their own _n.png and _e.png"): beside the picture of
+ * a game's texture, <name>_n.png - its normal map (OpenGL: green - up; dc_raster.frag texRelief takes it instead of the relief
+ * from the brightness) and <name>_e.png - what shines by itself (added on top of the light). Each is a record of its own (key ~0:
+ * the game's textures never look it up), decoded when its picture is drawn (trep_mat), evicted as any picture. */
+static std::wstring trep_map_path(const std::wstring& p, const wchar_t* tail) {
+    const size_t dot = p.find_last_of(L'.'), sep = p.find_last_of(L"\\/");
+    if (dot == std::wstring::npos || (sep != std::wstring::npos && dot < sep)) return std::wstring();
+    return p.substr(0, dot) + tail;
+}
+static bool trep_file_there(const std::wstring& p) {
+    const DWORD a = p.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+static int trep_map_add(const std::wstring& path, uint8_t kind) {
+    if (!trep_file_there(path)) return -1;
+    if (kind == 1) s_trepNmapSeen.store(true, std::memory_order_relaxed);   /* 04.12.2026: the relief stays in the shader */
+    TRep m;
+    m.key = ~0ull;
+    m.kind = kind;
+    m.path = path;
+    m.used = s_trepTick;
+    s_trep.push_back(std::move(m));                   /* deque: the records before keep their place */
+    return (int)s_trep.size() - 1;
+}
+/* the maps of the pictures from `from` on (the records added there are not looked at again) */
+static int trep_attach_maps(size_t from) {
+    int n = 0;
+    for (size_t i = from, end = s_trep.size(); i < end; i++) {
+        if (s_trep[i].key == ~0ull || s_trep[i].tp == 0xFFFF || s_trep[i].kind != 0 || s_trep[i].path.empty()) continue;
+        const int ni = trep_map_add(trep_map_path(s_trep[i].path, L"_n.png"), 1);
+        const int ei = trep_map_add(trep_map_path(s_trep[i].path, L"_e.png"), 2);
+        s_trep[i].nmap = ni; s_trep[i].emap = ei;
+        n += (ni >= 0) + (ei >= 0);
+    }
+    return n;
+}
+
 static void trep_load_index(void) {
     s_trepOn = 0;
     const char* e = getenv("DC_MODS_TEXTURES");
@@ -6296,7 +6663,10 @@ static void trep_load_index(void) {
     if (!g_vk_nonuniform_tex) { std::fprintf(stderr, "mods: textures from PNG are off - the video card cannot index a texture array%c", 10); return; }
     std::vector<TRep> lines;
     trep_read_lines(base, lines);
+    const size_t first = s_trep.size();
     for (TRep& r : lines) s_trep.push_back(std::move(r));
+    const int nmaps = trep_attach_maps(first);        /* 02.12.2026: _n.png / _e.png beside the pictures */
+    if (nmaps) std::fprintf(stderr, "mods: maps of packs (normal _n.png, glow _e.png) - %d%c", nmaps, 10);
     trep_maps();
     s_trepOn = s_trep.empty() ? 0 : 1;
 }
@@ -6310,6 +6680,36 @@ static uint64_t trep_stamp(const std::wstring& p) {
     return (t ^ (s * 0x9E3779B97F4A7C15ull)) | 1u;
 }
 
+/* 02.12.2026 MAPS OF PACKS on the fly (dcvk_mods_reload, under s_trepMu): a map record goes as a picture does (its place and memory
+ * the next frame frees) */
+static void trep_map_drop(int mi) {
+    if (mi < 0 || (size_t)mi >= s_trep.size()) return;
+    TRep& m = s_trep[(size_t)mi];
+    if (m.state == -2 || m.state == -3) return;
+    m.gen++;
+    m.state = -2;
+    std::vector<uint8_t>().swap(m.rgba);
+    std::vector<uint8_t>().swap(m.png);
+}
+/* the maps of picture i as the files are now: changed - decoded again, gone - dropped, new - a record; how many changed */
+static int trep_maps_refresh(size_t i) {
+    int n = 0;
+    for (int k = 1; k <= 2; k++) {
+        int& mi = (k == 1) ? s_trep[i].nmap : s_trep[i].emap;
+        const std::wstring p = trep_map_path(s_trep[i].path, k == 1 ? L"_n.png" : L"_e.png");
+        if (mi >= 0) {
+            TRep& m = s_trep[(size_t)mi];
+            if (!trep_file_there(p)) { trep_map_drop(mi); mi = -1; n++; }
+            else if (m.state != 0 && m.state != -2 && m.state != -3 && trep_stamp(p) != m.stamp) { m.gen++; m.state = 0; n++; }
+        } else if (trep_file_there(p)) {
+            const int ni = trep_map_add(p, (uint8_t)k);
+            ((k == 1) ? s_trep[i].nmap : s_trep[i].emap) = ni;   /* a new record: the reference above may be older than it */
+            n += ni >= 0;
+        }
+    }
+    return n;
+}
+
 static void trep_worker(void) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     IWICImagingFactory* fac = nullptr;
@@ -6319,6 +6719,8 @@ static void trep_worker(void) {
         std::wstring path;
         std::vector<uint8_t> png;
         unsigned gen0 = 0;
+        bool cut = true;                                           /* 30.11.2026: its alpha is a mask (not a screen) */
+        int kind = 0;                                              /* 02.12.2026: a picture, a normal map, a glow map */
         {
             std::unique_lock<std::mutex> lk(s_trepMu);
             s_trepCv.wait(lk, [] { return !s_trepQ.empty(); });
@@ -6327,6 +6729,8 @@ static void trep_worker(void) {
             path = s_trep[idx].path;
             png.swap(s_trep[idx].png);
             gen0 = s_trep[idx].gen;
+            kind = s_trep[idx].kind;
+            cut = s_trep[idx].tp != 0xFFFF && kind == 0;
         }
         const uint64_t stamp = png.empty() ? trep_stamp(path) : 0;   /* 06.10.2026: файл, каким его декодируем */
         std::vector<uint8_t> px;
@@ -6346,6 +6750,7 @@ static void trep_worker(void) {
             SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(fac->CreateFormatConverter(&conv)) &&
             SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)) &&
             SUCCEEDED(conv->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 8192 && h <= 8192) {
+            px.reserve(dc_mip_bytes((int)w, (int)h));             /* 30.11.2026: room for the levels - they are added in place */
             px.resize((size_t)w * h * 4);
             ok = SUCCEEDED(conv->CopyPixels(nullptr, w * 4, (UINT)px.size(), px.data()));
         }
@@ -6353,6 +6758,9 @@ static void trep_worker(void) {
         if (frame) frame->Release();
         if (dec) dec->Release();
         if (stm) stm->Release();
+        /* 30.11.2026: the mip levels here, off the frame: in linear light, alpha keeping its coverage (dc_texmip.h) - not by
+         * blits of the stored numbers on the GPU */
+        if (ok) ok = (kind == 1 ? dc_mip_chain_raw(px, (int)w, (int)h) : dc_mip_chain(px, (int)w, (int)h, cut)) > 0;   /* 02.12.2026 */
         std::lock_guard<std::mutex> lk(s_trepMu);
         TRep& r = s_trep[idx];
         if (r.gen != gen0 || r.state != 1) continue;   /* 06.10.2026: перечитана или снята, пока декодировалась — не эта картинка */
@@ -6401,6 +6809,69 @@ static void trep_queue(int idx) {
     s_trepQ.push_back(idx);
     if (!s_trepThr) { s_trepThr = true; for (int i = 0, n = trep_threads(); i < n; i++) std::thread(trep_worker).detach(); }
     s_trepCv.notify_one();
+}
+
+/* 02.12.2026 MAPS OF PACKS - THE MATERIAL. The shader learns a picture's maps from its number: v_rep = place + 4096 (faces) +
+ * 8192 x material (exact in the float of the vertex: below 2^24), material 1..TREP_MATS - a row of SH_UBO_MAT with the maps'
+ * places (trep_frame_prepare writes it every frame). A picture keeps its material while it is drawn; a new one takes a free
+ * one or the one drawn longest ago, not in the last 3 frames (frame B draws the vertices of the last ones). Off
+ * (Modern Options > Graphics > Experimental > Maps from Packs, mods.maps; DC_MODS_MAPS=0/1 wins) - 0, no maps. */
+static int s_matOwner[TREP_MATS + 1];               /* the record holding material m (-1 - free; 0 is not a material) */
+static uint32_t s_matUsed[TREP_MATS + 1];
+static bool s_matInit = false;
+static int trep_maps_on(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_MODS_MAPS"); env = (e && *e) ? (*e == '0' ? 0 : 1) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("mods.maps", 1.f) >= 0.5f ? 1 : 0);
+}
+/* 04.12.2026 (player: "more frames on the Steam Deck"): THE MOD'S NEWER EFFECTS IN THE SHADER (constant 5 - dc_raster.frag DC_F_X;
+ * bits 8..13 of the options, raster_feat_want): what the menu turned off is not in the raster's shader at all, as with Shadows and
+ * Materials. 1 the relief of every surface (Surface Relief > 0, or Maps from Packs on and a normal map of a pack known), 2 Smooth
+ * Outlines, 4 Close-Up Detail, 8 Contact Shadows, 16 Rim Light, 32 Depth Haze (> 0); the DC_* of the environment win, as for
+ * the frame. RADV on Van Gogh (the Steam Deck's GPU): the shader with the six off - 80 VGPR, 12 waves on a SIMD (all on: 96,
+ * 10), a third fewer instructions; with Shadows and Materials off too, in a frame without a flash - 72 VGPR, 14 waves, half the
+ * instructions. A change in the menu - the new set in the background (raster_feat_sync), as for those two. */
+static int raster_fx_mask(void) {
+    static float eRel = -2.f, eDtl = -2.f, eCs = -2.f, eRim = -2.f, eFog = -2.f;
+    static int eEdge = -2;
+    int m = 0;
+    if (env_or_cfg(&eRel, "DC_RELIEF", "gfx.relief", 0.5f, 0.f, 1.f) > 0.f ||
+        (trep_maps_on() && s_trepNmapSeen.load(std::memory_order_relaxed))) m |= 1;
+    if (cfg_switch(&eEdge, "DC_TEX_EDGE", "gfx.texedge")) m |= 2;
+    if (env_or_cfg(&eDtl, "DC_DETAIL", "gfx.detail", 0.5f, 0.f, 1.f) > 0.f) m |= 4;
+    if (env_or_cfg(&eCs, "DC_CONTACT", "gfx.contact", 0.6f, 0.f, 1.f) > 0.f) m |= 8;
+    if (env_or_cfg(&eRim, "DC_RIM", "gfx.rim", 0.4f, 0.f, 1.f) > 0.f) m |= 16;
+    if (env_or_cfg(&eFog, "DC_DEPTHFOG", "gfx.depthfog", 0.4f, 0.f, 1.f) > 0.f) m |= 32;
+    return m;
+}
+static int trep_mat(int idx) {
+    if (!trep_maps_on()) return 0;
+    if (!s_matInit) { for (int m = 0; m <= TREP_MATS; m++) { s_matOwner[m] = -1; s_matUsed[m] = 0; } s_matInit = true; }
+    bool ready = false;
+    for (int k = 0; k < 2; k++) {                     /* its maps are drawn with it: on the video card - or on the way there */
+        const int mi = k ? s_trep[(size_t)idx].emap : s_trep[(size_t)idx].nmap;
+        if (mi < 0) continue;
+        TRep& q = s_trep[(size_t)mi];
+        q.used = s_trepTick;
+        if (q.state == 0) trep_queue(mi);
+        ready = ready || q.state == 3;
+    }
+    if (!ready) return 0;
+    TRep& r = s_trep[(size_t)idx];
+    if (r.mat > 0 && s_matOwner[r.mat] == idx) { s_matUsed[r.mat] = s_trepTick; return r.mat; }
+    int best = 0;
+    uint32_t bestAge = 2;
+    for (int m = 1; m <= TREP_MATS; m++) {
+        if (s_matOwner[m] < 0) { best = m; break; }
+        const uint32_t a = s_trepTick - s_matUsed[m];
+        if (a > bestAge) { best = m; bestAge = a; }
+    }
+    if (!best) return 0;                              /* all drawn just now - this picture without its maps for a while */
+    if (s_matOwner[best] >= 0 && (size_t)s_matOwner[best] < s_trep.size()) s_trep[(size_t)s_matOwner[best]].mat = 0;
+    s_matOwner[best] = idx;
+    s_matUsed[best] = s_trepTick;
+    r.mat = best;
+    return best;
 }
 
 /* 05.10 ночь (2) — КАРТИНКИ МЕШЕЙ ИЗ MODS (dc_meshrep.cpp): запись в том же списке, место в массиве repTex — когда картинка
@@ -6475,6 +6946,7 @@ extern "C" void dcvk_mods_reload(void) {
     }
     std::vector<char> keep(s_trep.size(), 0);
     int added = 0, again = 0, gone = 0;
+    const size_t firstNew = s_trep.size();            /* 02.12.2026: the new lines' pictures start here (their maps below) */
     for (TRep& w : want) {
         auto it = live.find(line(w));
         if (it != live.end() && !keep[(size_t)it->second]) {
@@ -6493,7 +6965,15 @@ extern "C" void dcvk_mods_reload(void) {
         r.state = -2;
         std::vector<uint8_t>().swap(r.rgba);
         gone++;
+        trep_map_drop(r.nmap); trep_map_drop(r.emap);  /* 02.12.2026: its maps go with it */
+        r.nmap = r.emap = -1;
     }
+    /* 02.12.2026: the maps of the pictures that stay - a changed file is decoded again, a gone one goes, a new one comes; the new
+     * pictures - theirs */
+    int maps = 0;
+    for (size_t i = 0; i < keep.size(); i++) if (keep[i]) maps += trep_maps_refresh(i);
+    maps += trep_attach_maps(firstNew);
+    if (maps) std::fprintf(stderr, "mods: maps of packs picked up - %d%c", maps, 10);
     trep_maps();
     s_scrNow = -1;
     s_trepOn = s_trep.empty() ? 0 : 1;
@@ -6534,6 +7014,228 @@ extern "C" void dcvk_screen_begin(int x, int y, int w, int h) {
 }
 extern "C" void dcvk_screen_end(void) { s_scrNow = -1; }
 
+// ===================================================================================================================
+// 01.12.2026 - THE GAME'S TEXTURES AS PNG (texdump; player: "Dino Crisis ME Studio does not start - how do we go on?").
+// The menu's GRAPHICS > Experimental > Export Game Textures (mods.texdump in dc_user.cfg, switched on the fly; DC_TEX_DUMP=0/1
+// in the environment wins): every texture the game draws goes to texdump\textures\<room>\tpXXXX_cxN_cyN_uA-B_vC-D.png
+// next to DinoCrisisME.exe, with its line in
+// texdump\textures\index.txt - a line of textures\index.txt of a mod, its key made by trep_key_vram, the function a picture
+// from mods is checked with here. A pack drawn over these pictures (the same names, 2, 4 ... times bigger) is taken as it
+// is, and mod/tools/texpack_check.py takes the folder as the originals. The windows grow from the polygons drawn
+// (dc_texdump.h): a picture is written once its window did not grow for 15 frames, its content checked again; one that grew
+// later is written anew and takes the place of the smaller one. All of it runs on the emulation thread (trep_tri) -
+// dcvk_render only counts the frames (it may run on the present thread). The PNGs are written by a thread of their own (WIC).
+// ===================================================================================================================
+extern "C" int dc_room_effective(void);          /* pt_renderer.c: the room by the disc, else by the room library; -1 */
+extern "C" const char* dc_room_name(int room);   /* pt_renderer.c: "ST103"; "?" - not known */
+static int s_tdOn = 0;                           /* collecting now (asked once a frame: td_want) */
+static int s_tdReady = 0;                        /* 1 - the folder made, index.txt read, the writer running; -1 - cannot */
+static std::wstring s_tdDir;                     /* ...\texdump\textures\ */
+static DcTexDump s_td;
+static std::atomic<uint32_t> s_tdTick{ 0 };      /* frames drawn (dcvk_render) */
+static uint32_t s_tdFrame = 0;                   /* the frame the windows were last looked at */
+static std::string s_tdRoom;                     /* the room of the pictures not told in the log yet */
+static int s_tdSaid = 0;
+static uint32_t s_tdSaidAt = 0;
+struct TdJob { int kind = 0; std::wstring path; std::vector<uint8_t> px; int w = 0, h = 0; std::string text; };   /* 0 PNG, 1 remove, 2 index */
+static std::mutex s_tdMu;
+static std::condition_variable s_tdCv;
+static std::deque<TdJob> s_tdQ;
+/* the PNG container and 32-bit BGRA of WIC: here, not taken from a library at the link */
+static const GUID TD_PNG = { 0x1b7cfaf4, 0x713f, 0x473c, { 0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf } };
+static const GUID TD_BGRA = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f } };
+
+static std::wstring td_path(const std::string& rel) {
+    std::wstring p = s_tdDir;
+    for (char ch : rel) p += (wchar_t)(unsigned char)(ch == '/' ? '\\' : ch);
+    return p;
+}
+static bool td_png(IWICImagingFactory* fac, const std::wstring& path, const std::vector<uint8_t>& rgba, int w, int h) {
+    std::vector<uint8_t> px(rgba.size());
+    for (size_t i = 0; i + 3 < px.size(); i += 4) { px[i] = rgba[i + 2]; px[i + 1] = rgba[i + 1]; px[i + 2] = rgba[i]; px[i + 3] = rgba[i + 3]; }
+    const std::wstring tmp = path + L".part";
+    IWICStream* stm = nullptr;
+    IWICBitmapEncoder* enc = nullptr;
+    IWICBitmapFrameEncode* fr = nullptr;
+    IPropertyBag2* bag = nullptr;
+    WICPixelFormatGUID fmt = TD_BGRA;
+    bool ok = fac && SUCCEEDED(fac->CreateStream(&stm)) && SUCCEEDED(stm->InitializeFromFilename(tmp.c_str(), GENERIC_WRITE)) &&
+              SUCCEEDED(fac->CreateEncoder(TD_PNG, nullptr, &enc)) && SUCCEEDED(enc->Initialize(stm, WICBitmapEncoderNoCache)) &&
+              SUCCEEDED(enc->CreateNewFrame(&fr, &bag)) && SUCCEEDED(fr->Initialize(bag)) && SUCCEEDED(fr->SetSize((UINT)w, (UINT)h)) &&
+              SUCCEEDED(fr->SetPixelFormat(&fmt)) && IsEqualGUID(fmt, TD_BGRA) &&
+              SUCCEEDED(fr->WritePixels((UINT)h, (UINT)w * 4, (UINT)px.size(), px.data())) && SUCCEEDED(fr->Commit()) &&
+              SUCCEEDED(enc->Commit());
+    if (bag) bag->Release();
+    if (fr) fr->Release();
+    if (enc) enc->Release();
+    if (stm) stm->Release();
+    if (ok) ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!ok) DeleteFileW(tmp.c_str());
+    return ok;
+}
+static void td_writer(void) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IWICImagingFactory* fac = nullptr;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac));
+    int bad = 0;
+    for (;;) {
+        TdJob j;
+        {
+            std::unique_lock<std::mutex> lk(s_tdMu);
+            s_tdCv.wait(lk, [] { return !s_tdQ.empty(); });
+            j = std::move(s_tdQ.front());
+            s_tdQ.pop_front();
+            bool newer = false;                                            /* a newer index.txt waits: this one is old */
+            if (j.kind == 2) for (const TdJob& q : s_tdQ) newer = newer || q.kind == 2;
+            if (newer) continue;
+        }
+        bool ok = true;
+        if (j.kind == 0) {
+            for (size_t i = s_tdDir.size(); (i = j.path.find(L'\\', i)) != std::wstring::npos; i++)   /* the room's folder */
+                CreateDirectoryW(j.path.substr(0, i).c_str(), nullptr);
+            ok = td_png(fac, j.path, j.px, j.w, j.h);
+        } else if (j.kind == 1) {
+            DeleteFileW(j.path.c_str());
+        } else {
+            const std::wstring tmp = j.path + L".part";
+            FILE* f = _wfopen(tmp.c_str(), L"wb");
+            ok = f && fwrite(j.text.data(), 1, j.text.size(), f) == j.text.size();
+            if (f && fclose(f) != 0) ok = false;
+            ok = ok && MoveFileExW(tmp.c_str(), j.path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+            if (!ok) DeleteFileW(tmp.c_str());
+        }
+        if (!ok && bad++ < 4) std::fprintf(stderr, "texdump: cannot write %ls%c", j.path.c_str(), 10);
+    }
+}
+/* 01.12.2026: wanted - DC_TEX_DUMP=0/1 in the environment wins, else the menu's Export Game Textures (mods.texdump) */
+static int td_want(void) {
+    static int env = -2;
+    if (env == -2) { const char* e = getenv("DC_TEX_DUMP"); env = (e && *e) ? (*e == '0' ? 0 : 1) : -1; }
+    return env >= 0 ? env : (dc_cfg_extra("mods.texdump", 0.f) >= 0.5f ? 1 : 0);
+}
+/* the first time it is wanted: texdump\textures next to the game, the lines of earlier runs, the writer */
+static void td_ready(void) {
+    s_tdReady = -1;
+    wchar_t exe[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) { std::fprintf(stderr, "texdump: cannot find the game's folder%c", 10); return; }
+    std::wstring root(exe, n);
+    const size_t cut = root.find_last_of(L"\\/");
+    root.resize(cut == std::wstring::npos ? 0 : cut + 1);
+    root += L"texdump";
+    CreateDirectoryW(root.c_str(), nullptr);
+    CreateDirectoryW((root + L"\\textures").c_str(), nullptr);
+    s_tdDir = root + L"\\textures\\";
+    if (FILE* f = _wfopen((s_tdDir + L"index.txt").c_str(), L"rb")) {   /* the lines of earlier runs: nothing twice */
+        std::string text;
+        char buf[65536];
+        size_t k;
+        while ((k = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, k);
+        fclose(f);
+        s_td.read_index(text);
+    }
+    s_tdReady = 1;
+    std::thread(td_writer).detach();
+}
+static const unsigned short* td_vram(void) {     /* as trep_tri checks a key: the faces with their eyes and mouths whole */
+    const unsigned short* fo = dc_facehd_orig_vram();
+    return fo ? fo : sw_vram_base();
+}
+static void td_flush(void) {
+    const unsigned short* vr = td_vram();
+    auto key = [vr](uint64_t pg, const DcTdWin& w) {
+        return trep_key_vram(vr, (int)(pg >> 32), (int)(pg >> 16) & 0xFFFF, (int)pg & 0xFFFF, w.u0, w.v0, w.u1, w.v1);
+    };
+    auto free_ = [](const std::string& rel) { return GetFileAttributesW(td_path(rel).c_str()) == INVALID_FILE_ATTRIBUTES; };
+    const int rm = dc_room_effective();
+    std::string room = rm >= 0 ? dc_room_name(rm) : "";
+    for (char ch : room)
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_')) { room.clear(); break; }
+    if (room.empty()) room = "other";
+    std::vector<int> wrote, gone;
+    if (!s_td.flush(dc_tex_epoch_now(), s_tdFrame, room, key, free_, wrote, gone)) return;
+    {
+        std::lock_guard<std::mutex> lk(s_tdMu);
+        for (int i : wrote) {
+            const DcTdLine& l = s_td.lines[(size_t)i];
+            TdJob j;
+            j.path = td_path(l.rel);
+            j.w = l.w.u1 - l.w.u0 + 1;
+            j.h = l.w.v1 - l.w.v0 + 1;
+            dc_td_rgba(vr, (int)(l.page >> 32), (int)(l.page >> 16) & 0xFFFF, (int)l.page & 0xFFFF, l.w, j.px);
+            s_tdQ.push_back(std::move(j));
+        }
+        for (int i : gone)
+            if (s_td.lines[(size_t)i].ours) {                             /* a smaller window of this run: its file goes */
+                TdJob j;
+                j.kind = 1;
+                j.path = td_path(s_td.lines[(size_t)i].rel);
+                s_tdQ.push_back(std::move(j));
+            }
+        TdJob ix;
+        ix.kind = 2;
+        ix.path = s_tdDir + L"index.txt";
+        ix.text = s_td.index_text();
+        s_tdQ.push_back(std::move(ix));
+    }
+    s_tdCv.notify_one();
+    if (room != s_tdRoom) {
+        if (s_tdSaid) std::fprintf(stderr, "texdump: %d new picture(s) in %s; %d lines in index.txt%c", s_tdSaid, s_tdRoom.c_str(), s_td.alive(), 10);
+        s_tdSaid = 0;
+        s_tdRoom = room;
+        s_tdSaidAt = s_tdFrame;
+    }
+    s_tdSaid += (int)wrote.size();
+    if (s_tdSaid && s_tdFrame - s_tdSaidAt > 600) {
+        std::fprintf(stderr, "texdump: %d new picture(s) in %s; %d lines in index.txt%c", s_tdSaid, room.c_str(), s_td.alive(), 10);
+        s_tdSaid = 0;
+        s_tdSaidAt = s_tdFrame;
+    }
+}
+/* a textured polygon on its way to trep_tri: its window grows the windows of its page (dc_texdump.h). The first polygon of a
+ * frame asks whether the export is wanted (the menu, 01.12.2026 - on and off on the fly) and writes the windows that settled;
+ * switched off, it writes what is pending at once, settled or not */
+static void td_tri(const float* v) {
+    const uint32_t f = s_tdTick.load(std::memory_order_relaxed);
+    if (f != s_tdFrame) {
+        s_tdFrame = f;
+        const int want = td_want();
+        if (want && s_tdReady == 0) td_ready();
+        const int on = want && s_tdReady > 0;
+        if (on != s_tdOn) {
+            if (!on && !s_td.dirty.empty()) {
+                const uint32_t keep = s_td.settle;
+                s_td.settle = 0;
+                td_flush();
+                s_td.settle = keep;
+            }
+            std::fprintf(stderr, on ? "texdump: on - the textures the game draws go to %ls (%d lines in index.txt)%c"
+                                    : "texdump: off - %ls (%d lines in index.txt)%c", s_tdDir.c_str(), s_td.alive(), 10);
+            s_tdOn = on;
+        }
+        if (s_tdOn && !s_td.dirty.empty()) td_flush();
+    }
+    if (!s_tdOn) return;
+    const int flags = (int)v[11];
+    if (!(flags & 1) || (flags & (8 | 64 | 128 | 256 | 1024))) return;   /* as trep_tri: textured; not a copy of VRAM, a letter, a grate */
+    const int iy = (int)v[9], iz = (int)v[10];
+    if (((iy >> 10) & 31) || ((iz >> 10) & 31)) return;                 /* a texture window (repeat): the game takes no picture there */
+    float umin = v[2], umax = v[2], vmin = v[3], vmax = v[3];
+    for (int i = 1; i < 3; i++) {
+        const float u = v[i * VERT_FLOATS + 2], w = v[i * VERT_FLOATS + 3];
+        umin = u < umin ? u : umin; umax = u > umax ? u : umax; vmin = w < vmin ? w : vmin; vmax = w > vmax ? w : vmax;
+    }
+    DcTdWin t;
+    dc_td_span(umin, umax, &t.u0, &t.u1);
+    dc_td_span(vmin, vmax, &t.v0, &t.v1);
+    if (t.u0 == t.u1 && t.v0 == t.v1) return;                           /* one texel: a colour, not a picture */
+    const unsigned short* vr = td_vram();
+    auto key = [vr](uint64_t pg, const DcTdWin& w) {
+        return trep_key_vram(vr, (int)(pg >> 32), (int)(pg >> 16) & 0xFFFF, (int)pg & 0xFFFF, w.u0, w.v0, w.u1, w.v1);
+    };
+    s_td.tri(DcTexDump::page_of((int)v[8], iy & 0x3FF, iz & 0x1FF), t, dc_tex_epoch_now(), s_tdFrame, key);
+}
+
 static void trep_tri(const float* v, float* rv) {
     if (s_repOvSlot >= 0) {                                           /* 05.10 ночь (2): треугольник меша из mods */
         for (int i = 0; i < 3; i++) {
@@ -6542,6 +7244,38 @@ static void trep_tri(const float* v, float* rv) {
         return;
     }
     for (int i = 0; i < 3; i++) { rv[i * 4] = -1.f; rv[i * 4 + 1] = rv[i * 4 + 2] = rv[i * 4 + 3] = 0.f; }
+    /* 30.11.2026: THE POLYGON'S UV RECTANGLE for the texture filter without seams (dc_raster.frag, gfx.texfilter): the texels
+     * it can show, umin..umax / vmin..vmax (the far edge of a polygon is not drawn - its texel is the one before). Without a
+     * picture from mods its number and place are free: the number (a flat int in the shader, exact) carries
+     * -1 - (umin + 256 umax + 65536 vmin) - still below 0, "no picture"; the place's u carries vmax + 1 (0 - no rectangle),
+     * small enough to come through the interpolation whole.
+     * 30.11.2026: A BLIT (a screen, a picture, a video frame put into VRAM whole) - its rectangle in VRAM for the smooth 2D
+     * screens (gfx.screenfilter): -1 - (x0 + 1024 x1) in the number, y0 + 1 and y1 + 1 in the place's u and v */
+    if ((int)v[11] & (1 | 8)) {
+        float u0 = v[2], u1 = v[2], w0 = v[3], w1 = v[3];
+        for (int i = 1; i < 3; i++) {
+            const float u = v[i * VERT_FLOATS + 2], w = v[i * VERT_FLOATS + 3];
+            u0 = u < u0 ? u : u0; u1 = u > u1 ? u : u1; w0 = w < w0 ? w : w0; w1 = w > w1 ? w : w1;
+        }
+        auto lim = [](float lo, float hi, int top, int* a, int* b) {
+            int x = (int)floorf(lo + 0.01f), y = (int)ceilf(hi - 0.01f) - 1;
+            x = x < 0 ? 0 : x > top ? top : x;
+            y = y < x ? x : y > top ? top : y;
+            *a = x; *b = y;
+        };
+        int ua, ub, va, vb;
+        if ((int)v[11] & 8) {                                         /* a blit: VRAM coordinates */
+            lim(u0, u1, 1023, &ua, &ub); lim(w0, w1, 511, &va, &vb);
+            const float code = (float)(-1 - (ua + 1024 * ub));        /* exact: |code| <= 2^20 */
+            for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + va); rv[i * 4 + 2] = (float)(1 + vb); }
+        } else {                                                      /* a textured polygon: texels of its page */
+            lim(u0, u1, 255, &ua, &ub); lim(w0, w1, 255, &va, &vb);
+            const float code = (float)(-1 - (ua + 256 * ub + 65536 * va));   /* exact in a float: |code| <= 2^24 */
+            for (int i = 0; i < 3; i++) { rv[i * 4] = code; rv[i * 4 + 1] = (float)(1 + vb); }
+        }
+    }
+    if (s_tdOn || s_tdFrame != s_tdTick.load(std::memory_order_relaxed))   /* 01.12.2026: texdump - the game's textures */
+        td_tri(v);                                                    /* as PNG; off - asked once a frame (the menu) */
     if (s_trepOn < 0) trep_load_index();
     if (s_trepOn <= 0) return;
     const int flags = (int)v[11];
@@ -6586,7 +7320,8 @@ static void trep_tri(const float* v, float* rv) {
         if (r.state != 3) return;                                       /* ещё грузится — пока родная */
         trep_stat(7, v);                                                /* 01.11.2026: hd - нарисован картинкой из mods */
         const float W = (float)(r.u1 - r.u0 + 1), H = (float)(r.v1 - r.v0 + 1);
-        const float sl = (float)(r.slot + (dc_facehd_enabled() ? 4096 : 0));   /* 31.10.2026: +4096 - сверять с маской лиц */
+        const int mat = (r.nmap >= 0 || r.emap >= 0) ? trep_mat(idx) : 0;    /* 02.12.2026: the maps of its pack, 1..48 */
+        const float sl = (float)(r.slot + (dc_facehd_enabled() ? 4096 : 0) + 8192 * mat);   /* 31.10.2026: +4096 - сверять с маской лиц */
         for (int i = 0; i < 3; i++) {
             rv[i * 4] = sl;
             rv[i * 4 + 1] = (v[i * VERT_FLOATS + 2] - (float)r.u0) / W;
@@ -6614,6 +7349,18 @@ static bool trep_gpu_init(void) {
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sci.maxLod = 16.f;
+    /* 30.11.2026: ANISOTROPIC FILTERING. The camera over the shoulder sees the floor and the walls lengthwise, at a slant: the
+     * trilinear sample took the mip level of the longest side of the pixel's footprint - a picture from mods went blurry a
+     * metre from Regina. Now up to N samples along the footprint. DC_TEX_ANISO=<n> - at most n (default 16, or the card's
+     * limit); 0 or 1 - none, as before. 01.12.2026: without the variable - the menu (GRAPHICS > Experimental, gfx.aniso in
+     * dc_user.cfg); the sampler is made once, so a change there takes effect after a restart */
+    {
+        const char* e = getenv("DC_TEX_ANISO");
+        float an = (e && *e) ? (float)atof(e) : dc_cfg_extra("gfx.aniso", 16.f);
+        if (an > g_vk_aniso_max) an = g_vk_aniso_max;
+        if (an > 1.f) { sci.anisotropyEnable = VK_TRUE; sci.maxAnisotropy = an; }
+        std::fprintf(stderr, "mods: textures - anisotropic filtering %s%.0fx%c", an > 1.f ? "" : "off, ", an > 1.f ? an : 1.f, 10);
+    }
     if (vkCreateSampler(C->device, &sci, nullptr, &s_trepSamp) != VK_SUCCESS) return false;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;     /* 05.10 ночь (2): меши */
     if (vkCreateSampler(C->device, &sci, nullptr, &s_trepSampRep) != VK_SUCCESS) s_trepSampRep = VK_NULL_HANDLE;
@@ -6723,21 +7470,12 @@ static uint64_t trep_budget(void) {
     } else mb = hs / 3.0;
     return mb > 64.0 ? (uint64_t)(mb * 1048576.0) : (64ull << 20);
 }
-/* картинка вдвое меньше (среднее 2x2, как мипы); false - уже не больше 64 точек */
+/* the picture twice smaller; false - already not over 64 texels. 30.11.2026: its mip levels are made (dc_texmip.h) - level 0
+ * goes, level 1 becomes it (before: a 2x2 average of the stored numbers, as the blit did) */
 static bool trep_halve(TRep& r) {
-    if (r.rgba.empty() || (r.w <= 64 && r.h <= 64)) return false;
-    const int w2 = r.w > 1 ? r.w / 2 : 1, h2 = r.h > 1 ? r.h / 2 : 1;
-    std::vector<uint8_t> o((size_t)w2 * h2 * 4);
-    for (int y = 0; y < h2; y++) {
-        const uint8_t* a = &r.rgba[(size_t)std::min(2 * y, r.h - 1) * (size_t)r.w * 4];
-        const uint8_t* b = &r.rgba[(size_t)std::min(2 * y + 1, r.h - 1) * (size_t)r.w * 4];
-        uint8_t* d = &o[(size_t)y * (size_t)w2 * 4];
-        for (int x = 0; x < w2; x++) {
-            const int x0 = std::min(2 * x, r.w - 1) * 4, x1 = std::min(2 * x + 1, r.w - 1) * 4;
-            for (int c = 0; c < 4; c++) d[x * 4 + c] = (uint8_t)((a[x0 + c] + a[x1 + c] + b[x0 + c] + b[x1 + c] + 2) >> 2);
-        }
-    }
-    r.rgba.swap(o); r.w = w2; r.h = h2; r.down++;
+    if (r.rgba.empty() || (r.w <= 64 && r.h <= 64) || r.rgba.size() != dc_mip_bytes(r.w, r.h)) return false;
+    std::vector<uint8_t>(r.rgba.begin() + (ptrdiff_t)((size_t)r.w * r.h * 4), r.rgba.end()).swap(r.rgba);
+    r.w = r.w > 1 ? r.w / 2 : 1; r.h = r.h > 1 ? r.h / 2 : 1; r.down++;
     s_trepHalved++;
     return true;
 }
@@ -6769,6 +7507,13 @@ static void trep_frame_prepare(void) {
         if (r.state == 5) { if (s_trepTick - r.wait >= 120) { r.state = 0; r.wait = 0; } continue; }   /* 01.11.2026: отдохнула */
         if (r.state != 2) continue;
         if (lru && upMB && !s_trepUpload.empty() && upBytes >= ((uint64_t)upMB << 20)) continue;   /* остальные - в следующих кадрах */
+        /* 30.11.2026: pixels without mip levels (the colour of a model's material, dcvk_rep_tex_add) - the levels here; any other
+         * size is not a picture */
+        if (r.rgba.size() == (size_t)r.w * r.h * 4 && dc_mip_levels(r.w, r.h) > 1) dc_mip_chain(r.rgba, r.w, r.h, r.tp != 0xFFFF);
+        if (r.rgba.size() != dc_mip_bytes(r.w, r.h)) {
+            r.state = -1; std::fprintf(stderr, "mods: texture %ls - its pixels are not a %dx%d picture%c", r.path.c_str(), r.w, r.h, 10);
+            continue;
+        }
         trep_release(r);                                /* 06.10.2026: перечитана — прежний образ уходит, место остаётся */
         if (r.slot < 0 && s_trepSlots >= s_trepCap && s_trepFreeSlots.empty()) {
             if (!lru) {
@@ -6790,7 +7535,7 @@ static void trep_frame_prepare(void) {
             ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R8G8B8A8_UNORM;
             ici.extent = { (uint32_t)r.w, (uint32_t)r.h, 1 };
             ici.mipLevels = (uint32_t)mips; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT; ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-            ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;   /* 30.11.2026: no blits - not a source */
             ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             if (vkCreateImage(C->device, &ici, nullptr, &r.img) != VK_SUCCESS) {   /* больше, чем берёт карта, - вдвое меньше */
                 r.img = VK_NULL_HANDLE;
@@ -6865,9 +7610,25 @@ static void trep_frame_prepare(void) {
                      "made smaller %d, waiting now %d%c", on, (unsigned)(s_trepBytes >> 20), (unsigned)((budget ? budget : trep_budget()) >> 20),
                      s_trepSlots - (int)s_trepFreeSlots.size(), (int)s_trepCap, s_trepEvicted, s_trepHalved, waitNow, 10);
     }
+    /* 02.12.2026 MAPS OF PACKS: the material table for the shader (mtab) - each material's normal map and glow map, their places + 1
+     * when on the video card (a map still on the way - 0: the picture shows the relief from its brightness meanwhile) */
+    if (s_shUboMap) {
+        for (int m = 1; m <= TREP_MATS; m++) {
+            float n = 0.f, e = 0.f;
+            const int o = s_matInit ? s_matOwner[m] : -1;
+            if (o >= 0 && (size_t)o < s_trep.size()) {
+                const TRep& p = s_trep[(size_t)o];
+                if (p.nmap >= 0 && s_trep[(size_t)p.nmap].state == 3) n = (float)(s_trep[(size_t)p.nmap].slot + 1);
+                if (p.emap >= 0 && s_trep[(size_t)p.emap].state == 3) e = (float)(s_trep[(size_t)p.emap].slot + 1);
+            }
+            s_shUboMap[SH_UBO_MAT + (m - 1) * 2] = n;
+            s_shUboMap[SH_UBO_MAT + (m - 1) * 2 + 1] = e;
+        }
+    }
 }
 
-/* в командах кадра до прохода: промежуточный буфер → мип 0, остальные мипы — уменьшением, всё — в SHADER_READ_ONLY */
+/* in the frame's commands before the pass: the staging buffer -> every mip level (30.11.2026: the levels come ready from the
+ * decode thread, dc_texmip.h - copies, no blits), all of it to SHADER_READ_ONLY */
 static void trep_frame_upload(VkCommandBuffer cmd) {
     for (int idx : s_trepUpload) {
         TRep& r = s_trep[idx];
@@ -6877,39 +7638,20 @@ static void trep_frame_upload(VkCommandBuffer cmd) {
         b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)r.mips, 0, 1 };
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-        VkBufferImageCopy bic{};
-        bic.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        bic.imageExtent = { (uint32_t)r.w, (uint32_t)r.h, 1 };
-        vkCmdCopyBufferToImage(cmd, r.stage, r.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic);
-        int mw = r.w, mh = r.h;
-        for (int m = 1; m < r.mips; m++) {
-            VkImageMemoryBarrier s = b;
-            s.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)(m - 1), 1, 0, 1 };
-            s.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; s.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            s.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; s.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &s);
-            const int nw = mw > 1 ? mw / 2 : 1, nh = mh > 1 ? mh / 2 : 1;
-            VkImageBlit bl{};
-            bl.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)(m - 1), 0, 1 };
-            bl.srcOffsets[1] = { mw, mh, 1 };
-            bl.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)m, 0, 1 };
-            bl.dstOffsets[1] = { nw, nh, 1 };
-            vkCmdBlitImage(cmd, r.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, r.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR);
-            mw = nw; mh = nh;
+        VkBufferImageCopy bic[32]{};                    /* a side up to 8192 - 14 levels */
+        const int nm = r.mips < 32 ? r.mips : 32;
+        VkDeviceSize off = 0;
+        for (int m = 0, mw = r.w, mh = r.h; m < nm; m++) {
+            bic[m].bufferOffset = off;
+            bic[m].imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)m, 0, 1 };
+            bic[m].imageExtent = { (uint32_t)mw, (uint32_t)mh, 1 };
+            off += (VkDeviceSize)mw * (VkDeviceSize)mh * 4;
+            mw = mw > 1 ? mw / 2 : 1; mh = mh > 1 ? mh / 2 : 1;
         }
-        VkImageMemoryBarrier f[2];
-        f[0] = b; f[1] = b;
-        f[0].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)(r.mips - 1), 0, 1 };
-        f[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        f[1].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)(r.mips - 1), 1, 0, 1 };
-        f[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        for (auto& x : f) {
-            x.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            x.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
-            x.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        }
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
-                             r.mips > 1 ? 2 : 1, r.mips > 1 ? f : &f[1]);
+        vkCmdCopyBufferToImage(cmd, r.stage, r.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)nm, bic);
+        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
         s_trepFree.push_back({ r.stage, r.smem });
         r.stage = VK_NULL_HANDLE; r.smem = VK_NULL_HANDLE;
         r.state = 3;
@@ -7367,7 +8109,9 @@ extern "C" void dcvk_prepare_all(void) {
     const int pok = postObjects();
     const int vok = pok ? volObjects() : 0;
     const int aok = (pok && s_ppAA) ? aaObjects(s_ppAA) : 0;   /* 25.10.2026: сглаживание выбранного режима */
+    if (pok && cas_strength() > 0.001f) aaObjects(4);          /* 30.11.2026: and the sharpening (CAS) */
     int lok = 0;
+    const int bok = fxok ? bgObjects() : 0;                     /* 02.12.2026: the halo and the colour presets */
     if (fxok) {                                                 /* гладкая луна (mpfEnsure) и тени без зерна (spfEnsure) */
         VkShaderModule pvs = loadSpv("dc_post.vert.spv");
         if (pvs) {
@@ -7390,10 +8134,10 @@ extern "C" void dcvk_prepare_all(void) {
     QueryPerformanceCounter(&t2);
     ptvk_gpu_unlock();
     if (s_pcNew) { s_pcNew = 0; pc_write_now(); }               /* не ждать первых кадров: кэш на диске сразу */
-    std::fprintf(stderr, "shaders: prepared - MSAA %dx%s, glow and reflections %s, SSAO %s, haze %s, AA filter %s, moon and shadows %d of 4;"
-                         " %d pipelines, %.0f ms (MSAA and glow %.0f ms)%c",
+    std::fprintf(stderr, "shaders: prepared - MSAA %dx%s, glow and reflections %s, halo and colour %s, SSAO %s, haze %s, AA filter %s,"
+                         " moon and shadows %d of 4; %d pipelines, %.0f ms (MSAA and glow %.0f ms)%c",
                  want, (want > 1 && s_msPrewarm.load() == 2) ? " into the cache" : (want > 1 ? " (no cache - at its first frame)" : " (off)"),
-                 fxok ? "ok" : "FAILED", pok ? "ok" : "FAILED", vok ? "ok" : "FAILED",
+                 fxok ? "ok" : "FAILED", bok ? "ok" : "FAILED", pok ? "ok" : "FAILED", vok ? "ok" : "FAILED",
                  !s_ppAA ? "off" : aok ? PP_AA_NAME[s_ppAA] : "FAILED", lok, s_vkpN - n0,
                  (double)(t2.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart,
                  (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
@@ -8942,6 +9686,102 @@ static void glint_ubo_update(void) {
     }
     s_shUboMap[456] = x; s_shUboMap[457] = y; s_shUboMap[458] = z; s_shUboMap[459] = wid;
 }
+/* 03.12.2026: CHARACTERS ON THE FLOOR - for the contact shadows and the rim light (dc_raster.frag), and the depth haze's
+ * colour. From this frame's own vertices: the characters' (F_ACTOR / F_CHAR, not half-transparent, with depth - the rule of the
+ * lamps' occluders) in the view space of frame A, against the floor plane of pt_renderer.c dc_refl_frame (the room's up turned
+ * to the camera; it is there in every frame of a live room - with or without the lamps' shadows, so on the Steam Deck too).
+ * Characters: groups by distance along the floor (1200 units - another one); a group's feet - its vertices up to 250 units above
+ * its lowest one; their mean and spread along the floor -> an ellipse on the group's own floor (twice the spread + 150 units,
+ * up to 1500). The haze's colour: the mean vertex light of the room's 3D vertices (128 - as lit by the game) x 40, a little
+ * cool, followed slowly (a cut does not flash it). Up to CS_MAX characters; frames without a world - none. */
+static float s_atmCol[3] = { -1.f, -1.f, -1.f };
+static int s_csView = 0;    /* the view point for the frame (the push of s_shWp, dc_raster.vert needView); 05.12.2026: frames of the world */
+static void cs_build(int world) {
+    float* U = s_shUboMap + SH_UBO_CS;
+    U[3] = 0.f;
+    if (!world || !s_vmap || s_nverts <= 0) return;
+    int dox = 0, doy = 0; gpu_get_draw_offset(&dox, &doy);
+    const float ox = g_pt_proj_ofx + (float)dox, oy = g_pt_proj_ofy + (float)doy, H = g_pt_proj_h, Hs = H * dc_ws_sq();
+    if (H < 1.f || Hs < 1.f) return;
+    const int haveFloor = s_rfPlaneOk && (s_rfPlane[0] * s_rfPlane[0] + s_rfPlane[1] * s_rfPlane[1] + s_rfPlane[2] * s_rfPlane[2]) > 0.5f;
+    const float n[3] = { s_rfPlane[0], s_rfPlane[1], s_rfPlane[2] }, d0 = s_rfPlane[3];
+    float e1[3] = { 1.f, 0.f, 0.f };
+    if (haveFloor) {                                  /* the floor's axes: x of the view (or y) without its share along n */
+        const float a[3] = { fabsf(n[0]) < 0.9f ? 1.f : 0.f, fabsf(n[0]) < 0.9f ? 0.f : 1.f, 0.f };
+        const float k = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+        for (int i = 0; i < 3; i++) e1[i] = a[i] - n[i] * k;
+        const float l = sqrtf(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
+        for (int i = 0; i < 3; i++) e1[i] /= l;
+    }
+    const float e2[3] = { n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0] };
+    struct Grp { double sa, sb; long cnt; float hmin; double la, lb, laa, lbb, lab; long lc; } g[CS_MAX];
+    int ng = 0;
+    double cr = 0.0, cg = 0.0, cb = 0.0; long cn = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < s_nverts; i++) {
+            const float* v = s_vmap + (size_t)i * VERT_FLOATS;
+            const float w = v[12];
+            if (w < 1.5f) continue;
+            const int fl = (int)(v[11] + 0.5f);
+            const int chr = (fl & (16 | 8388608)) != 0 && (fl & 2) == 0;
+            if (!chr) {
+                if (pass == 0 && (fl & 8) == 0) { cr += v[4]; cg += v[5]; cb += v[6]; cn++; }
+                continue;
+            }
+            if (!haveFloor) continue;
+            const float p[3] = { (v[0] - ox) * w / Hs, (v[1] - oy) * w / H, w };
+            const float a = p[0] * e1[0] + p[1] * e1[1] + p[2] * e1[2], b = p[0] * e2[0] + p[1] * e2[1] + p[2] * e2[2];
+            const float h = p[0] * n[0] + p[1] * n[1] + p[2] * n[2] - d0;
+            int best = -1; float bd = 0.f;
+            for (int c = 0; c < ng; c++) {
+                const float da = a - (float)(g[c].sa / (double)g[c].cnt), db = b - (float)(g[c].sb / (double)g[c].cnt);
+                const float dd = da * da + db * db;
+                if (best < 0 || dd < bd) { best = c; bd = dd; }
+            }
+            if (pass == 0) {
+                if (best < 0 || (bd > 1200.f * 1200.f && ng < CS_MAX)) {
+                    best = ng++;
+                    g[best].sa = g[best].sb = 0.0; g[best].cnt = 0; g[best].hmin = h;
+                    g[best].la = g[best].lb = g[best].laa = g[best].lbb = g[best].lab = 0.0; g[best].lc = 0;
+                }
+                g[best].sa += a; g[best].sb += b; g[best].cnt++;
+                if (h < g[best].hmin) g[best].hmin = h;
+            } else if (best >= 0 && h < g[best].hmin + 250.f) {
+                Grp& G = g[best];
+                G.la += a; G.lb += b; G.laa += (double)a * a; G.lbb += (double)b * b; G.lab += (double)a * b; G.lc++;
+            }
+        }
+    if (cn > 0) {                                     /* the haze's colour: the room's own light, followed slowly */
+        const float tgt[3] = { (float)(cr / cn) / 128.f * 40.f * 0.92f, (float)(cg / cn) / 128.f * 40.f * 0.96f,
+                               (float)(cb / cn) / 128.f * 40.f * 1.10f };
+        for (int k = 0; k < 3; k++) {
+            const float t = tgt[k] < 0.f ? 0.f : tgt[k] > 120.f ? 120.f : tgt[k];
+            s_atmCol[k] = s_atmCol[k] < 0.f ? t : s_atmCol[k] + (t - s_atmCol[k]) * 0.08f;
+        }
+    }
+    int out = 0;
+    for (int c = 0; c < ng && out < CS_MAX; c++) {
+        const Grp& G = g[c];
+        if (G.lc < 3) continue;
+        const double ma = G.la / G.lc, mb = G.lb / G.lc;
+        const double caa = G.laa / G.lc - ma * ma, cbb = G.lbb / G.lc - mb * mb, cab = G.lab / G.lc - ma * mb;
+        const double th = 0.5 * atan2(2.0 * cab, caa - cbb);
+        const double tr = caa + cbb, df = sqrt((caa - cbb) * (caa - cbb) + 4.0 * cab * cab);
+        const double l1 = 0.5 * (tr + df), l2 = 0.5 * (tr - df);
+        float r1 = 2.f * (float)sqrt(l1 > 0.0 ? l1 : 0.0) + 150.f, r2 = 2.f * (float)sqrt(l2 > 0.0 ? l2 : 0.0) + 150.f;
+        if (r1 > 1500.f) r1 = 1500.f;
+        if (r2 > 1500.f) r2 = 1500.f;
+        const float ct = (float)cos(th), st = (float)sin(th), hh = d0 + G.hmin;
+        float* o = U + 4 + out * 8;
+        for (int k = 0; k < 3; k++) {
+            o[k] = e1[k] * (float)ma + e2[k] * (float)mb + n[k] * hh;   /* the middle of the feet, on their floor */
+            o[4 + k] = e1[k] * ct + e2[k] * st;                         /* the ellipse's first axis */
+        }
+        o[3] = r1; o[7] = r2;
+        out++;
+    }
+    U[0] = n[0]; U[1] = n[1]; U[2] = n[2]; U[3] = (float)out;
+}
 static int s_carryMesh = 0;   /* 29.10.2026 (async, разбор): кадр A перенёс меш мода из комнаты прошлого показа - он и кадры B после него синхронно */
 static unsigned s_dithcPend = 0;     /* 31.10.2026: места карты решётки, чьи блоки ещё не скопированы в текстуру VRAM */
 static int s_fhPend = 0, s_fhRect[4]; /* 31.10.2026: прямоугольник маски лиц (x, y, w, h в словах), ещё не скопированный */
@@ -9348,6 +10188,10 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int glowFrame = fxWorld && (s_pp[PP_GL_ON] > 0.5f || fxDbg == 1) && fxEnsure();
     const int reflFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_RF_ON] > 0.5f && s_rfPlaneOk && fxEnsure();
     s_fxGlowFrame = glowFrame; s_fxReflFrame = reflFrame;
+    /* 02.12.2026: the halo around bright lights and the colour of the picture - frames of the world, as the glow (bg_*) */
+    const int bloomFrame = fxWorld && bloom_wanted() && fxEnsure() && bgEnsure();
+    const int gradeFrame = fxWorld && grade_wanted() && fxEnsure() && bgEnsure();
+    s_haloA.ok = 0;                                  /* 04.12.2026: this frame's halo - after its blur (fx_glow_post) */
     /* 25.09 ночь: блики материалов — кадр мира, материалы включены (dc_raster.frag «БЛИКИ МАТЕРИАЛОВ») */
     const int specFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_SP_ON] > 0.5f;
     /* 27.09: объёмный свет у ламп — кадр мира, не в родном режиме; глубина — проход 1 SSAO (при выключенном SSAO он идёт
@@ -9356,7 +10200,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 25.10.2026: FXAA / SMAA / CMAA2 - кадр мира без MSAA; маска в альфе бережёт от них интерфейс и текст */
     const int aaMode = aa_frame(msN, ppWorld, w, h);
     s_ppAAFrame = aaMode != 0;
-    const int maskFrame = aoFrame || volFrame || aaMode;
+    const int casFrame = cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too */
+    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame;   /* 02.12.2026: they read it too */
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
         /* 29.09 поздно: rfc.x/.y (были не заняты) — время и сила мигания текстуры, выделенной в приложении («Найти в игре»,
@@ -9385,6 +10230,53 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         s_shUboMap[436] = mr ? s_pp[PP_SP_MMATTE] : 0.f; s_shUboMap[437] = mr ? s_pp[PP_SP_MBUMP] : 0.f;
         s_shUboMap[438] = mr ? s_pp[PP_SP_MRUST] : 0.f;  s_shUboMap[439] = mr ? s_pp[PP_SP_MGRAIN] : 0.f;
     }
+    /* 02.12.2026: THE RELIEF OF EVERY SURFACE (dc_raster.frag texRelief, rlf 460..463): strength from the texels' brightness -
+     * Modern Options > Graphics > Experimental > Surface Relief (gfx.relief, 0 - off; DC_RELIEF=<0..1> wins), how much of it the
+     * lamps' share of the room's light shows (DC_RELIEF_LAMPS, 1), strength of the glow maps of packs (DC_GLOWMAP, 1), maps of
+     * packs on (Maps from Packs, mods.maps; DC_MODS_MAPS) */
+    if (s_shUboMap) {
+        static float eRel = -2.f, eLamp = -2.f, eGlow = -2.f;
+        if (eRel == -2.f) {
+            const char* e = getenv("DC_RELIEF"); eRel = (e && *e) ? (float)atof(e) : -1.f;
+            e = getenv("DC_RELIEF_LAMPS"); eLamp = (e && *e) ? (float)atof(e) : -1.f;
+            e = getenv("DC_GLOWMAP"); eGlow = (e && *e) ? (float)atof(e) : -1.f;
+        }
+        /* 05.12.2026 (review of the changes): the relief, the detail, the contact shadows, the rim light and the haze - only in a frame
+         * of the world, as the glow and the reflections (fxWorld); in a frame of 3D that is not one (the puzzle on a monitor, a copy
+         * of the frame, mode O without our graphics - DC_ORIG_GFX=0) they are 0. Before they were there in every frame, and such a
+         * frame did not push the view point (with the lamps' shadows off): the shader divided by 0 - the haze over all of its 3D at
+         * full strength, the rim light over the characters whole, or NaN (dc_raster.vert needView) */
+        const float rel = eRel >= 0.f ? eRel : dc_cfg_extra("gfx.relief", 0.5f);
+        s_shUboMap[460] = (!fxWorld || rel < 0.f) ? 0.f : rel > 1.f ? 1.f : rel;
+        s_shUboMap[461] = eLamp >= 0.f ? eLamp : 1.f;
+        s_shUboMap[462] = eGlow >= 0.f ? eGlow : 1.f;
+        s_shUboMap[463] = trep_maps_on() ? 1.f : 0.f;
+        /* 03.12.2026: close-up detail - a fine grain of the material where a texel covers several pixels (Close-Up Detail,
+         * gfx.detail, 0 - off; DC_DETAIL=<0..1> wins) */
+        static float eDtl = -2.f;
+        if (eDtl == -2.f) { const char* e = getenv("DC_DETAIL"); eDtl = (e && *e) ? (float)atof(e) : -1.f; }
+        const float dtl = eDtl >= 0.f ? eDtl : dc_cfg_extra("gfx.detail", 0.5f);
+        s_shUboMap[SH_UBO_DTL] = (!fxWorld || dtl < 0.f) ? 0.f : dtl > 1.f ? 1.f : dtl;
+        /* 03.12.2026: contact shadows, the characters' rim light, the depth haze (GRAPHICS > Experimental: Contact Shadows,
+         * Rim Light, Depth Haze; DC_CONTACT, DC_RIM, DC_DEPTHFOG win) - the characters and the haze's colour (cs_build) */
+        static float eCs = -2.f, eRim = -2.f, eFog = -2.f;
+        const float cst = env_or_cfg(&eCs, "DC_CONTACT", "gfx.contact", 0.6f, 0.f, 1.f);
+        const float rim = env_or_cfg(&eRim, "DC_RIM", "gfx.rim", 0.4f, 0.f, 1.f);
+        const float fog = env_or_cfg(&eFog, "DC_DEPTHFOG", "gfx.depthfog", 0.4f, 0.f, 1.f);
+        s_shUboMap[SH_UBO_DTL + 1] = fxWorld ? cst : 0.f;
+        s_shUboMap[SH_UBO_DTL + 2] = fxWorld ? rim : 0.f;
+        s_shUboMap[SH_UBO_DTL + 3] = fxWorld ? fog : 0.f;
+        cs_build(fxWorld && (cst > 0.f || rim > 0.f || fog > 0.f));
+        s_shUboMap[SH_UBO_ATM + 0] = s_atmCol[0] < 0.f ? 30.f : s_atmCol[0];
+        s_shUboMap[SH_UBO_ATM + 1] = s_atmCol[1] < 0.f ? 32.f : s_atmCol[1];
+        s_shUboMap[SH_UBO_ATM + 2] = s_atmCol[2] < 0.f ? 38.f : s_atmCol[2];
+        s_shUboMap[SH_UBO_ATM + 3] = 3000.f;
+        /* 05.12.2026 (review): the view point in every frame of the world - the relief, the detail and the dither read it too, and
+         * they went out with the shadows, Materials, contact shadows, rim and haze all off (dc_raster.vert takes the point when the
+         * frame gave it). In the frames that the frames between the ticks draw anew (s_wsnap.world: frame B always has it, in mode
+         * O without our graphics too) - or the dither and the glass would blink between the two. s_prev_no3d is this frame's here */
+        s_csView = !s_prev_no3d && !s_flat_frame && !s_frameCopy && !s_prev_copyflat && !s_mon_frame && g_pt_proj_h > 0.f;
+    }
     /* 25.09 ночь: луна гладкой тенью — объекты собираются до записи команд (создание ждёт простоя GPU) */
     const int mpfFrame = s_shOk && s_shN > 0 && s_mpfWant && s_shUboMap && s_shUboMap[115] >= 0.f
                          && (int)(s_shUboMap[115] + 0.5f) < s_shN && mpfEnsure();
@@ -9395,10 +10287,11 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const VkPipeline  BG = (msN > 1) ? s_bgPipeMS : s_bgPipe;
 
     trep_frame_prepare();     /* 05.10: образы текстур PNG из mods, декодированных к этому кадру (до записи команд) */
+    s_tdTick.fetch_add(1, std::memory_order_relaxed);   /* 01.12.2026: texdump - a frame; its windows are written on the emulation thread (td_tri) */
     cmdBegin();
     pp_ts_reset();
     pp_ts(3);                 /* 09.10: начало кадра на GPU (DC_VK_STAGES) */
-    if (glowFrame || reflFrame) fx_init_layouts();
+    if (glowFrame || reflFrame || bloomFrame) fx_init_layouts();   /* 02.12.2026: the halo writes into E */
     if (s_mpfOk > 0) mpf_init_layouts();
     if (s_spfOk > 0) spf_init_layouts();
 
@@ -9491,7 +10384,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * экрана: тень ложилась мимо, хотя карта была верной. */
     const int glLightFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_GL_LON] > 0.5f;   /* 25.09 поздно: свет от светящихся текстур */
     if (s_shUboMap) gl_set_count(0);
-    if ((s_shOk && s_shN > 0) || s_flOn || glowFrame || reflFrame || glLightFrame || specFrame) {   /* 25.09: видовая точка нужна и вспышке, свечению, отражению, бликам */
+    if ((s_shOk && s_shN > 0) || s_flOn || glowFrame || reflFrame || glLightFrame || specFrame || s_csView) {   /* 25.09: видовая точка нужна и вспышке, свечению, отражению, бликам; 03.12.2026: и теням под ногами, контуру, дымке */
         int dox = 0, doy = 0; gpu_get_draw_offset(&dox, &doy);
         { static int fd = -1; static long nf = 0;       /* DC_SHCAM_DBG=1: сдвиг рисования против вершин кадра */
           if (fd < 0) { const char* e = getenv("DC_SHCAM_DBG"); fd = (e && *e == '1') ? 1 : 0; }
@@ -9651,7 +10544,6 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* DuckStation-style true colour: full 8-bit shading, no ordered dither,
      * no 5-bit quantization. DC_TRUE_COLOR=0 restores the native look. */
     static int s_true_color = -1;
-    static int s_tex_filter = -1;
     if (s_true_color < 0) {
         const char* e = getenv("DC_TRUE_COLOR");
         s_true_color = (e && *e == '0') ? 0 : 1;
@@ -9662,9 +10554,10 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
          * restores the native point sampling. */
         /* Bilinear filtering came AFTER the reference state — native point
          * sampling is the console behaviour. DC_TEX_FILTER=1 re-enables. */
-        e = getenv("DC_TEX_FILTER");
-        s_tex_filter = (e && *e == '1') ? 1 : 0;
     }
+    /* 30.11.2026: the filter is on by default now, without seams, with its crispness - gfx.texfilter / gfx.texsharp in
+     * dc_user.cfg (tex_filter_on, tex_sharp_level); asked each frame */
+    const int s_tex_filter = tex_filter_on(), s_tex_sharp = s_tex_filter ? tex_sharp_level() : 0;
     /* DC_DBG_PRIM=1: primitive-ID false colouring (flat unique colour per
      * polygon, no textures/blending) — dropped polygons read as background
      * holes, frame-to-frame diffs count them exactly. */
@@ -9731,9 +10624,28 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * (dc_raster.frag texelUV). DC_UV_SNAP=0 — как было. */
     static int s_uv_snap = -1;
     if (s_uv_snap < 0) { const char* e = getenv("DC_UV_SNAP"); s_uv_snap = (e && *e == '0') ? 0 : 1; }
+    /* 30.11.2026: bit 512 - dither of one step of the target on what went through the light (dc_raster.frag dither8: no bands
+     * in the gradients of light and shade in the dark), DC_DITHER=0 - none; bit 1024 - added light (moon, flashes, light of
+     * the glowing textures) rolls off softly instead of stopping at 255 (lightAdd), DC_LIGHT_SOFT=0 - as before */
+    /* 01.12.2026: the four switches here are in the menu now (gfx.dither, gfx.lightsoft, gfx.aolit, gfx.texfar - cfg_switch,
+     * read every frame); the environment's DC_* still win */
+    static int e_dither = -2, e_lsoft = -2, e_aolit = -2, e_texfar = -2, e_texedge = -2;
+    const int s_dither = cfg_switch(&e_dither, "DC_DITHER", "gfx.dither");
+    const int s_lsoft = cfg_switch(&e_lsoft, "DC_LIGHT_SOFT", "gfx.lightsoft");
+    /* 30.11.2026 (3): bit 32768 - smooth 2D screens and videos, bits 16..19 their crispness (screen_filter_on; the background
+     * pass gets the same word); bit 1048576 - SSAO only on the room's light, not on the light added on top (DC_AO_LIT=0 - on
+     * all of the pixel, as before); bit 2097152 - far away several taps along the pixel's footprint (DC_TEX_FAR=0 - one) */
+    const int s_aolit = cfg_switch(&e_aolit, "DC_AO_LIT", "gfx.aolit");
+    const int s_texfar = cfg_switch(&e_texfar, "DC_TEX_FAR", "gfx.texfar");
+    /* 03.12.2026: bit 4194304 - smooth outlines: close up the blend of the game's textures and of the 2D screens follows the
+     * diagonals of the picture (dc_edge_common.glsl; the background pass gets the same word), DC_TEX_EDGE=0 - the plain blend */
+    const int s_texedge = cfg_switch(&e_texedge, "DC_TEX_EDGE", "gfx.texedge");
+    const int s_scr_filter = screen_filter_on(), s_scr_sharp = s_scr_filter ? screen_sharp_level() : 0;
     float pc[8] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH,
                     0.f, body_fade, s_fade_cell,
-                    (float)(s_true_color + 2 * s_tex_filter + 4 * s_dbg_prim + 64 * s_uv_snap) };
+                    (float)(s_true_color + 2 * s_tex_filter + 4 * s_dbg_prim + 64 * s_uv_snap + 512 * s_dither + 1024 * s_lsoft +
+                            2048 * s_tex_sharp + 32768 * s_scr_filter + 65536 * s_scr_sharp + 1048576 * s_aolit +
+                            2097152 * s_texfar + 4194304 * s_texedge) };
     /* Background pass: blit the back buffer (the just-composed current
      * frame) as the base image so uploaded/copied content the prim stream
      * never carries (menu image, HUD panels) appears. Opaque untextured
@@ -10269,7 +11181,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * точку для теней. Обычный кадр этот блок обнуляет (его заполняет только
      * кадр B), поэтому ставим их следом. Сами лампы лежат в блоке ShadowUBO.
      * 19.10.2026: и свету светящихся текстур, и бликам - видовая точка им тоже нужна (dc_raster.vert needView) */
-    if ((s_shOk && s_shN > 0) || s_flOn || reflFrame || glLightFrame || specFrame) {
+    if ((s_shOk && s_shN > 0) || s_flOn || reflFrame || glLightFrame || specFrame || s_csView) {   /* 03.12.2026: s_csView */
         vkCmdPushConstants(s_cmd, s_plLay, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            112, 16, s_shWp);
     }
@@ -10382,9 +11294,15 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: цвет - TRANSFER_SRC, глубина - DEPTH_STENCIL_ATTACHMENT */
     pp_ts(1);
-    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
+    if (bloomFrame || gradeFrame) {                  /* 02.12.2026: halo and colour - from a copy of the frame, while the mask is there */
+        bg_copy(w, h);
+        if (bloomFrame) bloom_run(w, h, glowFrame);
+        if (gradeFrame) grade_run(w, h, aoFrame || volFrame);
+    }
     pp_ts(13);
-    if (glowFrame || volFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
+    if (glowFrame || volFrame || bloomFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
     else s_veilN = 0;
     if (!aoFrame) { pp_ts(10); pp_ts(11); pp_ts(12); }   /* 09.10 (2): метки SSAO есть в каждом кадре (DC_VK_STAGES) */
     if (aoFrame) {                                   /* 25.09: затенение углов — по готовому кадру */
@@ -10400,7 +11318,9 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                                g_pt_proj_h * dc_ws_sq() };
         pp_zonly(w, h, msN, viewA, wpA);
     }
-    if (glowFrame || (reflFrame && fxDbg == 2)) fx_glow_post(w, h, glowFrame, fxDbg);   /* 25.09 вечер: свечение — после SSAO */
+    if (glowFrame || bloomFrame || (reflFrame && fxDbg == 2))                    /* 25.09 вечер: свечение — после SSAO */
+        fx_glow_post(w, h, glowFrame, bloomFrame, fxDbg, bloomFrame && !aoFrame && !volFrame);   /* 02.12.2026: the mask - to 1 */
+    if (bloomFrame && !glowFrame && !fxDbg) s_haloA = { 1, w, h, s_fxView[FXI_G1] };   /* 04.12.2026: for the frames B */
     if (volFrame) {                                  /* 27.09: объёмный свет у ламп и пыль — после SSAO и свечения */
         int doxv = 0, doyv = 0; gpu_get_draw_offset(&doxv, &doyv);
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
@@ -11767,7 +12687,10 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int volB = ppWorldB && !dc_orig_nogfx() && s_pp[PP_VL_ON] > 0.5f && postEnsure() && volEnsure();   /* 27.09: объёмный свет */
     const int aaModeB = aa_frame(msN, ppWorldB, w, h);   /* 25.10.2026: FXAA / SMAA / CMAA2 - как в кадре A */
     s_ppAAFrame = aaModeB != 0;
-    const int maskB = aoFrameB || volB || aaModeB;
+    const int casB = cas_frame(ppWorldB, w, h);   /* 30.11.2026: sharpening (CAS) - as in frame A */
+    const int bloomB = !dc_orig_nogfx() && bloom_wanted() && fxEnsure() && bgEnsure();   /* 02.12.2026: as in frame A */
+    const int gradeB = !dc_orig_nogfx() && grade_wanted() && fxEnsure() && bgEnsure();
+    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
     VkPipeline* const P  = (msN > 1) ? s_pipesMS : raster_pipes_1x();   /* 30.10.2026: без вспышки - набор без её рельефа */
@@ -11790,7 +12713,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         for (size_t qi = 0; qi < s_wsnap.draws.size() && !scapFrameB; qi++) if (s_wsnap.draws[qi].scap > 0) scapFrameB = 1;
     if (scapFrameB || aoFrameB || volB) rbi.renderPass = (msN > 1) ? s_rpMSFirst : s_rpFirst;   /* 25.09: SSAO (27.09: и дымка) — глубина сохраняется */
     s_rpResumeCur = (msN > 1) ? s_rpMSResume : s_rpResume;
-    if (glowB || reflB) {
+    if (glowB || reflB || bloomB) {
         fx_init_layouts();
         if (reflB) fx_geom_pass(2, s_wsnap.draws, &s_wsnap.order, 0, w, h, s_wsnap.dispX, s_wsnap.dispY, s_wsnap.dispW, s_wsnap.dispH, wpc,
                                 wvb, &s_wsnap.mrefs, wpv);
@@ -11872,9 +12795,18 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: как в кадре A */
     pp_ts(1);
-    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB);   /* 30.11.2026: sharpening (CAS), as in frame A */
+    /* 04.12.2026: the halo alone - frame A's (s_haloA), no copy, bright pass and blur of its own */
+    const int haloB = bloomB && !glowB && !fxDbgB && halo_reuse_on() && s_haloA.ok && s_haloA.w == w && s_haloA.h == h &&
+                      s_haloA.g1 == s_fxView[FXI_G1];
+    if ((bloomB && !haloB) || gradeB) {              /* 02.12.2026: halo and colour, as in frame A */
+        bg_copy(w, h);
+        if (bloomB && !haloB) bloom_run(w, h, glowB);
+        if (gradeB) grade_run(w, h, aoFrameB || volB);
+    }
     pp_ts(13);
-    if (glowB || volB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
+    if (glowB || volB || bloomB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
     if (aoFrameB) {                                  /* 25.09: затенение углов кадра B — проекция снимка */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
@@ -11884,7 +12816,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         pp_zonly(w, h, msN, viewB, wpB);
     }
-    if (glowB || (reflB && fxDbgB == 2)) fx_glow_post(w, h, glowB, fxDbgB);
+    if (glowB || bloomB || (reflB && fxDbgB == 2)) fx_glow_post(w, h, glowB, bloomB, fxDbgB, bloomB && !aoFrameB && !volB, haloB);
     if (volB) {                                      /* 27.09: объёмный свет кадра B — проекция снимка, точки — в кадр A */
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpV[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
