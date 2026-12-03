@@ -1904,6 +1904,7 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
     { "hard.heal",     0.7f, 0.1f, 1.f, 0.7f },    /* stage 2: what a Med Pak heals is multiplied by this */
     { "hard.bleed",    2.0f,  1.f, 6.f, 2.0f },    /* stage 2: bleeding takes this many times as much */
+    { "hard.haste",    4.0f,  1.f, 8.f, 4.0f },    /* stage 3: the raptor's clocks of stamping before a strike run this fast */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {

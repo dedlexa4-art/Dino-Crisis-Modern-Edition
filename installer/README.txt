@@ -73,7 +73,8 @@ Hard Mode: MODERN OPTIONS > GAME > Hard Mode. Regina takes more damage
 and bleeds faster, the dinosaurs need more hits, Med Paks heal less, and
 there are no quicksaves - only the save rooms of the game. How much, in
 data\dc_user.cfg (1 - that rule off): hard.taken (1.5), hard.bleed (2),
-hard.dinohp (1.6 times the hits), hard.heal (0.7 of a Med Pak).
+hard.dinohp (1.6 times the hits), hard.heal (0.7 of a Med Pak),
+hard.haste (4 - a raptor stamping before a strike decides 4x faster).
 What the dinosaurs do before an attack, for a report: put
 DinoCrisisME_aitrace.bat (Releases) next to DinoCrisisME.exe, fight a
 few raptors and send the log.
