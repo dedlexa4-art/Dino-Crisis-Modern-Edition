@@ -1595,6 +1595,47 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
     { "These settings are already light", "Настройки уже облегчены", "Die Einstellungen sind bereits leicht",
       "Los ajustes ya son ligeros", "Les réglages sont déjà allégés", "As configurações já estão leves", "すでに軽い設定です",
       "设置已经是轻量的", "Le impostazioni sono già leggere", "الإعدادات خفيفة بالفعل" },
+    /* 03.12.2026: GRAPHICS > Experimental: VHS Chaos and VHS Tape (gpu_vk_raster.cpp vhs_direct) */
+    { "VHS Chaos", "Хаос VHS",
+      "VHS-Chaos", "Caos VHS",
+      "Chaos VHS", "Caos VHS",
+      "VHSの乱れ", "VHS 混乱度",
+      "Caos VHS", "فوضى VHS" },
+    { "How often and how wildly the tape plays up: tracking bands, jumps, rolls, snow, creases, a clogged head. 0%: calm", "Как часто и как сильно шалит плёнка: полосы трекинга, скачки, прокрутка кадра, снег, заломы, грязная головка. 0% - спокойно",
+      "Wie oft und wie stark das Band verrücktspielt: Tracking-Streifen, Sprünge, Durchlaufen, Schnee, Knicke, verschmutzter Kopf. 0%: ruhig", "Con qué frecuencia y fuerza falla la cinta: bandas de tracking, saltos, giros de imagen, nieve, pliegues, cabezal sucio. 0%: en calma",
+      "À quelle fréquence et avec quelle force la bande se dérègle : bandes de tracking, sauts, défilements, neige, plis, tête encrassée. 0% : calme", "Com que frequência e intensidade a fita falha: faixas de tracking, saltos, rolagens, chuvisco, vincos, cabeçote sujo. 0%: calma",
+      "テープが乱れる頻度と激しさ:トラッキングの帯、跳ね、画面の流れ、スノーノイズ、テープの折れ、ヘッドの汚れ。0%:穏やか", "磁带出故障的频率与剧烈程度：跟踪条纹、跳动、画面滚动、雪花、折痕、磁头脏污。0%：平静",
+      "Quanto spesso e quanto forte il nastro dà problemi: bande di tracking, salti, scorrimenti, neve, pieghe, testina sporca. 0%: calmo", "مدى تكرار أعطال الشريط وشدتها: أشرطة التتبع، القفزات، تمرير الصورة، التشويش الثلجي، الطيّات، رأس متّسخ. 0%: هادئ" },
+    { "VHS Tape", "Кассета VHS",
+      "VHS-Kassette", "Cinta VHS",
+      "Cassette VHS", "Fita VHS",
+      "VHSテープ", "VHS 磁带",
+      "Cassetta VHS", "شريط VHS" },
+    { "The tape the picture plays from: a fresh one, a rental copy, a worn one, or a copy made from a copy", "С какой кассеты идёт картинка: новая, прокатная, затёртая или копия с копии",
+      "Von welcher Kassette das Bild läuft: neu, aus der Videothek, abgenutzt oder eine Kopie einer Kopie", "De qué cinta sale la imagen: nueva, de videoclub, gastada o copia de una copia",
+      "La cassette d'où vient l'image : neuve, de vidéoclub, usée ou copie d'une copie", "De que fita vem a imagem: nova, de locadora, gasta ou cópia de uma cópia",
+      "映像を再生するテープ:新品、レンタル品、すり減ったテープ、コピーのコピー", "画面来自哪盘磁带：全新、租赁带、磨损带，或翻录的翻录",
+      "Da quale cassetta viene l'immagine: nuova, a noleggio, consumata o copia di una copia", "الشريط الذي تُعرض منه الصورة: جديد، أو مستأجر، أو بالٍ، أو نسخة عن نسخة" },
+    { "Fresh Tape", "Новая кассета",
+      "Neue Kassette", "Cinta nueva",
+      "Cassette neuve", "Fita nova",
+      "新品テープ", "全新磁带",
+      "Cassetta nuova", "شريط جديد" },
+    { "Rental Copy", "Прокатная копия",
+      "Videotheks-Kopie", "Copia de videoclub",
+      "Copie de vidéoclub", "Cópia de locadora",
+      "レンタル品", "租赁带",
+      "Copia a noleggio", "نسخة مستأجرة" },
+    { "Worn Tape", "Затёртая кассета",
+      "Abgenutzte Kassette", "Cinta gastada",
+      "Cassette usée", "Fita gasta",
+      "すり減ったテープ", "磨损磁带",
+      "Cassetta consumata", "شريط بالٍ" },
+    { "Copy of a Copy", "Копия с копии",
+      "Kopie einer Kopie", "Copia de copia",
+      "Copie de copie", "Cópia de cópia",
+      "コピーのコピー", "翻录的翻录",
+      "Copia di copia", "نسخة عن نسخة" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1894,6 +1935,8 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.grain",     0.0f,  0.f, 1.f, 0.0f },    /* film grain over the 3D picture, 0 - off (DC_GRAIN wins) */
     { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
     { "gfx.vhs",       0.0f,  0.f, 1.f, 0.0f },    /* 06.12.2026: the VHS filter over the whole picture, 0 - off (DC_VHS wins) */
+    { "gfx.vhs_chaos", 0.5f,  0.f, 1.f, 0.5f },    /* 03.12.2026: how often and how wildly the tape plays up, 0 - never (DC_VHS_CHAOS) */
+    { "gfx.vhs_tape",  1.0f,  0.f, 3.f, 1.0f },    /* the tape: 0 fresh, 1 a rental copy, 2 worn, 3 a copy of a copy (DC_VHS_TAPE) */
     { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
     { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
@@ -1947,6 +1990,9 @@ MINE_ROW(mine_grade, "gfx.grade")
 MINE_ROW(mine_grain, "gfx.grain")
 MINE_ROW(mine_vignette, "gfx.vignette")
 MINE_ROW(mine_vhs, "gfx.vhs")
+MINE_ROW(mine_vhschaos, "gfx.vhs_chaos")
+MINE_ROW(mine_vhstape, "gfx.vhs_tape")
+static const char *s_ch_vhstape[] = { "Fresh Tape", "Rental Copy", "Worn Tape", "Copy of a Copy", NULL };
 MINE_ROW(mine_texedge, "gfx.texedge")
 MINE_ROW(mine_detail, "gfx.detail")
 MINE_ROW(mine_contact, "gfx.contact")
@@ -2013,6 +2059,10 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vignette_get, mine_vignette_set, 100.0f, NULL },
     { NULL, "VHS Filter", "The look of a videotape on an old TV: colour that bleeds, tape noise, a wavering picture. The whole picture. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vhs_get, mine_vhs_set, 100.0f, NULL },
+    { NULL, "VHS Chaos", "How often and how wildly the tape plays up: tracking bands, jumps, rolls, snow, creases, a clogged head. 0%: calm",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_vhschaos_get, mine_vhschaos_set, 100.0f, NULL },
+    { NULL, "VHS Tape", "The tape the picture plays from: a fresh one, a rental copy, a worn one, or a copy made from a copy",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 3, 1, 1, s_ch_vhstape, mine_vhstape_get, mine_vhstape_set, 0, NULL },
     { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },

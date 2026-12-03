@@ -3931,6 +3931,169 @@ static VkPipeline     s_bgVhsPipe = VK_NULL_HANDLE;
 static int            s_vhsOk = 0;                  /* 1 - built, -1 - not */
 static float vhs_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VHS", "gfx.vhs", 0.f, 0.f, 1.f); }
 static int vhs_wanted(void) { return s_bgOk >= 0 && s_vhsOk >= 0 && vhs_strength() > 0.001f; }
+static float vhs_chaos(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VHS_CHAOS", "gfx.vhs_chaos", 0.5f, 0.f, 1.f); }
+static int vhs_tape(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_VHS_TAPE", "gfx.vhs_tape", 1.f, 0.f, 3.f) + 0.5f); }
+/* ===== 03.12.2026, THE VHS'S DIRECTOR (player: "more randomness in the waves and in the noise" - all ten of the list) =======
+ * What a tape does now and then is decided here once a frame, and dc_vhs.frag draws it from its push constants: the frame's
+ * pixels do not have to work out the chance of each thing themselves. Two settings beside VHS Filter (GRAPHICS > Experimental):
+ *   VHS Chaos (gfx.vhs_chaos 0..1, 0.5; DC_VHS_CHAOS wins) - how often and how wildly. 0: nothing happens by chance; the
+ *     picture wavers calmly as the first filter's did, and no band ever comes;
+ *   VHS Tape (gfx.vhs_tape: 0 a fresh tape, 1 a rental copy, 2 a worn tape, 3 a copy of a copy; DC_VHS_TAPE wins) - the
+ *     steady look: softness, the ring of the sharpening, pale colour, its lateness, noise, dropouts, snow, the jitter of the
+ *     lines; a worn tape and a copy of a copy also glitch more often.
+ * The events come at random moments (a pause drawn anew each time; the mean below is at Chaos 1, twice as long at 0.5), each
+ * with its own random size and length:
+ *   tracking error  14 s  1-6 s        a band of torn, noisy lines: rolls down, rolls up, stands and trembles, or slides and
+ *                                      stops as if someone turned the tracking knob; one time in four two bands
+ *   jump            25 s  0.06-0.25 s  the picture jumps 2-10 lines up or down and back; the blanking shows as a black bar
+ *   roll           120 s  0.5-1.4 s    the picture rolls once through the frame (vertical hold); rarer when the filter is weak
+ *   snow            12 s  0.5-4 s      white and black specks
+ *   head clog       45 s  0.2-1 s      the picture drowns in streaks and noise, the colour goes
+ *   crease          35 s  0.12-0.45 s  a narrow band of strong tearing runs through the frame
+ *   hue             20 s  0.4-3 s      the colour turns and its saturation changes
+ *   brightness dip  18 s  0.3-1.2 s    the brightness sags (the TV's gain) - and with every big glitch too
+ * And three that drift all the time towards new random goals: the gusts of the wavering, the bend of the top lines (the
+ * flagging of a VCR) and the breathing of the noise (the worn places of a tape). Sizes are in lines of the tape (480 to the
+ * frame), and every size is as large as VHS Filter. vhs_direct fills the push constants c..h (24 floats, dc_vhs.frag). */
+enum { VE_TRACK, VE_JUMP, VE_ROLL, VE_SNOW, VE_CLOG, VE_CREASE, VE_HUE, VE_DIP, VE_N };
+static const float s_veMean[VE_N] = { 14.f, 25.f, 120.f, 12.f, 45.f, 35.f, 20.f, 18.f };
+static const float s_veLen[VE_N][2] = { { 1.f, 6.f }, { 0.06f, 0.25f }, { 0.5f, 1.4f }, { 0.5f, 4.f }, { 0.2f, 1.f },
+                                        { 0.12f, 0.45f }, { 0.4f, 3.f }, { 0.3f, 1.2f } };
+/* the tapes: fresh, rental, worn, copy of a copy */
+static const float s_vtJit[4]   = { 0.6f, 1.0f, 1.5f, 1.3f };      /* the jitter of the lines */
+static const float s_vtNoise[4] = { 0.5f, 1.0f, 2.2f, 1.5f };      /* the noise */
+static const float s_vtSoft[4]  = { 0.8f, 1.0f, 1.15f, 1.9f };      /* the softness of brightness and colour */
+static const float s_vtRing[4]  = { 0.7f, 1.0f, 1.0f, 1.9f };      /* the ring of the VCR's sharpening (each copy adds its own) */
+static const float s_vtPale[4]  = { 0.08f, 0.18f, 0.30f, 0.34f };  /* the colour paler */
+static const float s_vtDrop[4]  = { 0.3f, 1.0f, 4.0f, 2.0f };      /* the dropouts */
+static const float s_vtLate[4]  = { 0.7f, 1.0f, 1.2f, 1.8f };      /* the colour later */
+static const float s_vtSnow[4]  = { 0.f, 0.0002f, 0.0012f, 0.0006f };   /* specks of snow all the time (a share) */
+static const float s_vtFlag[4]  = { 0.5f, 1.5f, 3.0f, 2.0f };      /* the bend of the top lines, calm (lines) */
+static const float s_vtHs[4]    = { 0.7f, 1.0f, 1.4f, 1.2f };      /* the band of the heads' switching */
+static const float s_vtHue[4]   = { 0.5f, 1.0f, 1.6f, 2.0f };      /* the hue flicker of the lines */
+static const float s_vtOften[4] = { 0.6f, 1.0f, 1.5f, 1.2f };      /* how often the events come */
+typedef struct { double t0, t1, next; float r[6]; } VhsEv;
+typedef struct { float v, goal; double next; } VhsDrift;
+static VhsEv    s_ve[VE_N];
+static VhsDrift s_vdGust, s_vdFlag, s_vdBreath;
+static double   s_vLast = -1.0;
+static float    s_vFlagSign = 1.f;
+static uint64_t s_vRng = 0;
+static double vr01(void) {                                  /* xorshift64*, [0, 1) */
+    s_vRng ^= s_vRng >> 12; s_vRng ^= s_vRng << 25; s_vRng ^= s_vRng >> 27;
+    return (double)((s_vRng * 2685821657736338717ull) >> 11) * (1.0 / 9007199254740992.0);
+}
+static double vr_pause(double mean) { return -mean * log(1.0 - vr01()); }
+static float vsmooth(float a, float b, float x) { const float t = x <= a ? 0.f : x >= b ? 1.f : (x - a) / (b - a); return t * t * (3.f - 2.f * t); }
+static float vmixf(float a, float b, float t) { return a + (b - a) * t; }
+/* a drift: towards a new goal after a random pause, at `rate` a second */
+static void vd_step(VhsDrift *d, double now, float dt, float mean, float rate, float goal_now, int *newgoal) {
+    *newgoal = 0;
+    if (now >= d->next) { d->goal = goal_now; d->next = now + vr_pause(mean); *newgoal = 1; }
+    d->v += (d->goal - d->v) * (1.f - expf(-rate * dt));
+}
+static void vhs_direct(double now, float k, float chaos, int tape, float *o) {
+    tape = tape < 0 ? 0 : tape > 3 ? 3 : tape;
+    if (!s_vRng) {                                          /* a new draw each start of the game */
+        s_vRng = ((uint64_t)(now * 1000003.0) ^ 0x9E3779B97F4A7C15ull) | 1ull;
+        for (int i = 0; i < 8; i++) vr01();
+        for (int e = 0; e < VE_N; e++) { s_ve[e].t0 = s_ve[e].t1 = -1.0; s_ve[e].next = 1e30; }
+        s_vdGust.v = 0.f; s_vdFlag.v = s_vtFlag[tape]; s_vdBreath.v = 1.f;
+        s_vdGust.next = s_vdFlag.next = s_vdBreath.next = now;
+        s_vFlagSign = vr01() < 0.5 ? -1.f : 1.f;
+    }
+    const float dt = s_vLast < 0.0 ? 0.f : (float)std::min(std::max(now - s_vLast, 0.0), 0.25);
+    s_vLast = now;
+    /* ---- the events */
+    float ph[VE_N];
+    for (int e = 0; e < VE_N; e++) {
+        float rate = chaos * s_vtOften[tape];
+        if (e == VE_ROLL) rate *= vsmooth(0.2f, 0.6f, k);      /* a weak filter seldom rolls the picture */
+        VhsEv *v = &s_ve[e];
+        if (rate <= 0.f) v->next = 1e30;
+        else if (v->next >= 1e29) v->next = now + vr_pause(s_veMean[e] / rate);
+        if (now >= v->next && now >= v->t1) {
+            v->t0 = now; v->t1 = now + vmixf(s_veLen[e][0], s_veLen[e][1], (float)vr01());
+            for (int i = 0; i < 6; i++) v->r[i] = (float)vr01();
+            v->next = v->t1 + (rate > 0.f ? vr_pause(s_veMean[e] / rate) : 1e30);
+        }
+        ph[e] = (now >= v->t0 && now < v->t1) ? (float)((now - v->t0) / (v->t1 - v->t0)) : -1.f;
+    }
+    /* ---- the drifts */
+    int ng;
+    { const float r = (float)vr01(); vd_step(&s_vdGust, now, dt, 4.f, 1.2f, chaos * 2.2f * r * r, &ng); }
+    { const float r = (float)vr01(); vd_step(&s_vdFlag, now, dt, 3.f, 2.0f, s_vtFlag[tape] + chaos * 9.f * powf(r, 1.5f), &ng);
+      if (ng && vr01() < 0.1 * chaos) s_vFlagSign = -s_vFlagSign; }
+    { const float r = (float)vr01(); vd_step(&s_vdBreath, now, dt, 5.f, 0.7f, 1.f + chaos * 2.5f * vsmooth(0.5f, 1.f, r), &ng); }
+    for (int i = 0; i < 24; i++) o[i] = 0.f;
+    o[0] = k * (0.5f + s_vdGust.v);                             /* c.x the wavering, with its gusts */
+    o[1] = k * s_vFlagSign * s_vdFlag.v;                        /* c.y the bend of the top lines */
+    o[2] = s_vtJit[tape];                                       /* c.z */
+    o[3] = s_vtNoise[tape] * s_vdBreath.v;                      /* c.w the noise, breathing */
+    o[4] = s_vtSoft[tape]; o[5] = s_vtRing[tape]; o[6] = s_vtPale[tape];
+    o[7] = k * s_vtDrop[tape] * (1.f + 2.f * chaos);            /* d.w the dropouts */
+    o[9] = s_vtLate[tape];                                      /* e.y */
+    o[10] = -10.f; o[13] = -10.f; o[14] = -10.f;                /* no band, no second band, no crease */
+    float vshift = 0.f, track = 0.f, crease = 0.f, clog = 0.f;
+    if (ph[VE_JUMP] >= 0.f) {                                   /* e.x a jump: there at once, settles back */
+        const float *r = s_ve[VE_JUMP].r, p = ph[VE_JUMP];
+        const float j = k * (2.f + 8.f * r[0]) * (r[1] < 0.5f ? -1.f : 1.f);
+        vshift += p < 0.75f ? j : j * 0.35f;
+    }
+    if (ph[VE_ROLL] >= 0.f) {                                   /* e.x a roll: once through the frame and its blanking */
+        const float *r = s_ve[VE_ROLL].r, p = ph[VE_ROLL];
+        vshift += 480.f * 1.045f * p * p * (3.f - 2.f * p) * (r[0] < 0.7f ? 1.f : -1.f);
+    }
+    o[8] = vshift;
+    if (ph[VE_TRACK] >= 0.f) {                                  /* e.z, e.w, f.x, f.y the tracking error */
+        const float *r = s_ve[VE_TRACK].r, p = ph[VE_TRACK];
+        const float env = vsmooth(0.f, 0.08f, p) * (1.f - vsmooth(0.85f, 1.f, p));
+        float pos;
+        if (r[0] < 0.4f) pos = vmixf(-0.12f, 1.12f, p);                                    /* rolls down */
+        else if (r[0] < 0.65f) pos = vmixf(1.12f, -0.12f, p);                              /* rolls up */
+        else if (r[0] < 0.85f) pos = 0.15f + 0.7f * r[4] + ((float)vr01() - 0.5f) * 0.008f;   /* stands and trembles */
+        else { const float a = 0.1f + 0.8f * r[4], b = 0.1f + 0.8f * r[5], q = 1.f - std::min(p * 1.6f, 1.f);
+               pos = a + (b - a) * (1.f - q * q * q); }                                    /* slides and stops */
+        track = k * env * (0.7f + 0.6f * r[3]);
+        o[10] = pos; o[11] = 0.03f + 0.07f * r[1]; o[12] = track;
+        if (r[2] < 0.25f) o[13] = pos + 0.33f > 1.12f ? pos - 0.33f : pos + 0.33f;
+    }
+    if (ph[VE_CREASE] >= 0.f) {                                 /* f.z, f.w a crease runs through */
+        const float *r = s_ve[VE_CREASE].r, p = ph[VE_CREASE];
+        o[14] = r[0] < 0.7f ? vmixf(-0.05f, 1.05f, p) : vmixf(1.05f, -0.05f, p);
+        crease = k * (0.7f + 0.6f * r[1]) * vsmooth(0.f, 0.1f, p) * (1.f - vsmooth(0.9f, 1.f, p));
+        o[15] = crease;
+    }
+    if (ph[VE_CLOG] >= 0.f) {                                   /* g.x the head clogs */
+        const float *r = s_ve[VE_CLOG].r, p = ph[VE_CLOG];
+        clog = k * (0.6f + 0.4f * r[0]) * vsmooth(0.f, 0.15f, p) * (1.f - vsmooth(0.7f, 1.f, p));
+        o[16] = clog;
+    }
+    {   /* g.y the snow: the tape's own, a burst of it, and in a clog */
+        float snow = s_vtSnow[tape] * (0.5f + 0.5f * s_vdBreath.v);
+        if (ph[VE_SNOW] >= 0.f) {
+            const float *r = s_ve[VE_SNOW].r, p = ph[VE_SNOW];
+            snow += (0.004f + 0.026f * r[0] * r[0]) * vsmooth(0.f, 0.2f, p) * (1.f - vsmooth(0.6f, 1.f, p));
+        }
+        o[17] = k * snow + 0.03f * clog;
+    }
+    o[19] = 1.f;                                                /* g.w the saturation */
+    o[20] = k * s_vtHue[tape] * (0.04f + 0.12f * chaos);        /* h.x the hue flicker of the lines */
+    if (ph[VE_HUE] >= 0.f) {                                    /* g.z, g.w a turn of the hue */
+        const float *r = s_ve[VE_HUE].r, p = ph[VE_HUE];
+        const float env = vsmooth(0.f, 0.15f, p) * (1.f - vsmooth(0.7f, 1.f, p));
+        o[18] = k * env * (0.2f + 0.5f * r[0]) * (r[1] < 0.5f ? -1.f : 1.f);
+        o[19] = 1.f + k * env * (r[2] * 0.7f - 0.4f);
+        o[20] += k * env * 0.15f;
+    }
+    {   /* h.y the brightness: its own dips and the sag of every big glitch */
+        float dip = 0.f;
+        if (ph[VE_DIP] >= 0.f) dip = k * (0.08f + 0.12f * s_ve[VE_DIP].r[0]) * sinf(3.14159265f * ph[VE_DIP]);
+        dip = std::max(dip, std::max(0.12f * track, std::max(0.25f * clog, 0.1f * crease)));
+        o[21] = 1.f - dip;
+    }
+    o[22] = s_vtHs[tape];                                       /* h.z */
+}
 /* the pipelines (built ahead by the shader preparation screen, dcvk_prepare_all). 1 - built */
 static int bgObjects(void) {
     if (s_bgOk) return s_bgOk > 0;
@@ -4115,12 +4278,17 @@ static void vhs_run(int w, int h, int prev) {
     c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &c);
-    /* the time: the fields of a tape (60 a second, at any frame rate) and seconds; 2300 s - 100 periods of the tracking error
-     * (23 s), its band does not jump when the time wraps */
-    const unsigned long long ms = GetTickCount64();
-    const float p[8] = { (float)w, (float)h, 1.f / (float)(s_bgW > 0 ? s_bgW : w), 1.f / (float)(s_bgH > 0 ? s_bgH : h),
-                         vhs_strength(), (float)h / 480.f, (float)((ms * 60ull / 1000ull) % 65536ull),
-                         (float)(ms % 2300000ull) * 0.001f };
+    /* the time: the fields of a tape (60 a second, at any frame rate) and seconds, wrapping every hour. 03.12.2026: from the
+     * performance counter - GetTickCount64 moves by 16 ms, and the director's bands moved in steps at 120 Hz. The director
+     * (vhs_direct) - what happens by chance in this frame: the push constants c..h */
+    static LARGE_INTEGER qf = { 0 }, q0 = { 0 };
+    LARGE_INTEGER qn; QueryPerformanceCounter(&qn);
+    if (!qf.QuadPart) { QueryPerformanceFrequency(&qf); q0 = qn; }
+    const double sec = (double)(qn.QuadPart - q0.QuadPart) / (double)qf.QuadPart;
+    const float k = vhs_strength();
+    float p[32] = { (float)w, (float)h, 1.f / (float)(s_bgW > 0 ? s_bgW : w), 1.f / (float)(s_bgH > 0 ? s_bgH : h),
+                    k, (float)h / 480.f, (float)((unsigned long long)(sec * 60.0) % 65536ull), (float)fmod(sec, 3600.0) };
+    vhs_direct(sec, k, vhs_chaos(), vhs_tape(), p + 8);
     bg_pass(s_rpGC, s_fbGC, w, h, s_bgVhsPipe, p, sizeof p);
 }
 

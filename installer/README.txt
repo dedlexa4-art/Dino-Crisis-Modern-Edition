@@ -107,8 +107,11 @@ and flashes (Halo Around Bright Lights, 0% - off), the colour of the
 Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
 interface and text stay as they are.
 VHS Filter (there too): the whole picture as a videotape on an old TV -
-colour that bleeds, tape noise, wavering lines, now and then a tracking
-error rolling down the screen (0% - off).
+colour that bleeds, tape noise, lines that waver in irregular waves
+(0% - off). At random moments: tracking bands, jumps and rolls of the
+picture, snow, a clogged head, a crease, a turn of the hue, a dip of the
+brightness. VHS Chaos - how often and how wildly (0% - never); VHS Tape -
+Fresh Tape, Rental Copy, Worn Tape, Copy of a Copy.
 Close up (there too): Smooth Outlines - slanted lines, letters and
 outlines of the textures and screens become slopes, not steps;
 Close-Up Detail - a fine grain of the material on surfaces near the
