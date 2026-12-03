@@ -26,7 +26,9 @@ void main() {
     vec3 g = (t1.rgb * pc.a.x + texture(g2, u2).rgb * (pc.a.x * pc.a.y)) * selfk;
     // 06.12.2026 (player: "sometimes black pixels in the halos"): the addition of a value that is not a number makes the frame's
     // pixel one too, and RGBA8 keeps it as black. Such a halo adds nothing; the blur (dc_glow_blur.frag) already drops such taps
-    if (any(isnan(g)) || any(isinf(g)) || isnan(selfk)) g = vec3(0.0);
+    // 07.12.2026: by the bits (a driver may drop isnan / isinf), and never below 0: the addition only adds light
+    if (any(equal(floatBitsToUint(vec4(g, selfk)) & uvec4(0x7F800000u), uvec4(0x7F800000u)))) g = vec3(0.0);
+    g = clamp(g, vec3(0.0), vec3(4096.0));
     if (dbg == 1) { o = vec4(g, 1.0); return; }
     // 28.09 (6): свечение — под пеленой игры, как весь остальной кадр (не светит сквозь затемнение и полосы кино)
     int nv = int(pc.c.x + 0.5);

@@ -8408,25 +8408,26 @@ static int dc_copyflat_now(void) {
     return (scr != 3 && scr != 8) ? 1 : 0;
 }
 /* 06.12.2026 (player: "the first cutscene at the start of the game - where Regina reads the message - flickers all the time"):
- * THE FRAME COPY HOLDS A FEW FRAMES. The terminal of the briefing (screen byte 1) lays a half-transparent copy of the last
- * frame over each new one (the screen's afterglow, s_prevImg), and that copy is what makes its frames "a screen with a 3D
- * bust" (copyflat: 4:3 whole, the bust stretched back, no effects, no frames between the ticks) rather than "the world" (16:9,
- * the halo, sharpening, colour, frames B). A frame with the bust and without the copy flipped all of it for one frame and back
- * - the picture jumped between the two looks. Outside the world (byte not 3/8) a copy seen in the last 6 frames of the same
- * screen counts for this frame too; another screen or the world ends it at once. DC_COPY_HOLD=0 - as before.
+ * THE FRAME COPY HOLDS. The terminal of the briefing (screen byte 1) lays a half-transparent copy of the last frame over each
+ * new one (the screen's afterglow, s_prevImg), and that copy is what makes its frames "a screen with a 3D bust" (copyflat: 4:3
+ * whole, the bust stretched back, no effects, no frames between the ticks) rather than "the world" (16:9, the halo,
+ * sharpening, colour, frames B). A frame with the bust and without the copy flipped all of it for one frame and back - the
+ * picture jumped between the two looks. 07.12.2026 (player: "the briefing still twitches"): 6 frames were not enough - a
+ * copy seen on a screen outside the world (byte not 3/8) now holds for the whole stay on that screen; another screen or the
+ * world ends it at once. DC_COPY_HOLD=0 - as before the hold, DC_COPY_HOLD=<n> - n frames after the last copy.
  * 1 - this frame is a copy frame only by the hold */
 static int s_copyHoldN = 0, s_copyHoldScr = -1;
 static int s_scrRender = 3;                         /* the game's screen byte at this render (copy_hold_apply) */
 static int copy_hold_apply(void) {
-    static int on = -1;
-    if (on < 0) { const char* e = ::getenv("DC_COPY_HOLD"); on = (e && *e == '0') ? 0 : 1; }
+    static int on = -1;                             /* 0 - off, 1 - the whole stay on the screen, > 1 - so many frames */
+    if (on < 0) { const char* e = ::getenv("DC_COPY_HOLD"); on = (e && *e) ? (*e == '0' ? 0 : (atoi(e) > 1 ? atoi(e) : 1)) : 1; }
     const uint8_t* ram = memory_get_ram_ptr();
     const int scr = ram ? ram[0xB7878] : 3;
     s_scrRender = scr;
     if (!on || scr == 3 || scr == 8) { s_copyHoldN = 0; return 0; }
-    if (s_frameCopy) { s_copyHoldN = 6; s_copyHoldScr = scr; return 0; }
+    if (s_frameCopy) { s_copyHoldN = (on > 1) ? on : 0x7fffffff; s_copyHoldScr = scr; return 0; }
     if (s_copyHoldN <= 0 || scr != s_copyHoldScr) { s_copyHoldN = 0; return 0; }
-    s_copyHoldN--;
+    if (on > 1) s_copyHoldN--;
     s_frameCopy = 1;
     static long n = 0;
     if (++n <= 20 || (n & 1023) == 0)
