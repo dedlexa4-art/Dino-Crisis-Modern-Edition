@@ -31,6 +31,7 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - Many quality-of-life options
 - Keyboard and mouse or a gamepad, every button can be remapped
 - Smooth changes between standing, walking and running (a cross-fade of her motions; `DC_ANIM_SMOOTH=0` turns it off)
+- Hard Mode on top of the game's own NORMAL (Modern Options > Game: Hard Mode): Regina takes more damage from bites, blows and bleeding, the dinosaurs need more hits in both game types, and the mod's quicksaves are off - only the game's own save rooms. How much: `hard.taken` (1.5 - half as much again) and `hard.dealt` (0.7 - the creatures need about 1.4 times the hits) in `data\dc_user.cfg`; scripted blows of the scenes stay as the game has them
 - Aim assist on the gamepad: the stick turns the aim slower while the crosshair is on an enemy (`cam.aimassist` in `data\dc_user.cfg`, 0 - off)
 - Vibration of the gamepad, as the game drives the DualShock: on or off in the game's own OPTION screen, strength `inp.rumble` in `data\dc_user.cfg`
 - No shot before the weapon is up: Fire pressed while Regina still raises her weapon waits and fires the moment it is up, so a shot never starts from half-raised arms (`DC_AIM_FIRE_WAIT=0` - as before)

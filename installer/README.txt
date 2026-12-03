@@ -69,6 +69,10 @@ PROBLEMS
 
 Quicksave: F10 save, F9 or Del load, PageUp / PageDown slot (50 slots,
 data\quicksaves). To change the keys: MODERN OPTIONS > CONTROLS.
+Hard Mode: MODERN OPTIONS > GAME > Hard Mode. Regina takes more damage,
+the dinosaurs need more hits, and there are no quicksaves - only the
+save rooms of the game. How much: hard.taken (1.5) and hard.dealt (0.7)
+in data\dc_user.cfg.
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).

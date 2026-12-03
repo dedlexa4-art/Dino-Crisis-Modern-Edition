@@ -441,6 +441,19 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Boutons de la manette et du clavier sur un seul écran", "Botões do controle e do teclado em uma tela",
       "ゲームパッドとキーボードの操作を一画面で", "手柄和键盘按键一览", "Tasti del controller e della tastiera in un'unica schermata",
       "أزرار وحدة التحكم ولوحة المفاتيح في شاشة واحدة" },
+    /* 03.12.2026: GAME -> Hard Mode (main.cpp g_opt_table, memory.c HARD MODE) */
+    { "Hard Mode", "Сложный режим", "Schwerer Modus", "Modo difícil", "Mode difficile", "Modo difícil", "ハードモード", "困难模式",
+      "Modalità difficile", "الوضع الصعب" },
+    { "Regina takes more damage, the dinosaurs need more hits, and there are no quicksaves: only the game's own save rooms. Off: as in the original game",
+      "Регина получает больше урона, динозаврам нужно больше попаданий, быстрых сохранений нет - только комнаты сохранения самой игры. Выкл - как в оригинальной игре",
+      "Regina erleidet mehr Schaden, die Dinosaurier brauchen mehr Treffer, und es gibt keine Schnellspeicherstände - nur die Speicherräume des Spiels. Aus: wie im Originalspiel",
+      "Regina recibe más daño, los dinosaurios necesitan más impactos y no hay guardados rápidos: solo las salas de guardado del juego. No: como en el juego original",
+      "Regina subit plus de dégâts, les dinosaures encaissent plus de tirs et il n'y a pas de sauvegardes rapides : seulement les salles de sauvegarde du jeu. Non : comme dans le jeu d'origine",
+      "Regina sofre mais dano, os dinossauros precisam de mais tiros e não há salvamentos rápidos: apenas as salas de salvamento do jogo. Não: como no jogo original",
+      "レジーナの受けるダメージが増え、恐竜を倒すにはより多くの攻撃が必要です。クイックセーブ・ロードはなく、ゲームのセーブ部屋のみ。オフ:オリジナル版と同じ",
+      "瑞吉娜受到的伤害更多，恐龙需要更多攻击才能倒下，并且没有快速存读档，只能在游戏自带的存档室存档。关：与原版游戏相同",
+      "Regina subisce più danni, i dinosauri richiedono più colpi e non ci sono salvataggi rapidi: solo le stanze di salvataggio del gioco. No: come nel gioco originale",
+      "تتلقى ريجينا ضررا أكبر، وتحتاج الديناصورات إلى ضربات أكثر، ولا يوجد حفظ سريع: غرف الحفظ في اللعبة فقط. إيقاف: كما في اللعبة الأصلية" },
     /* 15.09 вечер: «Control Type» стал «Game Type» на вкладке GAME */
     { "Game Type", "Тип игры", "Spielart", "Tipo de juego", "Type de jeu", "Tipo de jogo", "ゲームタイプ", "游戏类型",
       "Tipo di gioco", "نمط اللعب" },
@@ -1886,6 +1899,9 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
     { "gfx.rim",       0.4f,  0.f, 1.f, 0.4f },    /* a thin light along the characters' edges (DC_RIM wins) */
     { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
+    /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row */
+    { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
+    { "hard.dealt",    0.7f, 0.25f, 1.f, 0.7f },   /* her damage to the creatures is multiplied by this: 0.7 - they need ~1.4x hits */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
