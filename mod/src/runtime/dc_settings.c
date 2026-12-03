@@ -1595,6 +1595,142 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
     { "These settings are already light", "Настройки уже облегчены", "Die Einstellungen sind bereits leicht",
       "Los ajustes ya son ligeros", "Les réglages sont déjà allégés", "As configurações já estão leves", "すでに軽い設定です",
       "设置已经是轻量的", "Le impostazioni sono già leggere", "الإعدادات خفيفة بالفعل" },
+    /* 03.12.2026: GAME > Cheats (s_cheat below; the row Cheats and its hint are in the menu atlas too) */
+    { "Cheats", "Читы",
+      "Cheats", "Trucos",
+      "Triches", "Trapaças",
+      "チート", "作弊",
+      "Trucchi", "الغش" },
+    { "For testing the game: no damage to Regina, endless rounds, one-hit kills, calm dinosaurs, a longer stride and more", "Для проверки игры: Регина без урона, бесконечные патроны, убийство с одного попадания, спокойные динозавры, длинный шаг и другое",
+      "Zum Testen des Spiels: kein Schaden für Regina, endlose Munition, Tod mit einem Treffer, ruhige Dinosaurier, längere Schritte und mehr", "Para probar el juego: Regina sin daño, munición infinita, muertes de un golpe, dinosaurios tranquilos, pasos más largos y más",
+      "Pour tester le jeu : aucun dégât pour Regina, munitions infinies, mort en un coup, dinosaures calmes, foulée plus longue et plus encore", "Para testar o jogo: Regina sem dano, munição infinita, mortes com um golpe, dinossauros calmos, passos mais longos e mais",
+      "ゲームのテスト用:レジーナはダメージを受けず、弾は尽きず、一撃で倒せ、恐竜はおとなしく、歩幅が伸びるなど", "用于测试游戏：瑞吉娜不受伤害、弹药无限、一击必杀、恐龙平静、步幅更大等",
+      "Per provare il gioco: nessun danno a Regina, munizioni infinite, uccisioni con un colpo, dinosauri calmi, passo più lungo e altro", "لاختبار اللعبة: لا ضرر على ريجينا، ذخيرة لا تنفد، قتل بضربة واحدة، ديناصورات هادئة، خطوات أطول والمزيد" },
+    { "CHEATS", "ЧИТЫ",
+      "CHEATS", "TRUCOS",
+      "TRICHES", "TRAPAÇAS",
+      "チート", "作弊",
+      "TRUCCHI", "الغش" },
+    { "Regina", "Регина",
+      "Regina", "Regina",
+      "Regina", "Regina",
+      "レジーナ", "瑞吉娜",
+      "Regina", "ريجينا" },
+    { "God Mode", "Бессмертие",
+      "Gottmodus", "Modo dios",
+      "Mode dieu", "Modo deus",
+      "無敵モード", "无敌模式",
+      "Modalità dio", "وضع الخلود" },
+    { "Regina takes no damage: bites, blows and bleeding leave her health as it is", "Регина не получает урона: укусы, удары и кровотечение не трогают её здоровье",
+      "Regina erleidet keinen Schaden: Bisse, Schläge und Blutungen lassen ihre Gesundheit, wie sie ist", "Regina no recibe daño: mordiscos, golpes y hemorragias dejan su salud como está",
+      "Regina ne subit aucun dégât : morsures, coups et saignements laissent sa santé intacte", "Regina não sofre dano: mordidas, golpes e sangramento deixam a saúde dela como está",
+      "レジーナはダメージを受けません。噛みつき、打撃、出血で体力は減りません", "瑞吉娜不受伤害：咬伤、打击和流血都不会减少她的生命值",
+      "Regina non subisce danni: morsi, colpi ed emorragie lasciano la sua salute com'è", "لا تتلقى ريجينا أي ضرر: العض والضربات والنزيف لا تمس صحتها" },
+    { "Infinite Ammo", "Бесконечные патроны",
+      "Unendliche Munition", "Munición infinita",
+      "Munitions infinies", "Munição infinita",
+      "弾薬無限", "无限弹药",
+      "Munizioni infinite", "ذخيرة لا نهائية" },
+    { "A shot does not use up a round: the loaded weapon never runs dry", "Выстрел не тратит патрон: заряженное оружие никогда не пустеет",
+      "Ein Schuss verbraucht keine Patrone: die geladene Waffe wird nie leer", "Un disparo no gasta munición: el arma cargada nunca se vacía",
+      "Un tir ne consomme aucune munition : l'arme chargée ne se vide jamais", "Um tiro não gasta munição: a arma carregada nunca esvazia",
+      "撃っても弾が減らず、装填した武器が空になりません", "射击不消耗弹药：已装填的武器永远不会打空",
+      "Uno sparo non consuma munizioni: l'arma carica non si svuota mai", "الطلقة لا تستهلك ذخيرة: السلاح المعبأ لا يفرغ أبدا" },
+    { "Fast Regina", "Быстрая Регина",
+      "Schnelle Regina", "Regina rápida",
+      "Regina rapide", "Regina rápida",
+      "高速レジーナ", "快速瑞吉娜",
+      "Regina veloce", "ريجينا السريعة" },
+    { "Her stride is longer: she walks and runs this many times as far, and the walls still stop her", "Шаг длиннее: она ходит и бегает во столько раз дальше, а стены её по-прежнему останавливают",
+      "Ihre Schritte sind länger: sie geht und läuft so viel weiter, und Wände halten sie weiterhin auf", "Su paso es más largo: camina y corre tantas veces más lejos, y las paredes la siguen deteniendo",
+      "Sa foulée est plus longue : elle marche et court d'autant plus loin, et les murs l'arrêtent toujours", "Os passos dela são mais longos: ela anda e corre tantas vezes mais longe, e as paredes ainda a param",
+      "歩幅が伸び、歩きも走りもその倍率だけ遠くへ進みます。壁では今まで通り止まります", "步幅变大：行走和奔跑的距离按此倍数增加，墙壁仍会挡住她",
+      "Il suo passo è più lungo: cammina e corre tante volte più lontano, e i muri la fermano ancora", "خطواتها أطول: تمشي وتركض أبعد بهذا العدد من المرات، والجدران ما زالت توقفها" },
+    { "Full Health", "Полное здоровье",
+      "Volle Gesundheit", "Salud completa",
+      "Santé complète", "Saúde completa",
+      "体力全回復", "生命全满",
+      "Salute piena", "صحة كاملة" },
+    { "Her health goes back to the maximum right now", "Её здоровье сразу возвращается к максимуму",
+      "Ihre Gesundheit wird sofort wieder voll", "Su salud vuelve al máximo ahora mismo",
+      "Sa santé revient au maximum tout de suite", "A saúde dela volta ao máximo agora mesmo",
+      "体力をすぐに最大まで戻します", "立即将她的生命值恢复到最大",
+      "La sua salute torna subito al massimo", "تعود صحتها إلى الحد الأقصى فورا" },
+    { "Dinosaurs", "Динозавры",
+      "Dinosaurier", "Dinosaurios",
+      "Dinosaures", "Dinossauros",
+      "恐竜", "恐龙",
+      "Dinosauri", "الديناصورات" },
+    { "One-Hit Kills", "Убийство с одного попадания",
+      "Ein Treffer tötet", "Muerte de un golpe",
+      "Mort en un coup", "Morte com um golpe",
+      "一撃必殺", "一击必杀",
+      "Uccisione con un colpo", "قتل بضربة واحدة" },
+    { "Any hit of hers kills the creature it strikes", "Любое её попадание убивает существо, в которое попало",
+      "Jeder ihrer Treffer tötet die getroffene Kreatur", "Cualquier impacto suyo mata a la criatura alcanzada",
+      "Chacun de ses coups tue la créature touchée", "Qualquer acerto dela mata a criatura atingida",
+      "彼女の攻撃が当たった生き物は一撃で倒れます", "她的任何一次命中都会杀死被击中的生物",
+      "Ogni suo colpo uccide la creatura colpita", "أي إصابة منها تقتل المخلوق الذي تصيبه" },
+    { "Calm Dinosaurs", "Спокойные динозавры",
+      "Ruhige Dinosaurier", "Dinosaurios tranquilos",
+      "Dinosaures calmes", "Dinossauros calmos",
+      "おとなしい恐竜", "温顺的恐龙",
+      "Dinosauri calmi", "ديناصورات هادئة" },
+    { "The dinosaurs stand down and do not attack, as during the game's own scenes", "Динозавры стоят смирно и не нападают, как во время сцен самой игры",
+      "Die Dinosaurier halten still und greifen nicht an, wie in den Szenen des Spiels", "Los dinosaurios se quedan quietos y no atacan, como durante las escenas del juego",
+      "Les dinosaures restent tranquilles et n'attaquent pas, comme pendant les scènes du jeu", "Os dinossauros ficam quietos e não atacam, como durante as cenas do jogo",
+      "ゲームのイベントシーン中のように、恐竜は攻撃してきません", "恐龙会停下来不发动攻击，就像在游戏自身的过场中一样",
+      "I dinosauri restano fermi e non attaccano, come durante le scene del gioco", "تتوقف الديناصورات ولا تهاجم، كما في مشاهد اللعبة نفسها" },
+    { "Testing", "Проверка",
+      "Testen", "Pruebas",
+      "Tests", "Testes",
+      "テスト", "测试",
+      "Test", "الاختبار" },
+    { "Quicksaves in Hard Mode", "Быстрые сохранения в сложном режиме",
+      "Schnellspeichern im schweren Modus", "Guardado rápido en modo difícil",
+      "Sauvegardes rapides en mode difficile", "Salvamento rápido no modo difícil",
+      "ハードモードでクイックセーブ", "困难模式下快速存档",
+      "Salvataggi rapidi in modalità difficile", "الحفظ السريع في الوضع الصعب" },
+    { "The quicksave and quickload keys work in Hard Mode too", "Клавиши быстрого сохранения и загрузки работают и в сложном режиме",
+      "Die Tasten für Schnellspeichern und Schnellladen funktionieren auch im schweren Modus", "Las teclas de guardado y carga rápidos también funcionan en modo difícil",
+      "Les touches de sauvegarde et de chargement rapides marchent aussi en mode difficile", "As teclas de salvar e carregar rápido também funcionam no modo difícil",
+      "ハードモードでもクイックセーブとクイックロードが使えます", "困难模式下也可以使用快速存档和快速读档",
+      "I tasti di salvataggio e caricamento rapido funzionano anche in modalità difficile", "مفاتيح الحفظ والتحميل السريع تعمل في الوضع الصعب أيضا" },
+    { "Room Info", "Сведения о комнате",
+      "Rauminfo", "Datos de la sala",
+      "Infos de la salle", "Dados da sala",
+      "部屋の情報", "房间信息",
+      "Info stanza", "معلومات الغرفة" },
+    { "A line at the bottom of the screen: the room, Regina's position and heading, her health", "Строка внизу экрана: комната, место и направление Регины, её здоровье",
+      "Eine Zeile unten am Bildschirm: der Raum, Reginas Position und Richtung, ihre Gesundheit", "Una línea abajo en la pantalla: la sala, la posición y la dirección de Regina, su salud",
+      "Une ligne en bas de l'écran : la salle, la position et l'orientation de Regina, sa santé", "Uma linha na parte de baixo da tela: a sala, a posição e a direção de Regina, a saúde dela",
+      "画面下部に1行表示:部屋、レジーナの位置と向き、体力", "屏幕底部显示一行：房间、瑞吉娜的位置和朝向、生命值",
+      "Una riga in fondo allo schermo: la stanza, posizione e direzione di Regina, la sua salute", "سطر أسفل الشاشة: الغرفة، وموقع ريجينا واتجاهها، وصحتها" },
+    { "Turn All Cheats Off", "Выключить все читы",
+      "Alle Cheats aus", "Desactivar todos los trucos",
+      "Désactiver toutes les triches", "Desativar todas as trapaças",
+      "チートをすべてオフ", "关闭所有作弊",
+      "Disattiva tutti i trucchi", "إيقاف كل الغش" },
+    { "Every cheat on this page goes off", "Все читы этой страницы выключаются",
+      "Alle Cheats auf dieser Seite werden ausgeschaltet", "Todos los trucos de esta página se desactivan",
+      "Toutes les triches de cette page sont désactivées", "Todas as trapaças desta página são desativadas",
+      "このページのチートをすべてオフにします", "关闭本页的所有作弊",
+      "Tutti i trucchi di questa pagina si disattivano", "يتم إيقاف كل الغش في هذه الصفحة" },
+    { "Health restored", "Здоровье восстановлено",
+      "Gesundheit wiederhergestellt", "Salud restaurada",
+      "Santé restaurée", "Saúde restaurada",
+      "体力を回復しました", "生命值已恢复",
+      "Salute ripristinata", "تمت استعادة الصحة" },
+    { "Only while Regina is in the game world", "Только когда Регина в мире игры",
+      "Nur wenn Regina in der Spielwelt ist", "Solo cuando Regina está en el mundo del juego",
+      "Seulement quand Regina est dans le monde du jeu", "Só quando Regina está no mundo do jogo",
+      "レジーナがゲーム内にいる時のみ", "仅当瑞吉娜在游戏世界中时",
+      "Solo quando Regina è nel mondo di gioco", "فقط عندما تكون ريجينا في عالم اللعبة" },
+    { "All cheats are off", "Все читы выключены",
+      "Alle Cheats sind aus", "Todos los trucos desactivados",
+      "Toutes les triches sont désactivées", "Todas as trapaças desativadas",
+      "すべてのチートをオフにしました", "所有作弊已关闭",
+      "Tutti i trucchi sono disattivati", "تم إيقاف كل الغش" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1672,10 +1808,13 @@ static int        (*s_cfg_rd)(const char *, const char *);
 static void       (*s_cfg_wr)(FILE *);
 /* 01.12.2026: the subpage of the mod's renderer settings (GRAPHICS > Experimental, s_mine): a page no row of main.cpp uses */
 static int          s_mine_page = -1;
+static int          s_cheat_page = -1;           /* 03.12.2026: GAME > Cheats - past s_mine_page */
 static const char  *const MINE_TITLE = "TEXTURES & PICTURE";
+static const char  *const CHEAT_TITLE = "CHEATS";   /* 03.12.2026: GAME > Cheats, also drawn by the text menu */
 static void mine_place(void);
 static int is_sub(int page) {
-    return (s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count) || (page >= 0 && page == s_mine_page);
+    return (s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count) || (page >= 0 && page == s_mine_page) ||
+           (page >= 0 && page == s_cheat_page);
 }
 void dc_menu_set_subpages(const char **titles, int first_page, int count) {
     s_sub_titles = titles; s_sub_first = first_page; s_sub_count = count;
@@ -1688,6 +1827,7 @@ void dc_menu_set_dev_hooks(int (*count)(void), const char *(*label)(int)) { s_de
 int  dc_menu_page_parent(void) { return is_sub(s_page) ? s_sub_parent : s_page; }
 const char *dc_menu_sub_title(void) {
     if (s_page >= 0 && s_page == s_mine_page) return MINE_TITLE;   /* not in the atlas: the text menu draws the subpage */
+    if (s_page >= 0 && s_page == s_cheat_page) return CHEAT_TITLE; /* 03.12.2026: so is GAME > Cheats */
     return is_sub(s_page) ? s_sub_titles[s_page - s_sub_first] : NULL;
 }
 int  dc_menu_capturing(void) { return (s_open && s_cap_opt >= 0) ? 1 + (int)(s_opts[s_cap_opt].hi + 0.5f) : 0; }
@@ -1905,6 +2045,14 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "hard.heal",     0.7f, 0.1f, 1.f, 0.7f },    /* stage 2: what a Med Pak heals is multiplied by this */
     { "hard.bleed",    2.0f,  1.f, 6.f, 2.0f },    /* stage 2: bleeding takes this many times as much */
     { "hard.haste",    4.0f,  1.f, 8.f, 4.0f },    /* stage 3: the raptor's clocks of stamping before a strike run this fast */
+    /* 03.12.2026: CHEATS (GAME > Cheats, memory.c): 1 - on; cheat.run - the factor of her stride, 1 - off */
+    { "cheat.god",     0.0f,  0.f, 1.f, 0.0f },
+    { "cheat.ammo",    0.0f,  0.f, 1.f, 0.0f },
+    { "cheat.onehit",  0.0f,  0.f, 1.f, 0.0f },
+    { "cheat.calm",    0.0f,  0.f, 1.f, 0.0f },
+    { "cheat.run",     1.0f,  1.f, 3.f, 1.0f },
+    { "cheat.hardqs",  0.0f,  0.f, 1.f, 0.0f },
+    { "cheat.info",    0.0f,  0.f, 1.f, 0.0f },
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -2038,8 +2186,82 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_reset, 0, NULL },
 };
 #define MINE_N ((int)(sizeof s_mine / sizeof s_mine[0]))
+
+/* 03.12.2026 (player: "can you add cheat codes or a menu of them? I want to run between the rooms faster and test the
+ * mechanics"): THE SUBPAGE GAME > Cheats, made as GRAPHICS > Experimental is - the row "Cheats" on the GAME tab before its
+ * Restore Defaults (its strings are in the menu atlas, so the tab keeps its look), the rows on a page of their own, drawn by
+ * the text menu. The values are kept in s_extra (cheat.*, dc_user.cfg); memory.c reads them once a frame and does the rest
+ * (CHEATS there); Door Transitions Skip is the GAME tab's own row, reached by its key. */
+#define CHEAT_ROW(fn, key) \
+    static float fn##_get(void) { return dc_cfg_extra(key, 0.0f) > 0.5f ? 1.0f : 0.0f; } \
+    static void fn##_set(float v) { extra_set(key, v > 0.5f ? 1.0f : 0.0f); }
+CHEAT_ROW(cheat_god, "cheat.god")
+CHEAT_ROW(cheat_ammo, "cheat.ammo")
+CHEAT_ROW(cheat_onehit, "cheat.onehit")
+CHEAT_ROW(cheat_calm, "cheat.calm")
+CHEAT_ROW(cheat_hardqs, "cheat.hardqs")
+CHEAT_ROW(cheat_info, "cheat.info")
+static const char *s_ch_run[] = { "Off", "x1.5", "x2", "x3", NULL };
+static const float s_run_k[] = { 1.0f, 1.5f, 2.0f, 3.0f };   /* cheat.run - the factor of her step (memory.c dc_speed_spike) */
+static float cheat_run_get(void) {
+    const float k = dc_cfg_extra("cheat.run", 1.0f);
+    return k >= 2.5f ? 3.0f : k >= 1.75f ? 2.0f : k >= 1.25f ? 1.0f : 0.0f;
+}
+static void cheat_run_set(float v) {
+    const int i = (int)(v + 0.5f);
+    extra_set("cheat.run", s_run_k[i < 0 ? 0 : i > 3 ? 3 : i]);
+}
+static const DcOpt *opt_by_id(const char *id);
+static float cheat_door_get(void) { const DcOpt *o = opt_by_id("inp.doorskip"); return (o && o->get) ? o->get() : 0.0f; }
+static void cheat_door_set(float v) { const DcOpt *o = opt_by_id("inp.doorskip"); if (o && o->set) o->set(v); }
+static void note_en(const char *en);
+static void cheat_heal(float v) {
+    (void)v;
+    extern int dc_cheat_heal(void);                  /* memory.c */
+    note_en(dc_cheat_heal() ? "Health restored" : "Only while Regina is in the game world");
+}
+static void cheat_alloff(float v) {
+    (void)v;
+    static const char *const k[] = { "cheat.god", "cheat.ammo", "cheat.onehit", "cheat.calm", "cheat.hardqs", "cheat.info" };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) extra_set(k[i], 0.0f);
+    extra_set("cheat.run", 1.0f);
+    fprintf(stderr, "dc_settings: GAME > Cheats - all off\n");
+    note_en("All cheats are off");
+}
+static void cheat_open(float v);
+static const DcOpt s_cheat_entry =
+    { NULL, "Cheats",
+      "For testing the game: no damage to Regina, endless rounds, one-hit kills, calm dinosaurs, a longer stride and more",
+      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, cheat_open, 0, NULL };
+static const DcOpt s_cheat[] = {
+    { NULL, "Regina", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "God Mode", "Regina takes no damage: bites, blows and bleeding leave her health as it is",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, cheat_god_get, cheat_god_set, 0, NULL },
+    { NULL, "Infinite Ammo", "A shot does not use up a round: the loaded weapon never runs dry",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, cheat_ammo_get, cheat_ammo_set, 0, NULL },
+    { NULL, "Fast Regina", "Her stride is longer: she walks and runs this many times as far, and the walls still stop her",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 3, 1, 0, s_ch_run, cheat_run_get, cheat_run_set, 0, NULL },
+    { NULL, "Full Health", "Her health goes back to the maximum right now",
+      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, cheat_heal, 0, NULL },
+    { NULL, "Dinosaurs", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "One-Hit Kills", "Any hit of hers kills the creature it strikes",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, cheat_onehit_get, cheat_onehit_set, 0, NULL },
+    { NULL, "Calm Dinosaurs", "The dinosaurs stand down and do not attack, as during the game's own scenes",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, cheat_calm_get, cheat_calm_set, 0, NULL },
+    { NULL, "Testing", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Door Transitions Skip", "On: the next room loads right away. Off: the door-opening scenes play as in the original",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, cheat_door_get, cheat_door_set, 0, NULL },
+    { NULL, "Quicksaves in Hard Mode", "The quicksave and quickload keys work in Hard Mode too",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, cheat_hardqs_get, cheat_hardqs_set, 0, NULL },
+    { NULL, "Room Info", "A line at the bottom of the screen: the room, Regina's position and heading, her health",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, cheat_info_get, cheat_info_set, 0, NULL },
+    { NULL, "Turn All Cheats Off", "Every cheat on this page goes off",
+      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, cheat_alloff, 0, NULL },
+};
+#define CHEAT_N ((int)(sizeof s_cheat / sizeof s_cheat[0]))
 static DcOpt *s_all;                                 /* main.cpp's rows and ours (dc_menu_init) */
 static int    s_all_mine = -1;                       /* where our subpage's rows begin in it */
+static int    s_all_cheat = -1;                      /* 03.12.2026: and where the rows of GAME > Cheats begin */
 
 /* 18.10.2026 (разбор кода): файл пишется рядом (dc_user.cfg.tmp) и встаёт на место одной операцией (savestate.c) -
  * прежде "w" поверх старого стирал все настройки ещё до записи, и сбой или выход в этот миг оставлял пустой файл. */
@@ -2122,11 +2344,18 @@ static void mine_place(void) {
     for (int i = 0; i < s_all_mine; i++) if (s_all[i].page > top) top = s_all[i].page;
     if (s_sub_count > 0 && s_sub_first + s_sub_count - 1 > top) top = s_sub_first + s_sub_count - 1;
     s_mine_page = top + 1;
-    for (int i = s_all_mine; i < s_count; i++) s_all[i].page = s_mine_page;
+    const int mend = s_all_cheat >= 0 ? s_all_cheat : s_count;
+    for (int i = s_all_mine; i < mend; i++) s_all[i].page = s_mine_page;
+    s_cheat_page = s_all_cheat >= 0 ? top + 2 : -1;  /* 03.12.2026: GAME > Cheats - the page after it */
+    if (s_all_cheat >= 0) for (int i = s_all_cheat; i < s_count; i++) s_all[i].page = s_cheat_page;
 }
 static void mine_open(float v) {
     (void)v;
     if (s_mine_page >= 0) dc_menu_open_sub(s_mine_page);
+}
+static void cheat_open(float v) {
+    (void)v;
+    if (s_cheat_page >= 0) dc_menu_open_sub(s_cheat_page);
 }
 
 void dc_menu_init(const DcOpt *opts, int count, const char **pages, int page_count) {
@@ -2134,28 +2363,41 @@ void dc_menu_init(const DcOpt *opts, int count, const char **pages, int page_cou
     /* 01.12.2026: main.cpp's table and our rows (s_mine) in one - "Experimental" on GRAPHICS before the tab's Restore Defaults
      * (the last row of a tab: dc_splash.cpp gives it a gap), else after the tab's last row; the subpage's rows at the end.
      * main.cpp does not index its table by the menu's numbers - the rows are reached through these functions only */
-    int gfx = -1;
+    int gfx = -1, game = -1;
     for (int p = 0; p < page_count; p++) if (pages && pages[p] && strcmp(pages[p], "GRAPHICS") == 0) gfx = p;
-    DcOpt *all = (opts && count >= 0 && gfx >= 0) ? (DcOpt *)realloc(s_all, sizeof(DcOpt) * (size_t)(count + 1 + MINE_N)) : NULL;
+    for (int p = 0; p < page_count; p++) if (pages && pages[p] && strcmp(pages[p], "GAME") == 0) game = p;   /* 03.12.2026 */
+    DcOpt *all = (opts && count >= 0 && gfx >= 0)
+               ? (DcOpt *)realloc(s_all, sizeof(DcOpt) * (size_t)(count + 1 + MINE_N + 1 + CHEAT_N)) : NULL;
     if (!all) {                                       /* no GRAPHICS tab: the table as it is */
         s_opts = opts; s_count = count;
         s_all_mine = -1; s_mine_page = -1;
+        s_all_cheat = -1; s_cheat_page = -1;
     } else {
         s_all = all;
-        int last = -1, rd = -1;
-        for (int i = 0; i < count; i++) {
-            if (opts[i].page != gfx) continue;
-            last = i;
-            if (opts[i].type == DC_OPT_ACTION && opts[i].title && strcmp(opts[i].title, "Restore Defaults") == 0) rd = i;
+        /* the row of a subpage goes before its tab's Restore Defaults (the last row of a tab), else after its last row */
+        int ins = count + 1, insc = count + 1;
+        for (int t = 0; t < 2; t++) {
+            const int pg = t ? game : gfx;
+            if (pg < 0) continue;
+            int last = -1, rd = -1;
+            for (int i = 0; i < count; i++) {
+                if (opts[i].page != pg) continue;
+                last = i;
+                if (opts[i].type == DC_OPT_ACTION && opts[i].title && strcmp(opts[i].title, "Restore Defaults") == 0) rd = i;
+            }
+            const int at = (rd >= 0 && rd == last) ? rd : last + 1;
+            if (t) insc = at; else ins = at;
         }
-        const int ins = (rd >= 0 && rd == last) ? rd : last + 1;
         int n = 0;
         for (int i = 0; i <= count; i++) {
+            if (i == insc) { all[n] = s_cheat_entry; all[n].page = game; n++; }
             if (i == ins) { all[n] = s_mine_entry; all[n].page = gfx; n++; }
             if (i < count) all[n++] = opts[i];
         }
         s_all_mine = n;
         for (int i = 0; i < MINE_N; i++) all[n++] = s_mine[i];
+        s_all_cheat = (game >= 0) ? n : -1;
+        if (game >= 0) for (int i = 0; i < CHEAT_N; i++) all[n++] = s_cheat[i];
         s_opts = all; s_count = n;
         mine_place();
     }
@@ -2784,6 +3026,7 @@ static void mine_reset(float v) {
     defaults_load();
     int n = 0;
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
+        if (strncmp(s_extra[i].id, "cheat.", 6) == 0) continue;   /* 03.12.2026: GAME > Cheats has its own Turn All Cheats Off */
         float d = s_extra[i].d;
         for (int k = 0; k < s_def_n; k++)
             if (strcmp(s_def_key[k], s_extra[i].id) == 0) d = s_def_val[k];
