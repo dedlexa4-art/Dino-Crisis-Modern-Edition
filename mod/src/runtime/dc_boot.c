@@ -152,6 +152,7 @@ static const LogKeep s_keep[] = {
     /* the game and its data */
     { "disc: *", 2 }, { "hle: own kernel*", 2 }, { "room library: * rooms*", 1 }, { "mods: game files *", 1 },
     { "dc_settings: dc_user.cfg - *", 1 }, { "psxrecomp: *", 6 },
+    { "hard mode: *", 8 }, { "hard: *", 200 },   /* 03.12.2026: Hard Mode on/off and what it did to her HP (memory.c) */
     { "cdrom: subchannel*", 4 }, { "game: stopped for good*", 2 },   /* 23.10.2026: LibCrypt discs (cdrom.c, main.cpp) */
     /* 23.10.2026: does the machine keep up - frames per second, frames skipped to stay in real time, the sound running dry */
     { "perf: *", 30 }, { "audio: queue*", 12 }, { "preload: *", 1 },
@@ -179,6 +180,7 @@ static const LogKeep s_keep[] = {
 static const LogKeep s_keep_diag[] = {
     { "warp: *", 20000 }, { "armwarp: *", 20000 }, { "pairwarp: *", 20000 }, { "piecewarp: *", 20000 },
     { "warpdump: *", 2000 },
+    { "aitrace: *", 30000 },           /* 03.12.2026: the creatures' states (DC_AI_TRACE=1, memory.c; DinoCrisisME_aitrace.bat) */
 };
 #define DC_LOG_DIAG_N ((int)(sizeof s_keep_diag / sizeof s_keep_diag[0]))
 static int s_diag_used[DC_LOG_DIAG_N];

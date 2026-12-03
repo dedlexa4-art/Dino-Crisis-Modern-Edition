@@ -69,10 +69,14 @@ PROBLEMS
 
 Quicksave: F10 save, F9 or Del load, PageUp / PageDown slot (50 slots,
 data\quicksaves). To change the keys: MODERN OPTIONS > CONTROLS.
-Hard Mode: MODERN OPTIONS > GAME > Hard Mode. Regina takes more damage,
-the dinosaurs need more hits, and there are no quicksaves - only the
-save rooms of the game. How much: hard.taken (1.5) and hard.dealt (0.7)
-in data\dc_user.cfg.
+Hard Mode: MODERN OPTIONS > GAME > Hard Mode. Regina takes more damage
+and bleeds faster, the dinosaurs need more hits, Med Paks heal less, and
+there are no quicksaves - only the save rooms of the game. How much, in
+data\dc_user.cfg (1 - that rule off): hard.taken (1.5), hard.bleed (2),
+hard.dinohp (1.6 times the hits), hard.heal (0.7 of a Med Pak).
+What the dinosaurs do before an attack, for a report: put
+DinoCrisisME_aitrace.bat (Releases) next to DinoCrisisME.exe, fight a
+few raptors and send the log.
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).

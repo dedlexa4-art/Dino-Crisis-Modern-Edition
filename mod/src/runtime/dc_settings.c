@@ -1899,9 +1899,11 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
     { "gfx.rim",       0.4f,  0.f, 1.f, 0.4f },    /* a thin light along the characters' edges (DC_RIM wins) */
     { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
-    /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row */
+    /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
     { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
-    { "hard.dealt",    0.7f, 0.25f, 1.f, 0.7f },   /* her damage to the creatures is multiplied by this: 0.7 - they need ~1.4x hits */
+    { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
+    { "hard.heal",     0.7f, 0.1f, 1.f, 0.7f },    /* stage 2: what a Med Pak heals is multiplied by this */
+    { "hard.bleed",    2.0f,  1.f, 6.f, 2.0f },    /* stage 2: bleeding takes this many times as much */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
