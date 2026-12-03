@@ -2758,9 +2758,9 @@ static void mine_reset(float v) {
 }
 
 /* 04.12.2026 (player: "can you optimise the rendering? I want more frames on the Deck"): FASTER ON STEAM DECK - a row of the
- * subpage that turns the heavy settings down in one press. Render Resolution to 720p (the Deck's screen has 800 rows; Auto and
- * more drew up to twice its pixels), Anti-Aliasing to FXAA (MSAA shades the raster per sample, SMAA and CMAA2 are passes of
- * their own), Ambient Occlusion to Low; Shadows, Lamp Haze and Materials off; of ours Smooth Outlines, Surface Relief and
+ * subpage that turns the heavy settings down in one press. Render Resolution to 720p (the Deck's screen has 800 rows: 960p
+ * shades 1.44 times its pixels, 1200p 2.25 times, 720p 0.81), Anti-Aliasing to FXAA (MSAA shades the raster per sample, SMAA
+ * and CMAA2 are passes of their own), Ambient Occlusion to Low; Shadows, Lamp Haze and Materials off; of ours Smooth Outlines, Surface Relief and
  * Close-Up Detail - the costliest parts of dc_raster.frag, which leave the shader when off (gpu_vk_raster.cpp raster_fx_mask).
  * What is lower already stays; the light touches (contact shadows, rim light, depth haze, halo, sharpening) stay on. main.cpp's
  * rows are found by their keys and their choices by name, through their own set() - as the tab's Restore Defaults does it;
