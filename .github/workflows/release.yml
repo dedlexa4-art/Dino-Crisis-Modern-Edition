@@ -134,9 +134,13 @@ jobs:
         run: |
           New-Item -ItemType Directory Game -Force | Out-Null
           Copy-Item _source/installer/README.txt, _source/installer/DinoCrisisME_diag.bat Game/
+          # 03.12.2026: the runs that write the traces for the next rules (Hard Mode, the mode of chance)
+          Copy-Item _source/installer/DinoCrisisME_aitrace.bat, _source/installer/DinoCrisisME_randtrace.bat Game/
           powershell -NoProfile -ExecutionPolicy Bypass -File _source/installer/build_setup.ps1 -Payload "$PWD\Game\DinoCrisisME_unpacked.zip"
           if ($LASTEXITCODE -ne 0) { throw "build_setup.ps1 failed with code $LASTEXITCODE" }
-          Get-FileHash Game/DinoCrisisME_Setup.exe, Game/DinoCrisisME_unpacked.zip, Game/DinoCrisisME_diag.bat -Algorithm SHA256 |
+          $sums = 'Game/DinoCrisisME_Setup.exe', 'Game/DinoCrisisME_unpacked.zip', 'Game/DinoCrisisME_diag.bat',
+                  'Game/DinoCrisisME_aitrace.bat', 'Game/DinoCrisisME_randtrace.bat'
+          Get-FileHash $sums -Algorithm SHA256 |
             ForEach-Object { '{0}  {1}' -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf) } |
             Set-Content Game/SHA256SUMS.txt
           Get-Content Game/SHA256SUMS.txt
@@ -185,7 +189,10 @@ jobs:
         if: github.ref_type != 'tag'
         with:
           name: DinoCrisisME_diag
-          path: Game/DinoCrisisME_diag.bat
+          path: |
+            Game/DinoCrisisME_diag.bat
+            Game/DinoCrisisME_aitrace.bat
+            Game/DinoCrisisME_randtrace.bat
           retention-days: 7
 
       - name: Release
@@ -194,7 +201,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          $files = 'Game/DinoCrisisME_Setup.exe', 'Game/DinoCrisisME_unpacked.zip', 'Game/DinoCrisisME_diag.bat', 'Game/SHA256SUMS.txt'
+          $files = 'Game/DinoCrisisME_Setup.exe', 'Game/DinoCrisisME_unpacked.zip', 'Game/DinoCrisisME_diag.bat',
+                   'Game/DinoCrisisME_aitrace.bat', 'Game/DinoCrisisME_randtrace.bat', 'Game/SHA256SUMS.txt'
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $env:TAG @files --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --title "Dino Crisis - Modern Edition $env:TAG"

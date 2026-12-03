@@ -79,6 +79,10 @@ What the dinosaurs and the game do, for a report: put
 DinoCrisisME_aitrace.bat (Releases) next to DinoCrisisME.exe, fight a
 few raptors, pick up some rounds, let a raptor chase Regina through a
 door, and send the log (what to do is written in the bat).
+For a mode of chance (random creatures, rounds and Med Paks) that is
+being prepared: DinoCrisisME_randtrace.bat (Releases) next to
+DinoCrisisME.exe, walk through some rooms, pick up a few things, use a
+Med Pak, and send the log (what to do is written in the bat).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).
