@@ -1594,26 +1594,38 @@ void main() {
                         // светлее, где заслонены все — темнее всего. Прежде тени умножались, и каждая была тёмной, как одна.
                         const float wr = actor ? 0.5 : sh.sps.y;
                         float Et = sh.spf.y;
-                        float Er = sh.spf.y;      // 02.12.2026: the same light with the relief's normal (rlLit)
+                        vec3 Lw = vec3(0.0);      // 05.12.2026: where the lamps' light comes from, by its strength (rlLit)
                         float Ei[4] = float[4](0.0, 0.0, 0.0, 0.0);
                         for (int i = 0; i < nL; i++) {
                             if (i == mL || sh.par[i].x <= 0.0) continue;
                             Ei[i] = lampE(sh.lpos[i].xyz, sh.lpos[i].w, sh.spw[i], vpt, v_nrm, wr);
                             Et += Ei[i];
-                            if (rlLit) Er += lampE(sh.lpos[i].xyz, sh.lpos[i].w, sh.spw[i], vpt, mN, wr);
+                            if (rlLit && Ei[i] > 0.0) Lw += Ei[i] * normalize(sh.lpos[i].xyz - vpt);
                         }
                         const int nlo = int(sh.sps.x + 0.5);
                         for (int j = 0; j < 8; j++) {
                             if (j >= nlo) break;
-                            Et += lampE(sh.slp[j].xyz, sh.slp[j].w, sh.slw[j >> 2][j & 3], vpt, v_nrm, wr);
-                            if (rlLit) Er += lampE(sh.slp[j].xyz, sh.slp[j].w, sh.slw[j >> 2][j & 3], vpt, mN, wr);
+                            const float e = lampE(sh.slp[j].xyz, sh.slp[j].w, sh.slw[j >> 2][j & 3], vpt, v_nrm, wr);
+                            Et += e;
+                            if (rlLit && e > 0.0) Lw += e * normalize(sh.slp[j].xyz - vpt);
                         }
                         // 02.12.2026: THE LAMPS CUT THE RELIEF into the room's light: it is baked into the vertices, the lamps are
                         // where it came from - a bump turned to them gets more of their share, one turned away less (rlf.y - how
-                        // much). Without lamps near the share is the room's general light, and nothing changes
+                        // much). Without lamps near the share is the room's general light, and nothing changes.
+                        // 05.12.2026 (player: "the quality of the textures gets worse as you come up to them - it is Shadows: off,
+                        // and it is gone"): the share was the ratio of the lamps' light with the relief's normal to the light with
+                        // the face's (0.55..1.6). A lamp at a slant to the wall - on it or on the ceiling - gives a face little light,
+                        // and the ratio swung three times as hard as the relief without Shadows: each edge of the picture embossed
+                        // dark and light, as the relief came in close up. Now the lamps light the relief as the room's light does
+                        // below (the same formula, the same contrast): from where their light comes, by their share of it
                         if (rlLit) {
-                            rmul = clamp(mix(1.0, Er / max(Et, 1e-4), sh.rlf.y), 0.55, 1.6);
                             ambShare = clamp(sh.spf.y / max(Et, 1e-4), 0.0, 1.0);
+                            const float lw = length(Lw);
+                            if (lw > 1e-6) {
+                                const vec3 Ld = Lw / lw;
+                                const float gl = clamp(1.0 + 0.6 * sh.rlf.y * (dot(mN, Ld) - dot(v_nrm, Ld)), 0.6, 1.5);
+                                rmul = mix(1.0, gl, 1.0 - ambShare);
+                            }
                             lampRel = true;
                         }
                         float lost = 0.0;

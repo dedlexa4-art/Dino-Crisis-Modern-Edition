@@ -85,7 +85,8 @@ are in Modern Options > Graphics > Experimental (a page in plain text;
 the values are kept in data\dc_user.cfg).
 Relief: bumps and seams of the textures catch the light of the lamps and
 the shots (Surface Relief there). An HD pack may put name_n.png (its
-normal map) and name_e.png (what glows) beside a picture.
+normal map) and name_e.png (what glows) beside a picture. The relief is
+as strong with Shadows on as with them off.
 Light and colour (there too): a soft halo around lamps, screens, fire
 and flashes (Halo Around Bright Lights, 0% - off), the colour of the
 3D picture as the game has it or as a film (Colour Preset: Cinematic,
