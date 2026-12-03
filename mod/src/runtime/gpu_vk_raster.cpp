@@ -10244,8 +10244,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         /* 05.12.2026 (review of the changes): the relief, the detail, the contact shadows, the rim light and the haze - only in a frame
          * of the world, as the glow and the reflections (fxWorld); in a frame of 3D that is not one (the puzzle on a monitor, a copy
          * of the frame, mode O without our graphics - DC_ORIG_GFX=0) they are 0. Before they were there in every frame, and such a
-         * frame did not push the view point (with the lamps' shadows off): the shader divided by 0 - the haze over all of its 3D,
-         * NaN in the relief, the detail and the rim light (dc_raster.vert needView) */
+         * frame did not push the view point (with the lamps' shadows off): the shader divided by 0 - the haze over all of its 3D at
+         * full strength, the rim light over the characters whole, or NaN (dc_raster.vert needView) */
         const float rel = eRel >= 0.f ? eRel : dc_cfg_extra("gfx.relief", 0.5f);
         s_shUboMap[460] = (!fxWorld || rel < 0.f) ? 0.f : rel > 1.f ? 1.f : rel;
         s_shUboMap[461] = eLamp >= 0.f ? eLamp : 1.f;

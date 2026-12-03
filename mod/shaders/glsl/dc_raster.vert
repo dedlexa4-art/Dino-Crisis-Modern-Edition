@@ -93,7 +93,8 @@ void main() {
     // every frame of the world; a frame without it leaves the block at 0). Before, a list of who needs it decided: it missed
     // the relief, the close-up detail and the dither (they went out with the lamps' shadows, Materials and the rest off), and
     // a frame of 3D that did not push wp (the puzzle on a monitor, a copy of the frame) divided by 0 - the depth haze over all
-    // of its 3D, NaN in the relief and the rim light. Every effect that reads the point has its own switch in dc_raster.frag
+    // of its 3D, the rim light over the characters whole, or NaN. Every effect that reads the point has its own switch in
+    // dc_raster.frag
     const bool needView = pc.wp.z != 0.0 && pc.wp.w != 0.0;
     v_view = (needView && in_w >= 1.5)     // 25.09: и для вспышки; вечер — и отражению
            ? vec3((in_pos.x - pc.wp.x) * w / pc.wp.w, (in_pos.y - pc.wp.y) * w / pc.wp.z, w)
