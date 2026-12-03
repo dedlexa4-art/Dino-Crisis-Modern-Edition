@@ -79,12 +79,6 @@ What the dinosaurs and the game do, for a report: put
 DinoCrisisME_aitrace.bat (Releases) next to DinoCrisisME.exe, fight a
 few raptors, pick up some rounds, let a raptor chase Regina through a
 door, and send the log (what to do is written in the bat).
-Cheats, for testing: MODERN OPTIONS > GAME > Cheats. God Mode, Infinite
-Ammo, Fast Regina (stride x1.5 / x2 / x3, the walls still stop her),
-Full Health, One-Hit Kills, Calm Dinosaurs, Door Transitions Skip,
-Quicksaves in Hard Mode, Room Info (room, position and health at the
-bottom of the screen). Kept in data\dc_user.cfg (cheat.*); the ones that
-are on are named at the top of the screen. Turn All Cheats Off ends them.
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).
