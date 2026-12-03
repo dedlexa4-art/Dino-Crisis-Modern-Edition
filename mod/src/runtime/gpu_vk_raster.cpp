@@ -3285,6 +3285,9 @@ static VkRenderPass          s_rpGL = VK_NULL_HANDLE;
 static VkFramebuffer         s_fbBE = VK_NULL_HANDLE;
 static int                   s_fxOk = 0;                    /* 1 — собрано, -1 — не вышло (эффектов не будет) */
 static int                   s_fxW = 0, s_fxH = 0;
+/* 06.12.2026: the generation of the targets: +1 each time fxEnsure makes them anew (s_haloA compares it, not a view handle - a
+ * driver may give the new view of a just-made, still unwritten G1 the old handle's value) */
+static unsigned              s_fxGen = 0;
 static VkImageView           s_fxColOf = VK_NULL_HANDLE;
 static unsigned              s_fxColGen = 0;                      /* 29.10.2026: и её поколение */
 static int                   s_fxFresh = 0;                 /* новые образы — перевести в SHADER_READ_ONLY на ближайшем кадре */
@@ -3547,6 +3550,7 @@ static int fxEnsure(void) {
             nw++;
             vkUpdateDescriptorSets(C->device, (uint32_t)nw, wd, 0, nullptr); }
         s_fxFresh = 1;
+        s_fxGen++;
         s_fxW = TW; s_fxH = TH; s_fxColOf = s_colView; s_fxColGen = s_colGen;
         std::fprintf(stderr, "fx: glow and reflection targets %dx%d / %dx%d%c", hw, hh, qw, qh, 10);
     }
@@ -3800,8 +3804,11 @@ static float glow_comp_gain(int glow, int bloom) {
  * textures, no debug view) frame A leaves its blurred halo in G1 and G2 (s_haloA); the in-between frames (B) take it as it is -
  * no copy of the frame for it (unless the colour preset needs one), no bright pass and no blur, only the addition (noBlur). The
  * halo is soft and lags half a step of the game at most. DC_BLOOM_REUSE=0 - each frame its own, as before */
-struct HaloA { int ok, w, h; VkImageView g1; };
-static HaloA s_haloA = { 0, 0, 0, VK_NULL_HANDLE };
+/* 06.12.2026 (player: "sometimes black pixels in the halos"): frame A's halo is known by the generation of the targets (s_fxGen),
+ * not by the view of G1 - G1 and G2 made anew after a change of size could get the old handle's value from the driver, and the
+ * frames B then added what lay in the new memory, not a halo */
+struct HaloA { int ok, w, h; unsigned gen; };
+static HaloA s_haloA = { 0, 0, 0, 0u };
 static int halo_reuse_on(void) {
     static int on = -1;
     if (on < 0) { const char* e = getenv("DC_BLOOM_REUSE"); on = (e && *e == '0') ? 0 : 1; }
@@ -3917,6 +3924,13 @@ static int bloom_wanted(void) { return s_bgOk >= 0 && bloom_strength() > 0.001f;
 static int grade_wanted(void) {
     return s_bgOk >= 0 && (grade_preset() > 0 || grade_grain() > 0.001f || grade_vignette() > 0.001f);
 }
+/* 06.12.2026 (player: "can you add a VHS filter?"): THE VHS FILTER (vhs_run, dc_vhs.frag) - the last pass of the frame, over
+ * the whole picture: the world, the interface, text and 2D screens, as a videotape on an old TV shows all of it. GRAPHICS >
+ * Experimental: VHS Filter (gfx.vhs, 0..1; DC_VHS wins). Its own pipeline: if it fails, only the VHS is lost (s_vhsOk) */
+static VkPipeline     s_bgVhsPipe = VK_NULL_HANDLE;
+static int            s_vhsOk = 0;                  /* 1 - built, -1 - not */
+static float vhs_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VHS", "gfx.vhs", 0.f, 0.f, 1.f); }
+static int vhs_wanted(void) { return s_bgOk >= 0 && s_vhsOk >= 0 && vhs_strength() > 0.001f; }
 /* the pipelines (built ahead by the shader preparation screen, dcvk_prepare_all). 1 - built */
 static int bgObjects(void) {
     if (s_bgOk) return s_bgOk > 0;
@@ -3927,6 +3941,10 @@ static int bgObjects(void) {
                  && fx_mkPost(pvs, "shaders\\dc_bloom.frag.spv", 3, s_rpGB, &s_bgBloomAddPipe)
                  && fx_mkPost(pvs, "shaders\\dc_grade.frag.spv", 0, s_rpGC, &s_bgGradePipe)
                  && fx_mkPost(pvs, "shaders\\dc_glow_comp.frag.spv", 4, s_rpGC, &s_bgCompA1Pipe);
+    if (ok) {                                       /* 06.12.2026: the VHS - apart: without it the halo and the colour still work */
+        s_vhsOk = fx_mkPost(pvs, "shaders\\dc_vhs.frag.spv", 0, s_rpGC, &s_bgVhsPipe) ? 1 : -1;
+        if (s_vhsOk < 0) std::fprintf(stderr, "vhs: no shaders\\dc_vhs.frag.spv or its pipeline failed - no VHS filter%c", 10);
+    }
     if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
     if (!ok) { std::fprintf(stderr, "bloom/grade: no shaders\\dc_bloom.frag.spv / dc_grade.frag.spv or a pipeline failed - no halo and no colour presets%c", 10); return 0; }
     s_bgOk = 1;
@@ -4056,6 +4074,54 @@ static void grade_run(int w, int h, int keepMask) {
     p[27] = (float)h > 720.f ? (float)h / 720.f : 1.f;      /* its cell: as on a 720p picture */
     p[28] = keepMask ? 1.f : 0.f;
     bg_pass(s_rpGC, s_fbGC, w, h, s_bgGradePipe, p, sizeof p);
+}
+/* 15.09: this frame is "the previous one" for the next frame's copy (see s_prevImg). 06.12.2026: a function of its own - with
+ * the VHS it is taken before the VHS pass (vhs_frame): the briefing's afterglow and the pause screen copy the frame again and
+ * again, a VHS in the copy would pile up from frame to frame (the colour sliding to the right, the noise growing) */
+static void prev_copy(int w, int h) {
+    if (!s_prevImg || !s_prevOnGpu) return;
+    VkImageMemoryBarrier pb{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+    pb.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    pb.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    pb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT; pb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    pb.image = s_prevImg;
+    pb.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    pb.srcQueueFamilyIndex = pb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &pb);
+    VkImageCopy ic{};
+    ic.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    ic.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    ic.extent = { (uint32_t)w, (uint32_t)h, 1 };
+    vkCmdCopyImage(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   s_prevImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
+    VkImageMemoryBarrier pr = pb;
+    pr.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    pr.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    pr.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; pr.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &pr);
+}
+/* 06.12.2026: THE VHS - after every other pass (the frame's target in TRANSFER_SRC): its copy -> the target, the whole picture,
+ * alpha 1 (the screen). prev - frame A: the copy for the next frame (prev_copy) is taken first, without the VHS */
+static void vhs_run(int w, int h, int prev) {
+    bg_copy(w, h);
+    if (prev) prev_copy(w, h);
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copies have read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    /* the time: the fields of a tape (60 a second, at any frame rate) and seconds; 2300 s - 100 periods of the tracking error
+     * (23 s), its band does not jump when the time wraps */
+    const unsigned long long ms = GetTickCount64();
+    const float p[8] = { (float)w, (float)h, 1.f / (float)(s_bgW > 0 ? s_bgW : w), 1.f / (float)(s_bgH > 0 ? s_bgH : h),
+                         vhs_strength(), (float)h / 480.f, (float)((ms * 60ull / 1000ull) % 65536ull),
+                         (float)(ms % 2300000ull) * 0.001f };
+    bg_pass(s_rpGC, s_fbGC, w, h, s_bgVhsPipe, p, sizeof p);
 }
 
 /* ===== ОБЪЁМНЫЙ СВЕТ У ЛАМП (27.09.2026) =================================================================================
@@ -8341,6 +8407,33 @@ static int dc_copyflat_now(void) {
     int scr = ram ? ram[0xB7878] : 3;
     return (scr != 3 && scr != 8) ? 1 : 0;
 }
+/* 06.12.2026 (player: "the first cutscene at the start of the game - where Regina reads the message - flickers all the time"):
+ * THE FRAME COPY HOLDS A FEW FRAMES. The terminal of the briefing (screen byte 1) lays a half-transparent copy of the last
+ * frame over each new one (the screen's afterglow, s_prevImg), and that copy is what makes its frames "a screen with a 3D
+ * bust" (copyflat: 4:3 whole, the bust stretched back, no effects, no frames between the ticks) rather than "the world" (16:9,
+ * the halo, sharpening, colour, frames B). A frame with the bust and without the copy flipped all of it for one frame and back
+ * - the picture jumped between the two looks. Outside the world (byte not 3/8) a copy seen in the last 6 frames of the same
+ * screen counts for this frame too; another screen or the world ends it at once. DC_COPY_HOLD=0 - as before.
+ * 1 - this frame is a copy frame only by the hold */
+static int s_copyHoldN = 0, s_copyHoldScr = -1;
+static int s_scrRender = 3;                         /* the game's screen byte at this render (copy_hold_apply) */
+static int copy_hold_apply(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = ::getenv("DC_COPY_HOLD"); on = (e && *e == '0') ? 0 : 1; }
+    const uint8_t* ram = memory_get_ram_ptr();
+    const int scr = ram ? ram[0xB7878] : 3;
+    s_scrRender = scr;
+    if (!on || scr == 3 || scr == 8) { s_copyHoldN = 0; return 0; }
+    if (s_frameCopy) { s_copyHoldN = 6; s_copyHoldScr = scr; return 0; }
+    if (s_copyHoldN <= 0 || scr != s_copyHoldScr) { s_copyHoldN = 0; return 0; }
+    s_copyHoldN--;
+    s_frameCopy = 1;
+    static long n = 0;
+    if (++n <= 20 || (n & 1023) == 0)
+        std::fprintf(stderr, "raster: a frame without the frame copy on screen %d counted as one (the copy held, #%ld) - DC_COPY_HOLD=0 off%c",
+                     scr, n, 10);
+    return 1;
+}
 static int dc_flat_screen_hint(void) {
     /* 21.09: DC_SQZ_FORCE_HINT=0/1 — проверка отложенного сжатия: догадка заведомо неверна на каждом кадре, картинка
      * обязана выйти той же (решает dcvk_render); только для замера */
@@ -10020,6 +10113,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         const int sq_en = sq_env && dc_ui43_squeeze();   /* 15.09: только режим 1 соотношения (меню SCREEN) */
         /* content only - see dc_flat_screen_hint (the title menu carries the
          * world's screen byte) */
+        const int copyHeld = copy_hold_apply();                           /* 06.12.2026: before everything that reads s_frameCopy */
         const int copyflat = dc_copyflat_now();                           /* 14.09: копия кадра вне мира */
         int flat = sq_en && (!had3d || copyflat) && dispW >= 64 && dc_game_loaded();   /* BIOS: frame is 4:3 already */
         /* полосы — только на прежнем пути сжатия; с пилларбоксом кадра бока
@@ -10127,6 +10221,20 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                              had3d, copyflat, flat, (s_prev_copyflat || s_prev_no3d) ? 1 : 0, s_pb_frame, pb_run, scrpb,
                              ncand, flipped, (int)s_draws.size(), 10);
         }
+        {   /* 06.12.2026: how frames outside the world are taken - each change into the log (the first 120): a screen that
+             * flickers shows here as a row of changes frame after frame */
+            static int lastK = -1; static long nK = 0;
+            const int scrk = s_scrRender;
+            const int kind = (scrk == 3) ? -1 : (had3d | (s_frameCopy << 1) | (copyHeld << 2) | (flat << 3) | (s_pb_frame << 4) | (scrk << 8));
+            if (kind != lastK) {
+                if (kind >= 0 && nK < 120) {
+                    nK++;
+                    std::fprintf(stderr, "raster: screen %d frame: 3D %d copy %d%s flat %d whole-4:3 %d draws %d%c", scrk, had3d,
+                                 s_frameCopy, copyHeld ? " (held)" : "", flat, s_pb_frame, (int)s_draws.size(), 10);
+                }
+                lastK = kind;
+            }
+        }
         s_prev_no3d = !had3d; s_prev_no3d_pub = s_prev_no3d;
         s_prev_copyflat = copyflat;
         s_flat_frame = flat;
@@ -10191,6 +10299,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 02.12.2026: the halo around bright lights and the colour of the picture - frames of the world, as the glow (bg_*) */
     const int bloomFrame = fxWorld && bloom_wanted() && fxEnsure() && bgEnsure();
     const int gradeFrame = fxWorld && grade_wanted() && fxEnsure() && bgEnsure();
+    /* 06.12.2026: the VHS - every frame (the world, the menus, the 2D screens), not in the original look (O) */
+    const int vhsFrame = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();
     s_haloA.ok = 0;                                  /* 04.12.2026: this frame's halo - after its blur (fx_glow_post) */
     /* 25.09 ночь: блики материалов — кадр мира, материалы включены (dc_raster.frag «БЛИКИ МАТЕРИАЛОВ») */
     const int specFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_SP_ON] > 0.5f;
@@ -11320,7 +11430,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     }
     if (glowFrame || bloomFrame || (reflFrame && fxDbg == 2))                    /* 25.09 вечер: свечение — после SSAO */
         fx_glow_post(w, h, glowFrame, bloomFrame, fxDbg, bloomFrame && !aoFrame && !volFrame);   /* 02.12.2026: the mask - to 1 */
-    if (bloomFrame && !glowFrame && !fxDbg) s_haloA = { 1, w, h, s_fxView[FXI_G1] };   /* 04.12.2026: for the frames B */
+    if (bloomFrame && !glowFrame && !fxDbg) s_haloA = { 1, w, h, s_fxGen };   /* 04.12.2026: for the frames B */
     if (volFrame) {                                  /* 27.09: объёмный свет у ламп и пыль — после SSAO и свечения */
         int doxv = 0, doyv = 0; gpu_get_draw_offset(&doxv, &doyv);
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
@@ -11328,6 +11438,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                                g_pt_proj_h * dc_ws_sq() };
         vol_run(w, h, viewV, wpV, warpA ? wpcA : nullptr);   /* 10.10: DC_HZ - точки ламп в вид кадра с поправкой */
     }
+    if (vhsFrame) vhs_run(w, h, 1);                  /* 06.12.2026: the VHS - the last; the copy for the next frame before it */
     pp_ts(2);
 
     /* 09.10: в общую с D3D11 текстуру (+ строки яркости) или, как было, кадр целиком в память процессора */
@@ -11340,30 +11451,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                                s_rbBuf, 1, &out);
     }
     pp_ts(6);                                               /* 09.10: после чтения кадра в память (DC_VK_STAGES) */
-    /* 15.09: этот кадр — «прошлый» для копии кадра следующего (см. s_prevImg) */
-    if (s_prevImg && s_prevOnGpu) {
-        VkImageMemoryBarrier pb{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-        pb.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        pb.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        pb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT; pb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        pb.image = s_prevImg;
-        pb.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        pb.srcQueueFamilyIndex = pb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &pb);
-        VkImageCopy ic{};
-        ic.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        ic.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        ic.extent = { (uint32_t)w, (uint32_t)h, 1 };
-        vkCmdCopyImage(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       s_prevImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
-        VkImageMemoryBarrier pr = pb;
-        pr.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        pr.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        pr.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; pr.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &pr);
-    }
+    /* 15.09: этот кадр — «прошлый» для копии кадра следующего (см. s_prevImg). 06.12.2026: with the VHS - before it (vhs_run) */
+    if (!vhsFrame) prev_copy(w, h);
     int vcopy = 0;                                          /* 25.10: вершины кадра - в копию для потока показа */
     if (s_wsCopyOn && s_nverts > 0 && ws_copy_ready()) {
         const VkBufferCopy cv{ 0, 0, (VkDeviceSize)s_nverts * VERT_FLOATS * sizeof(float) };
@@ -12690,6 +12779,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int casB = cas_frame(ppWorldB, w, h);   /* 30.11.2026: sharpening (CAS) - as in frame A */
     const int bloomB = !dc_orig_nogfx() && bloom_wanted() && fxEnsure() && bgEnsure();   /* 02.12.2026: as in frame A */
     const int gradeB = !dc_orig_nogfx() && grade_wanted() && fxEnsure() && bgEnsure();
+    const int vhsB = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();   /* 06.12.2026: as in frame A */
     const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
@@ -12799,7 +12889,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB);   /* 30.11.2026: sharpening (CAS), as in frame A */
     /* 04.12.2026: the halo alone - frame A's (s_haloA), no copy, bright pass and blur of its own */
     const int haloB = bloomB && !glowB && !fxDbgB && halo_reuse_on() && s_haloA.ok && s_haloA.w == w && s_haloA.h == h &&
-                      s_haloA.g1 == s_fxView[FXI_G1];
+                      s_haloA.gen == s_fxGen;
     if ((bloomB && !haloB) || gradeB) {              /* 02.12.2026: halo and colour, as in frame A */
         bg_copy(w, h);
         if (bloomB && !haloB) bloom_run(w, h, glowB);
@@ -12822,6 +12912,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         const float wpV[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         vol_run(w, h, viewV, wpV, wpc);
     }
+    if (vhsB) vhs_run(w, h, 0);                      /* 06.12.2026: the VHS - the last, as in frame A */
     pp_ts(2);
     const bool shFrameB = dx_record(w, h);                  /* 09.10: кадр B — тоже в общую с D3D11 текстуру */
     if (!shFrameB) {

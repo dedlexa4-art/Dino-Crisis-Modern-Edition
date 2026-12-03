@@ -92,6 +92,9 @@ and flashes (Halo Around Bright Lights, 0% - off), the colour of the
 3D picture as the game has it or as a film (Colour Preset: Cinematic,
 Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
 interface and text stay as they are.
+VHS Filter (there too): the whole picture as a videotape on an old TV -
+colour that bleeds, tape noise, wavering lines, now and then a tracking
+error rolling down the screen (0% - off).
 Close up (there too): Smooth Outlines - slanted lines, letters and
 outlines of the textures and screens become slopes, not steps;
 Close-Up Detail - a fine grain of the material on surfaces near the

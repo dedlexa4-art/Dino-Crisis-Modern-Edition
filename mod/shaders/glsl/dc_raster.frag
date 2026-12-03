@@ -1247,6 +1247,22 @@ void metalRelief(const vec3 alb8, const vec3 v_vpt, const vec3 v_nrm, const vec3
 }
 #endif
 
+// 06.12.2026: the cosine of the half-vector of L and V with N; 0 where L = -V (normalize of a zero vector is not a number)
+float halfDot(const vec3 N, const vec3 L, const vec3 V) {
+    const vec3 H = L + V;
+    const float hh = dot(H, H);
+    return hh > 1e-12 ? dot(N, H) * inversesqrt(hh) : 0.0;
+}
+// 06.12.2026 (player: "sometimes black pixels appear in the halos"): NO BLACK DOTS. The frame's target is RGBA8, and a colour
+// that is not a number (0/0, the direction of a zero vector: a lamp, the view and a surface on one line) becomes 0 there - a
+// black pixel, and it is where the light is brightest, inside the halo. In the glow buffer (the effects pass) such a pixel would
+// spread through the blur into a dark square. The finished colour is tested once: one that is not a finite number takes the
+// texel as the game shades it (texel x vertex colour; the vertex colour without a texture), the light's code stays as it is
+vec3 finite8(const vec3 c, const vec3 alb8, const int flags) {
+    if (!any(isnan(c)) && !any(isinf(c))) return c;
+    const vec3 f = ((flags & F_TEXTURED) != 0) ? alb8 * g_col / 128.0 : g_col;
+    return (any(isnan(f)) || any(isinf(f))) ? vec3(0.0) : clamp(f, vec3(0.0), vec3(255.0));
+}
 void main() {
     int flags = v_info.w;
     int pass_blend = int(pc.params.x + 0.5);
@@ -1424,6 +1440,7 @@ void main() {
     // страницы с 25.09 ночи; биты 21..22 — материал пола) своим цветом ярче порога (prevRect.z) × вклад (prevRect.y), прочее —
     // чёрный заслон; отражение — персонажи и «светится» своим цветом (альфа 1), прочее — заслон «отражать нечего» (0).
     {
+        rgb8 = finite8(rgb8, alb8, flags);     // 06.12.2026: a NaN here would be a dark square in the halo after the blur
         const bool texOK = (flags & F_TEXTURED) != 0 && (flags & F_SUBST) == 0;
         const bool glowTex = texOK && ((v_info.x >> 23) & 1) != 0;
         const bool charP = (flags & (F_ACTOR | F_CHAR)) != 0;
@@ -1866,7 +1883,7 @@ void main() {
                 vec3 L = toL / d;
                 float ndl = dot(N, L);
                 if (ndl <= 0.0) continue;
-                float s = pow(max(dot(N, normalize(L + V)), 0.0), shin);
+                float s = pow(max(halfDot(N, L, V), 0.0), shin);   // 06.12.2026: no NaN with L = -V
                 float fa = 1.0 - d / sh.spp[i].w;
                 acc += sh.spc[i].rgb * (s * fa * min(1.0, ndl * 4.0));
             }
@@ -1883,7 +1900,7 @@ void main() {
                     vec3 L = toL / d;
                     float ndl = dot(N, L);
                     if (ndl <= 0.0) continue;
-                    float s = pow(max(dot(N, normalize(L + V)), 0.0), shin);
+                    float s = pow(max(halfDot(N, L, V), 0.0), shin);   // 06.12.2026: no NaN with L = -V
                     float fa = 1.0 - d / gP.w;
                     acc += gCol * (s * fa * fa * min(1.0, ndl * 4.0) * sh.msp2.w);
                 }
@@ -1985,7 +2002,8 @@ void main() {
         const vec3 env = mix(vec3(0.05, 0.06, 0.08), vec3(0.62, 0.68, 0.74), sky) * (0.25 + 0.75 * fres);
         const vec3 body = tint * (0.70 + 0.55 * fres);
         const vec3 gc = body * ga + env * 0.45 * (1.0 - label) + vec3(spec) * (1.0 - 0.6 * label);
-        out_color = vec4(clamp(gc, 0.0, 1.0), clamp(ga, 0.0, 1.0));
+        const bool gcOk = !any(isnan(gc)) && !any(isinf(gc));     // 06.12.2026: no black dot on the glass (finite8)
+        out_color = vec4(clamp(gcOk ? gc : tint, 0.0, 1.0), clamp(ga, 0.0, 1.0));
         return;
     }
 #endif
@@ -2036,6 +2054,8 @@ void main() {
         g_aoCell *= clamp(dot(litBase, LWa) / max(dot(rgb8, LWa), 1e-3), 0.02, 1.0);
     }
 #endif
+    rgb8 = finite8(rgb8, alb8, flags);         // 06.12.2026: no black dots (the target turns a NaN into black)
+    if (isnan(g_aoCell) || isinf(g_aoCell)) g_aoCell = 1.0;   // and the mask's share: a NaN there hid the pixel from SSAO
     if ((int(pc.params.w + 0.5) & 1) != 0) {
         // true colour: full 8-bit output, no 5-bit quantization
 #ifndef DC_FX_PASS

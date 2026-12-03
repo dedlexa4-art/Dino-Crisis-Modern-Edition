@@ -1481,6 +1481,19 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "画面四角变暗，如同透过相机镜头。0%：关闭",
       "Gli angoli dell'immagine si scuriscono, come attraverso un obiettivo. 0%: disattivato",
       "تصبح زوايا الصورة أغمق، كما عبر عدسة الكاميرا. 0%: إيقاف" },
+    /* 06.12.2026: the VHS filter */
+    { "VHS Filter", "Фильтр VHS", "VHS-Filter", "Filtro VHS", "Filtre VHS", "Filtro VHS", "VHSフィルター", "VHS 滤镜", "Filtro VHS",
+      "مرشح VHS" },
+    { "The look of a videotape on an old TV: colour that bleeds, tape noise, a wavering picture. The whole picture. 0%: off",
+      "Вид видеокассеты на старом телевизоре: расплывшийся цвет, шум плёнки, дрожащая картинка. На всё изображение. 0% - выкл.",
+      "Der Look einer Videokassette auf einem alten Fernseher: verlaufende Farben, Bandrauschen, ein zitterndes Bild. Für das ganze Bild. 0%: aus",
+      "El aspecto de una cinta de vídeo en un televisor antiguo: color corrido, ruido de cinta, imagen temblorosa. Toda la imagen. 0%: desactivado",
+      "L'aspect d'une cassette vidéo sur un vieux téléviseur : couleurs qui bavent, bruit de bande, image qui tremble. Toute l'image. 0% : désactivé",
+      "O visual de uma fita de vídeo numa TV antiga: cor que escorre, ruído da fita, imagem trêmula. A imagem inteira. 0%: desligado",
+      "古いテレビで見るビデオテープの雰囲気:にじむ色、テープノイズ、揺れる映像。画面全体にかかります。0%:オフ",
+      "老电视上播放录像带的效果：渗色、磁带噪点、画面抖动。作用于整个画面。0%：关闭",
+      "L'aspetto di una videocassetta su un vecchio televisore: colori che sbavano, rumore del nastro, immagine tremolante. Tutta l'immagine. 0%: disattivato",
+      "مظهر شريط فيديو على تلفاز قديم: ألوان سائلة وتشويش الشريط وصورة مهتزة. على الصورة كلها. 0%: إيقاف" },
     /* 03.12.2026: smooth outlines, close-up detail */
     { "Smooth Outlines", "Сглаживание контуров", "Glatte Konturen", "Contornos suaves", "Contours lisses", "Contornos suaves",
       "輪郭のスムージング", "平滑轮廓", "Contorni morbidi", "تنعيم الحواف" },
@@ -1867,6 +1880,7 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
                                                     * 4 bleach bypass (DC_GRADE wins) */
     { "gfx.grain",     0.0f,  0.f, 1.f, 0.0f },    /* film grain over the 3D picture, 0 - off (DC_GRAIN wins) */
     { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
+    { "gfx.vhs",       0.0f,  0.f, 1.f, 0.0f },    /* 06.12.2026: the VHS filter over the whole picture, 0 - off (DC_VHS wins) */
     { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
     { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
@@ -1913,6 +1927,7 @@ MINE_ROW(mine_bloom, "gfx.bloom")
 MINE_ROW(mine_grade, "gfx.grade")
 MINE_ROW(mine_grain, "gfx.grain")
 MINE_ROW(mine_vignette, "gfx.vignette")
+MINE_ROW(mine_vhs, "gfx.vhs")
 MINE_ROW(mine_texedge, "gfx.texedge")
 MINE_ROW(mine_detail, "gfx.detail")
 MINE_ROW(mine_contact, "gfx.contact")
@@ -1977,6 +1992,8 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_grain_get, mine_grain_set, 100.0f, NULL },
     { NULL, "Vignette", "The corners of the picture grow darker, as through a camera lens. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vignette_get, mine_vignette_set, 100.0f, NULL },
+    { NULL, "VHS Filter", "The look of a videotape on an old TV: colour that bleeds, tape noise, a wavering picture. The whole picture. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vhs_get, mine_vhs_set, 100.0f, NULL },
     { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
