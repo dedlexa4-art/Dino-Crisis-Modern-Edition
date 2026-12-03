@@ -1600,14 +1600,14 @@ void main() {
                             if (i == mL || sh.par[i].x <= 0.0) continue;
                             Ei[i] = lampE(sh.lpos[i].xyz, sh.lpos[i].w, sh.spw[i], vpt, v_nrm, wr);
                             Et += Ei[i];
-                            if (rlLit && Ei[i] > 0.0) Lw += Ei[i] * normalize(sh.lpos[i].xyz - vpt);
+                            if (rlLit && Ei[i] > 0.0) { const vec3 tl = sh.lpos[i].xyz - vpt; const float dl = length(tl); if (dl > 1e-3) Lw += Ei[i] / dl * tl; }
                         }
                         const int nlo = int(sh.sps.x + 0.5);
                         for (int j = 0; j < 8; j++) {
                             if (j >= nlo) break;
                             const float e = lampE(sh.slp[j].xyz, sh.slp[j].w, sh.slw[j >> 2][j & 3], vpt, v_nrm, wr);
                             Et += e;
-                            if (rlLit && e > 0.0) Lw += e * normalize(sh.slp[j].xyz - vpt);
+                            if (rlLit && e > 0.0) { const vec3 tl = sh.slp[j].xyz - vpt; const float dl = length(tl); if (dl > 1e-3) Lw += e / dl * tl; }
                         }
                         // 02.12.2026: THE LAMPS CUT THE RELIEF into the room's light: it is baked into the vertices, the lamps are
                         // where it came from - a bump turned to them gets more of their share, one turned away less (rlf.y - how
