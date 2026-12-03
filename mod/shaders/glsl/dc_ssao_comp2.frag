@@ -1,5 +1,4 @@
 #version 460
-#extension GL_GOOGLE_include_directive : require
 // DC GPU raster - ЗАТЕНЕНИЕ УГЛОВ (SSAO), проход 3 из 3 при раздельных целях прохода 1 (29.10.2026, dc_ssao_z2.frag).
 // То же, что dc_ssao_comp.frag: zTex теперь R32F (только ±w), доля затенения - из сырой альфы m (maskTex, R8), той же
 // формулой, что прежде считал проход 1: g = clamp(m * 2 - 1, 0, 1). Свой набор дескрипторов (s_pdset2): binding 1 - маска
@@ -25,13 +24,11 @@ layout(push_constant) uniform PC {
 
 layout(location = 0) out vec4 out_color;
 
-#include "dc_bevel_common.glsl"
-
 void main() {
     ivec2 ip = ivec2(gl_FragCoord.xy);
     bool dbg = pc.par2.z > 0.5;
     float w0 = texelFetch(zTex, ip, 0).r;
-    if (w0 <= 0.0) { out_color = dbg ? vec4(0.10, 0.12, 0.35, 1.0) : vec4(0.5, 0.5, 0.5, 1.0); return; }   // 07.12: x2 blend - 0.5 is 1
+    if (w0 <= 0.0) { out_color = dbg ? vec4(0.10, 0.12, 0.35, 1.0) : vec4(1.0); return; }
 #if DC_AO_STEP == 4
     ivec2 qsz = (ivec2(pc.rt.xy) + 3) / 4;
     float tol = w0 * 0.04 + 16.0;                        // точки вдвое дальше, чем у половинной сетки - допуск вдвое
@@ -85,13 +82,8 @@ void main() {
         if (a.g > 0.0 && abs(a.g - w0) < tol) ao = a.r;
     }
 #endif
-    ao = (pc.par.y > 0.0) ? pow(clamp(ao, 0.0, 1.0), pc.par.y) : 1.0;   // 07.12.2026: strength 0 - SSAO off, the bevels only
+    ao = pow(clamp(ao, 0.0, 1.0), max(pc.par.y, 0.0));
     float m = texelFetch(maskTex, ip, 0).r;
-    const float share = clamp(m * 2.0 - 1.0, 0.0, 1.0);
-    ao = mix(1.0, ao, share);                           // 01.10: доля затенения точки (ячейка «третьей энергии» - меньше 1)
-    // 07.12.2026: the edge bevels (dc_bevel_common.glsl); par2.w = 2 * size + strength. The blend is now "x2": the frame times
-    // twice the output, so the output is halved and an edge can be lighter than the frame (the debug pipeline - as is)
-    const float bsz = floor(pc.par2.w * 0.5);
-    ao *= mix(1.0, bevelMul(ip, w0, pc.par2.w - 2.0 * bsz, bsz), share);
-    out_color = dbg ? vec4(vec3(ao), 1.0) : vec4(vec3(0.5 * ao), 1.0);
+    ao = mix(1.0, ao, clamp(m * 2.0 - 1.0, 0.0, 1.0));  // 01.10: доля затенения точки (ячейка «третьей энергии» - меньше 1)
+    out_color = vec4(vec3(ao), 1.0);
 }

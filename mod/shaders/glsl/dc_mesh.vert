@@ -48,7 +48,6 @@ layout(location = 4)      out vec3  v_view;
 layout(location = 5) flat out int   v_rep;
 layout(location = 6)      out vec2  v_repuv;
 layout(location = 7)      out float v_glint;   // 12.10: блеск предметов (dc_raster.vert) - у мешей из mods нет
-layout(location = 8)      out vec3  v_snrm;    // 07.12.2026: гладкая нормаль комнаты (dc_raster.vert) - у мешей своя картинка света
 
 void main() {
     vec3 p, col;
@@ -63,7 +62,6 @@ void main() {
     v_rep = int(round(in_slot));
     v_repuv = in_uv;
     v_glint = 0.0;
-    v_snrm = vec3(0.0);
     const vec3 q = p * zmul;                               // видовая точка с множителем глубины (как поток: экран — от p)
     const bool fx = sh.cfg.x > 0.5 || sh.flp.w > 0.0 || sh.rfc.w > 0.5 || sh.spare.x > 0.5 || sh.spare.y > 0.5;   /* 19.10: и свет текстур, блики */
     if (pc.wt.w > 0.5) {                                   // кадр B — как ветка перепроецирования dc_raster.vert

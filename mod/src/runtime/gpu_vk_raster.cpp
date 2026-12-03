@@ -2609,7 +2609,6 @@ static VkPipeline            s_compPipe2 = VK_NULL_HANDLE, s_compDbgPipe2 = VK_N
  * (проверка). s_ppStep - шаг сетки затенения, под который собраны цели (2 или 4). */
 static std::atomic<int>      s_aoQuarter{ 0 };      /* пишет main.cpp на такте, читают кадр и кадры между тактами (поток показа) */
 static int                   s_aoQok = 0, s_ppStep = 0, s_ao2Used = 0;
-static int                   s_aoRan = 0, s_ao2Ran = 0;   /* 07.12.2026: the AO targets were drawn once since they were made (pp_run) */
 static VkImage               s_ao2Img = VK_NULL_HANDLE;
 static VkDeviceMemory        s_ao2Mem = VK_NULL_HANDLE;
 static VkImageView           s_ao2View = VK_NULL_HANDLE;
@@ -2659,8 +2658,6 @@ static bool pp_mkPipeN(VkShaderModule vsm, const char* fsPath, int multiply, VkR
     if (multiply) {                               /* цвет = цвет кадра * выход, альфа = 1 */
         ba.blendEnable = VK_TRUE;
         ba.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO; ba.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
-        /* 07.12.2026: 2 - "x2": colour = 2 * frame * output (the SSAO composite with the edge bevels: 0.5 - as is, more - lighter) */
-        if (multiply == 2) { ba.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR; ba.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR; }
         ba.colorBlendOp = VK_BLEND_OP_ADD;
         ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
         ba.alphaBlendOp = VK_BLEND_OP_ADD;
@@ -2767,7 +2764,7 @@ static int postObjects(void) {
         const bool ok = pp_mkPipe(pvs, "shaders\\dc_ssao_z.frag.spv",     0, s_rpZ,    &s_zPipe[0])
                      && pp_mkPipe(pvs, "shaders\\dc_ssao_z_ms.frag.spv",  0, s_rpZ,    &s_zPipe[1])
                      && pp_mkPipe(pvs, "shaders\\dc_ssao.frag.spv",       0, s_rpAO,   &s_aoPipe)
-                     && pp_mkPipe(pvs, "shaders\\dc_ssao_comp.frag.spv",  2, s_rpComp, &s_compPipe)
+                     && pp_mkPipe(pvs, "shaders\\dc_ssao_comp.frag.spv",  1, s_rpComp, &s_compPipe)
                      && pp_mkPipe(pvs, "shaders\\dc_ssao_comp.frag.spv",  0, s_rpComp, &s_compDbgPipe);
         /* 29.10.2026: раздельные цели прохода 1 (см. s_zsplit). Не собралось - остаётся прежний путь RG32F, SSAO работает */
         if (ok) {
@@ -2781,7 +2778,7 @@ static int postObjects(void) {
                               && vkAllocateDescriptorSets(C->device, &dsa2, &s_pdset2) == VK_SUCCESS
                               && pp_mkPipeN(pvs, "shaders\\dc_ssao_z2.frag.spv",    0, s_rpZ2,    2, &s_zPipe2[0])
                               && pp_mkPipeN(pvs, "shaders\\dc_ssao_z2_ms.frag.spv", 0, s_rpZ2,    2, &s_zPipe2[1])
-                              && pp_mkPipe(pvs, "shaders\\dc_ssao_comp2.frag.spv",  2, s_rpComp, &s_compPipe2)
+                              && pp_mkPipe(pvs, "shaders\\dc_ssao_comp2.frag.spv",  1, s_rpComp, &s_compPipe2)
                               && pp_mkPipe(pvs, "shaders\\dc_ssao_comp2.frag.spv",  0, s_rpComp, &s_compDbgPipe2);
                 s_zsplit = ok2 ? 1 : 0;
                 if (!ok2) std::fprintf(stderr, "post: SSAO split depth (R32F + R8) not built - RG32F as before%c", 10);
@@ -2789,7 +2786,7 @@ static int postObjects(void) {
                     s_aoQok = (vkAllocateDescriptorSets(C->device, &dsa2, &s_pdset3) == VK_SUCCESS
                                && pp_mkPipe(pvs, "shaders\\dc_ssao_q.frag.spv",       0, s_rpAO,   &s_aoPipeQ)
                                && pp_mkPipe(pvs, "shaders\\dc_ssao_qblur.frag.spv",   0, s_rpAO,   &s_aoBlurPipe)
-                               && pp_mkPipe(pvs, "shaders\\dc_ssao_comp2_q.frag.spv", 2, s_rpComp, &s_compPipe2Q)
+                               && pp_mkPipe(pvs, "shaders\\dc_ssao_comp2_q.frag.spv", 1, s_rpComp, &s_compPipe2Q)
                                && pp_mkPipe(pvs, "shaders\\dc_ssao_comp2_q.frag.spv", 0, s_rpComp, &s_compDbgPipe2Q)) ? 1 : 0;
                     if (!s_aoQok) std::fprintf(stderr, "post: SSAO at quarter resolution not built - half resolution only%c", 10);
                 }
@@ -2905,12 +2902,10 @@ static int postEnsure(void) {
         s_ppDepBound = VK_NULL_HANDLE;
         s_ppW = TW; s_ppH = TH; s_ppColOf = s_colView; s_ppColGen = s_colGen; s_ppStep = step;
         s_zUsed = s_aoUsed = s_ao2Used = 0;   /* 30.10.2026: цели SSAO новые - первый проход с UNDEFINED */
-        s_aoRan = s_ao2Ran = 0;
         { char wn[48]; std::snprintf(wn, sizeof wn, "SSAO at %dx%d", TW, TH); vram_note(wn); }
     }
     return 1;
 }
-static float bevel_par(void);
 /* после прохода кадра: s_colImg в TRANSFER_SRC, глубина в DEPTH_STENCIL_ATTACHMENT (проход с сохранением глубины) */
 static void pp_run(int w, int h, int msN, const float* view, const float* wp) {
     const VkImage     depImg  = (msN > 1) ? s_msDepImg  : s_depImg;
@@ -2939,8 +2934,8 @@ static void pp_run(int w, int h, int msN, const float* view, const float* wp) {
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 2, b);
     const float pcs[20] = { view[0], view[1], view[2], view[3], wp[0], wp[1], wp[2], wp[3],
                             (float)w, (float)h, 1.f / (float)w, 1.f / (float)h,
-                            s_pp[PP_RADIUS], s_ppSsao ? s_pp[PP_STRENGTH] : 0.f, s_pp[PP_BIAS], s_pp[PP_SAMPLES],   /* 07.12: 0 - bevels only */
-                            s_pp[PP_MAXPX], s_pp[PP_BLUR], (float)s_ppDbg, bevel_par() };
+                            s_pp[PP_RADIUS], s_pp[PP_STRENGTH], s_pp[PP_BIAS], s_pp[PP_SAMPLES],
+                            s_pp[PP_MAXPX], s_pp[PP_BLUR], (float)s_ppDbg, 0.f };
     const int q = (s_ppStep == 4);                                 /* 30.10.2026: затенение в четверть разрешения */
     const int hw = q ? (w + 3) / 4 : (w + 1) / 2, hh = q ? (h + 3) / 4 : (h + 1) / 2;
     auto pass = [&](VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, VkDescriptorSet set) {
@@ -2962,14 +2957,9 @@ static void pp_run(int w, int h, int msN, const float* view, const float* wp) {
          s_zsplit ? s_zPipe2[zi] : s_zPipe[zi], s_pdset);
     s_zUsed = rp_keep_on();
     pp_ts(10);                                                     /* 09.10 (2): DC_VK_STAGES */
-    /* 07.12.2026: with SSAO off the passes run for the edge bevels alone (their strength 0 - the composite does not read the
-     * shading): the shading and its blur are drawn only once after their targets are made, so they are in SHADER_READ_ONLY */
-    if (s_ppSsao || !s_aoRan) {
-        pass(rp_keep_pick(s_rpAO, s_rpAOk, s_aoUsed), s_fbAO, hw, hh, q ? s_aoPipeQ : s_aoPipe, s_pdset); s_aoUsed = rp_keep_on();   /* 2: затенение, половинная сетка (или четверть) */
-        s_aoRan = 1;
-    }
+    pass(rp_keep_pick(s_rpAO, s_rpAOk, s_aoUsed), s_fbAO, hw, hh, q ? s_aoPipeQ : s_aoPipe, s_pdset); s_aoUsed = rp_keep_on();   /* 2: затенение, половинная сетка (или четверть) */
     pp_ts(11);
-    if (q && (s_ppSsao || !s_ao2Ran)) { pass(rp_keep_pick(s_rpAO, s_rpAOk, s_ao2Used), s_fbAO2, hw, hh, s_aoBlurPipe, s_pdset); s_ao2Used = rp_keep_on(); s_ao2Ran = 1; }   /* 30.10: размытие четверти */
+    if (q) { pass(rp_keep_pick(s_rpAO, s_rpAOk, s_ao2Used), s_fbAO2, hw, hh, s_aoBlurPipe, s_pdset); s_ao2Used = rp_keep_on(); }   /* 30.10: размытие четверти */
     VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
     c.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     c.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -3914,19 +3904,6 @@ static float env_or_cfg(float* env, const char* var, const char* key, float def,
 static float env_num(float* v, const char* var, float def) {   /* a tuning number from the environment (tests) */
     if (*v == -2.f) { const char* e = getenv(var); *v = (e && *e) ? (float)atof(e) : def; }
     return *v;
-}
-/* 07.12.2026: ROOM VOLUME (3) - THE EDGE BEVELS (dc_bevel_common.glsl): a thin light along the room's ridges, a thin shade in its
- * grooves, found by the depth of the finished frame in the SSAO composite (dc_ssao_comp*.frag; that pass now blends "x2", so an
- * edge can be lighter than the frame). GRAPHICS > Experimental: Edge Bevels (gfx.bevel, 0..1; DC_BEVEL wins); DC_BEVEL_SIZE -
- * the bevel in units of the room (16). The SSAO passes run for it also with SSAO off (its strength then 0). Pushed as
- * 2 * size + strength (par2.w); 0 - off. */
-static float bevel_par(void) {
-    static float env = -2.f, sz = -2.f;
-    const float k = env_or_cfg(&env, "DC_BEVEL", "gfx.bevel", 0.5f, 0.f, 1.f);
-    if (k <= 0.f) return 0.f;
-    float size = floorf(env_num(&sz, "DC_BEVEL_SIZE", 16.f) + 0.5f);
-    size = size < 1.f ? 1.f : size > 200.f ? 200.f : size;
-    return 2.f * size + (k >= 1.f ? 0.999f : k);
 }
 static float bloom_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_BLOOM", "gfx.bloom", 0.3f, 0.f, 1.f); }
 static float bloom_thr(void) { static float v = -2.f; return env_num(&v, "DC_BLOOM_THR", 0.80f); }
@@ -5782,7 +5759,6 @@ static bool raster_sets(void) {
  * (UNDEFINED), образы эффектов снова переводятся из UNDEFINED на ближайшем кадре (их пишет заново каждый кадр, где они
  * нужны). DC_RP_KEEP_LAYOUT=0 - ничего */
 static void rp_keep_forget(void) {
-    s_aoRan = s_ao2Ran = 0;                           /* 07.12.2026: pp_run draws the AO targets anew */
     if (!rp_keep_on()) return;
     s_layCol = s_layDep = s_layMsCol = s_layMsDep = VK_IMAGE_LAYOUT_UNDEFINED;
     s_zUsed = s_aoUsed = s_vUsed = s_aaSrcUsed = s_aaEWUsed = s_ao2Used = 0;
@@ -8357,8 +8333,7 @@ static void dcvk_push_tri_raw(const float* v, int semi_mode, int ztest);
 
 #define NC_NEAR 2.0f     /* view units; our raster has no divider to saturate */
 
-struct NCv { float x, y, z, u, vv, r, g, b; uint32_t tag; float n7; };   /* x,y = VIEW space; z = depth; 26.10: метка куска;
-                                                                         * 07.12.2026: n7 - packed smooth normal (RA_NRM_BASE) */
+struct NCv { float x, y, z, u, vv, r, g, b; uint32_t tag; };   /* x,y = VIEW space; z = depth; 26.10: метка куска */
 
 /* 26.10.2026: метки кусков следующего треугольника (gpu_sw_renderer.c - вокруг dcvk_push_tri; пишет dcvk_push_tri_raw) */
 static uint32_t s_pairTri[3] = { 0u, 0u, 0u };
@@ -8370,7 +8345,6 @@ static void nc_mix(NCv& o, const NCv& a, const NCv& b, float t) {
     o.vv= a.vv+ (b.vv- a.vv)* t;   o.r  = a.r  + (b.r  - a.r)  * t;
     o.g = a.g + (b.g - a.g) * t;   o.b  = a.b  + (b.b  - a.b)  * t;
     o.tag = a.tag;                 /* точка на ребре - метка той вершины, что перед камерой (вызывающий) */
-    o.n7 = (t < 0.5f) ? a.n7 : b.n7;   /* 07.12.2026: a packed normal is not mixed - the nearer end's */
 }
 
 /* ---- INTERFACE SQUEEZE (2026-09-02) ---------------------------------------
@@ -9220,7 +9194,6 @@ extern "C" void dcvk_push_tri(const float* v, int semi_mode, int ztest) {
         in[i].u = s[2]; in[i].vv = s[3];
         in[i].r = s[4]; in[i].g = s[5]; in[i].b = s[6];
         in[i].tag = s_pairTri[i];
-        in[i].n7 = (s[7] >= 1048575.5f) ? s[7] : 0.0f;      /* 07.12.2026: the room's smooth normal (pt_renderer.c ra_pack_n) */
     }
 
     NCv poly[4];
@@ -9250,7 +9223,7 @@ extern "C" void dcvk_push_tri(const float* v, int semi_mode, int ztest) {
             o[0] = ox + H * p.x / p.z * wsx;
             o[1] = oy + H * p.y / p.z;
             o[2] = p.u;  o[3] = p.vv;
-            o[4] = p.r;  o[5] = p.g;  o[6] = p.b;  o[7] = (prow7 != 0.0f) ? prow7 : p.n7;
+            o[4] = p.r;  o[5] = p.g;  o[6] = p.b;  o[7] = prow7;
             o[8] = v[8]; o[9] = v[9]; o[10] = v[10]; o[11] = v[11];
             o[12] = p.z;
             s_pairTri[j] = p.tag;
@@ -9337,8 +9310,6 @@ static void dcvk_push_tri_raw(const float* v, int semi_mode, int ztest) {
      * число второго буфера (шейдер - v_glint 1..2); цвет-альфу ниже перепишет номер вывода */
     for (int i = 0; i < 3; i++) { const float gq = v[i * VERT_FLOATS + 7];
         if (gq >= 15.5f && gq <= 17.5f) s_rvMap[((size_t)s_nverts + (size_t)i) * 4 + 3] = gq - 15.0f;
-        else if (gq >= 1048575.5f) s_rvMap[((size_t)s_nverts + (size_t)i) * 4 + 3] = gq;   /* 07.12.2026: the room's smooth normal,
-                                                                                           * packed (dc_raster.vert v_snrm) */
         else if (gq >= 31.5f && gq <= 63.5f) s_rvMap[((size_t)s_nverts + (size_t)i) * 4 + 3] = -(gq - 31.0f);     /* 20.10: её кость -> -(кость + 1) */
         else if (gq > 63.5f && gq < 63.5f + (float)(ACTW_ROWS + PIECEW_ROWS)) {                                    /* 29.10: строка актёра */
             s_rvMap[((size_t)s_nverts + (size_t)i) * 4 + 3] = -(gq + 1.0f);                                       /* -> -(65 + строка) */
@@ -10317,7 +10288,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int msN = msaaEnsure(w, h, !s_prev_no3d);   /* 24.10: цели MSAA - по кадрам с 3D */
     const int ppWorld = !s_prev_no3d && !s_flat_frame && !s_frameCopy && !s_prev_copyflat && !s_mon_frame
                         && g_pt_proj_h > 0.f && (msN > 1 || s_rpFirst != VK_NULL_HANDLE);
-    const int aoFrame = (s_ppSsao || bevel_par() > 0.f) && ppWorld && postEnsure();   /* 07.12.2026: and the edge bevels */
+    const int aoFrame = s_ppSsao && ppWorld && postEnsure();
     s_ppAoFrame = aoFrame; s_ppMsFrame = msN;
     /* 25.09 вечер: свечение источников и отражения — только кадр мира с 3D (как у SSAO), не в родном режиме (O) */
     const int fxWorld = !s_prev_no3d && !s_flat_frame && !s_frameCopy && !s_prev_copyflat && !s_mon_frame
@@ -12797,7 +12768,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     post_fit_note(w, h, 1);
     const int msN = msaaEnsure(w, h, 1);
     const int ppWorldB = (msN > 1 || s_rpFirst != VK_NULL_HANDLE);
-    const int aoFrameB = (s_ppSsao || bevel_par() > 0.f) && ppWorldB && postEnsure();   /* 07.12.2026: and the edge bevels */
+    const int aoFrameB = s_ppSsao && ppWorldB && postEnsure();
     s_ppAoFrame = aoFrameB; s_ppMsFrame = msN;
     /* 25.09 вечер: свечение и отражение кадра B — своей проекцией (снимок — всегда кадр мира) */
     const int fxDbgB = (int)(s_pp[PP_FX_DBG] + 0.5f);

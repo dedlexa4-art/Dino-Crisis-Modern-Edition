@@ -78,24 +78,11 @@ layout(location = 5) flat out int   v_rep;   // 05.10: текстура из mod
 layout(location = 6)      out vec2  v_repuv;
 // 12.10.2026: блеск предметов — место точки вдоль диагонали предмета (1..2), 0 — не предмет (pt_renderer.c rl_glint_*)
 layout(location = 7)      out float v_glint;
-// 07.12.2026: ROOM VOLUME (2) - the smooth normal of a vertex of the room's body, in our view (pt_renderer.c ra_shade: the faces
-// of its point within 50 degrees, D R n), packed in in_rep.w from 2^20 up (ra_pack_n: octahedral, 10 + 10 bits); 0 - none, the
-// face's own. Frame B needs no turn: the fragment shader lights in frame A's view (shadowViewPoint), where it was made
-layout(location = 8)      out vec3  v_snrm;
 
 void main() {
     v_rep = int(round(in_rep.x));
     v_repuv = in_rep.yz;
     v_glint = in_rep.w;
-    v_snrm = vec3(0.0);
-    if (in_rep.w > 1048575.5) {
-        const float q = in_rep.w - 1048576.0, ix = floor(q / 1024.0);
-        const vec2 e = vec2(ix, q - ix * 1024.0) * (2.0 / 1023.0) - 1.0;
-        vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
-        if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-        v_snrm = normalize(n);
-        v_glint = 0.0;
-    }
     vec2 ndc = ((in_pos - pc.view.xy) / pc.view.zw) * 2.0 - 1.0;
     float w = max(in_w, 1e-6);
     // положение в видовом пространстве: обратная перспектива по PGXP w — та же
