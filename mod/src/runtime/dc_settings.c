@@ -1545,6 +1545,30 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "远处的表面会像隔着空气一样微微融入房间自身的光线，让房间更有纵深。0%：关闭",
       "Le superfici lontane sfumano un poco nella luce propria della stanza, come nell'aria: la stanza acquista profondità. 0%: disattivato",
       "تتلاشى الأسطح البعيدة قليلاً في ضوء الغرفة نفسه كما في الهواء، فتكتسب الغرفة عمقاً. 0%: إيقاف" },
+    /* 04.12.2026: Faster on Steam Deck */
+    { "Performance", "Производительность", "Leistung", "Rendimiento", "Performances", "Desempenho", "パフォーマンス", "性能",
+      "Prestazioni", "الأداء" },
+    { "Faster on Steam Deck", "Быстрее на Steam Deck", "Schneller auf dem Steam Deck", "Más rápido en Steam Deck",
+      "Plus rapide sur Steam Deck", "Mais rápido no Steam Deck", "Steam Deckで高速化", "在 Steam Deck 上更快",
+      "Più veloce su Steam Deck", "أسرع على Steam Deck" },
+    { "For more frames: 720p, FXAA, Low ambient occlusion; Shadows, Lamp Haze, Materials, outlines, relief and detail off",
+      "Больше кадров: 720p, FXAA, слабое затенение; выкл. тени, дымка у ламп, материалы, контуры, рельеф и детали",
+      "Mehr Bilder: 720p, FXAA, niedrige Umgebungsverdeckung; Schatten, Lampendunst, Materialien, Konturen, Relief, Details aus",
+      "Más fotogramas: 720p, FXAA, oclusión ambiental baja; sin sombras, neblina de luces, materiales, contornos, relieve ni detalle",
+      "Plus d'images : 720p, FXAA, occlusion ambiante faible ; ombres, brume, matériaux, contours, relief et détail désactivés",
+      "Mais quadros: 720p, FXAA, oclusão de ambiente baixa; sem sombras, névoa das luzes, materiais, contornos, relevo e detalhe",
+      "フレームレート優先:720p、FXAA、アンビエントオクルージョン弱。影、ランプのもや、マテリアル、輪郭、凹凸、ディテールはオフ",
+      "提高帧率：720p、FXAA、环境光遮蔽为弱；关闭阴影、灯光雾气、材质、轮廓、浮雕和细节",
+      "Più fotogrammi: 720p, FXAA, occlusione ambientale bassa; ombre, foschia, materiali, contorni, rilievo e dettaglio disattivati",
+      "إطارات أكثر: 720p وFXAA وإطباق محيطي منخفض، مع إيقاف الظلال وضباب المصابيح والمواد والحواف والتضاريس والتفاصيل" },
+    { "Lighter settings for Steam Deck are on", "Включены облегчённые настройки для Steam Deck",
+      "Leichtere Einstellungen für das Steam Deck sind aktiv", "Ajustes más ligeros para Steam Deck activados",
+      "Réglages allégés pour Steam Deck activés", "Configurações mais leves para o Steam Deck ativadas",
+      "Steam Deck向けの軽い設定にしました", "已启用适合 Steam Deck 的轻量设置", "Impostazioni più leggere per Steam Deck attivate",
+      "تم تفعيل إعدادات أخف لجهاز Steam Deck" },
+    { "These settings are already light", "Настройки уже облегчены", "Die Einstellungen sind bereits leicht",
+      "Los ajustes ya son ligeros", "Les réglages sont déjà allégés", "As configurações já estão leves", "すでに軽い設定です",
+      "设置已经是轻量的", "Le impostazioni sono già leggere", "الإعدادات خفيفة بالفعل" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1906,6 +1930,7 @@ static void mine_aniso_set(float v) {
 }
 static void mine_open(float v);
 static void mine_reset(float v);
+static void mine_fast(float v);
 static const DcOpt s_mine_entry =
     { NULL, "Experimental", NULL, 0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_open, 0, NULL };
 static const DcOpt s_mine[] = {
@@ -1968,6 +1993,11 @@ static const DcOpt s_mine[] = {
     { NULL, "Export Game Textures",
       "Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_texdump_get, mine_texdump_set, 0, NULL },
+    /* 04.12.2026: one press - the lighter settings for the Steam Deck (mine_fast) */
+    { NULL, "Performance", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Faster on Steam Deck",
+      "For more frames: 720p, FXAA, Low ambient occlusion; Shadows, Lamp Haze, Materials, outlines, relief and detail off",
+      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_fast, 0, NULL },
     { NULL, "Restore Defaults", "Every setting on this tab goes back to its default value",
       0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_reset, 0, NULL },
 };
@@ -2725,6 +2755,56 @@ static void mine_reset(float v) {
     }
     fprintf(stderr, "dc_settings: GRAPHICS > Experimental back to the defaults, changed %d\n", n);
     note_en("Restored the default settings");
+}
+
+/* 04.12.2026 (player: "can you optimise the rendering? I want more frames on the Deck"): FASTER ON STEAM DECK - a row of the
+ * subpage that turns the heavy settings down in one press. Render Resolution to 720p (the Deck's screen has 800 rows; Auto and
+ * more drew up to twice its pixels), Anti-Aliasing to FXAA (MSAA shades the raster per sample, SMAA and CMAA2 are passes of
+ * their own), Ambient Occlusion to Low; Shadows, Lamp Haze and Materials off; of ours Smooth Outlines, Surface Relief and
+ * Close-Up Detail - the costliest parts of dc_raster.frag, which leave the shader when off (gpu_vk_raster.cpp raster_fx_mask).
+ * What is lower already stays; the light touches (contact shadows, rim light, depth haze, halo, sharpening) stay on. main.cpp's
+ * rows are found by their keys and their choices by name, through their own set() - as the tab's Restore Defaults does it;
+ * a row or a choice not there is left alone. Each setting can be changed back by hand afterwards. */
+static const DcOpt *opt_by_id(const char *id) {
+    for (int i = 0; i < s_count; i++) if (s_opts[i].id && strcmp(s_opts[i].id, id) == 0) return &s_opts[i];
+    return NULL;
+}
+static int choice_of(const DcOpt *o, const char *name) {
+    for (int k = 0; o->choices && o->choices[k]; k++) if (strcmp(o->choices[k], name) == 0) return k;
+    return -1;
+}
+/* an ENUM row to the choice `to`: above - when the present one is further down the list (or Auto), else - when it is not Off */
+static int fast_choice(const char *id, const char *to, int above) {
+    const DcOpt *o = opt_by_id(id);
+    if (!o || o->type != DC_OPT_ENUM || !o->get || !o->set) return 0;
+    const int t = choice_of(o, to), cur = (int)(o->get() + 0.5f);
+    if (t < 0 || cur == t) return 0;
+    if (above ? !(cur > t || cur == choice_of(o, "Auto")) : cur == choice_of(o, "Off")) return 0;
+    o->set((float)t);
+    return 1;
+}
+/* a row off: a switch - 0, a list - its Off, a number - its least */
+static int fast_off(const char *id) {
+    const DcOpt *o = opt_by_id(id);
+    if (!o || !o->get || !o->set) return 0;
+    float off;
+    if (o->type == DC_OPT_BOOL) off = 0.0f;
+    else if (o->type == DC_OPT_ENUM) { const int k = choice_of(o, "Off"); if (k < 0) return 0; off = (float)k; }
+    else if (o->type == DC_OPT_INT || o->type == DC_OPT_FLOAT) off = o->lo;
+    else return 0;
+    if (fabsf(o->get() - off) < 1e-4f) return 0;
+    o->set(off);
+    return 1;
+}
+static void mine_fast(float v) {
+    (void)v;
+    int n = fast_choice("scr.render", "720p", 1) + fast_choice("gfx.aa", "FXAA", 0) + fast_choice("gfx.ao", "Low", 1);
+    n += fast_off("gfx.shadows") + fast_off("gfx.haze") + fast_off("gfx.materials");
+    static const char *const ours[] = { "gfx.texedge", "gfx.relief", "gfx.detail" };
+    for (size_t i = 0; i < sizeof ours / sizeof ours[0]; i++)
+        if (dc_cfg_extra(ours[i], 0.0f) > 0.0f) { extra_set(ours[i], 0.0f); n++; }
+    fprintf(stderr, "dc_settings: Faster on Steam Deck, changed %d\n", n);
+    note_en(n ? "Lighter settings for Steam Deck are on" : "These settings are already light");
 }
 
 void dc_menu_set_page(int page) {

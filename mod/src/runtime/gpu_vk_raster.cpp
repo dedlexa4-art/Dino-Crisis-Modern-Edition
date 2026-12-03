@@ -512,21 +512,33 @@ static const VkSpecializationInfo s_repSpec = { 1, &s_repSpecMap, sizeof(int32_t
  * тексель читается раз на пиксель, а не на каждую выборку (там все выборки в одной точке текстуры). 0 - как было. */
 /* 30.10.2026: flRelief - константа 4 (DC_F_FLASH_RELIEF): VK_FALSE - без рельефа металла у вспышки (бит 4 опций, набор
  * s_pipesNF ниже, у raster_feat_sync) */
-struct RasterSpec { int32_t repN; VkBool32 shadow, mater; int32_t msFull; VkBool32 flRelief; };
-static const VkSpecializationMapEntry s_rspecMap[5] = {
+/* 04.12.2026: fx - константа 5 (DC_F_X): новые эффекты мода по меню (raster_fx_mask ниже) - биты 8..13 опций */
+struct RasterSpec { int32_t repN; VkBool32 shadow, mater; int32_t msFull; VkBool32 flRelief; int32_t fx; };
+static const VkSpecializationMapEntry s_rspecMap[6] = {
     { 0, (uint32_t)offsetof(RasterSpec, repN), sizeof(int32_t) },
     { 1, (uint32_t)offsetof(RasterSpec, shadow), sizeof(VkBool32) },
     { 2, (uint32_t)offsetof(RasterSpec, mater), sizeof(VkBool32) },
     { 3, (uint32_t)offsetof(RasterSpec, msFull), sizeof(int32_t) },
-    { 4, (uint32_t)offsetof(RasterSpec, flRelief), sizeof(VkBool32) } };
+    { 4, (uint32_t)offsetof(RasterSpec, flRelief), sizeof(VkBool32) },
+    { 5, (uint32_t)offsetof(RasterSpec, fx), sizeof(int32_t) } };
+#define RASTER_FEAT_ALL (3 | (63 << 8))                 /* 04.12.2026: всё в шейдере */
+static int raster_fx_mask(void);                        /* 04.12.2026: ниже, по настройкам кадра */
+static std::atomic<bool> s_trepNmapSeen{ false };      /* 04.12.2026: известна карта нормалей из пака (raster_fx_mask) */
 extern "C" int g_dc_gfx_shadows;                       /* pt_renderer.c: GRAPHICS -> Shadows */
 static int raster_feat_want(void) {
     static int on = -1;
     if (on < 0) { const char* e = getenv("DC_RASTER_FEAT"); on = (e && *e == '0') ? 0 : 1; }
-    if (!on) return 3;
-    return (g_dc_gfx_shadows ? 1 : 0) | (g_dc_gfx_materials ? 2 : 0);
+    if (!on) return RASTER_FEAT_ALL;
+    return (g_dc_gfx_shadows ? 1 : 0) | (g_dc_gfx_materials ? 2 : 0) | (raster_fx_mask() << 8);
 }
-static int s_featPipes = 3, s_featMS = 3;               /* с какими опциями собраны s_pipes и s_pipesMS */
+/* 04.12.2026: the options of a set in words for the log */
+static void feat_text(int feat, char* b, size_t n) {
+    const int x = feat >> 8;
+    snprintf(b, n, "shadows %s, materials %s, relief %s, outlines %s, detail %s, contact shadows %s, rim light %s, depth haze %s",
+             (feat & 1) ? "on" : "off", (feat & 2) ? "on" : "off", (x & 1) ? "on" : "off", (x & 2) ? "on" : "off",
+             (x & 4) ? "on" : "off", (x & 8) ? "on" : "off", (x & 16) ? "on" : "off", (x & 32) ? "on" : "off");
+}
+static int s_featPipes = RASTER_FEAT_ALL, s_featMS = RASTER_FEAT_ALL;   /* с какими опциями собраны s_pipes и s_pipesMS */
 static int s_featGoal = -1;                             /* с какими должны быть сейчас (raster_feat_sync), -1 - ещё не решено */
 static int raster_feat_goal(void) { return s_featGoal >= 0 ? s_featGoal : raster_feat_want(); }
 /* 25.10.2026: БЕЗОПАСНЫЕ ШЕЙДЕРЫ. Игрок с Intel Iris Xe на v1.04: «The modern graphics could not start ... the renderer could not
@@ -2130,8 +2142,8 @@ static VkPipeline mesh_main_pipe(VkRenderPass rp, VkSampleCountFlagBits ns, VkSh
 static bool mkRasterPipes(VkRenderPass rp, VkSampleCountFlagBits ns, int sshade, VkPipeline* pipes, VkPipeline* bgOut, int feat) {
     const RasterSpec rsd = { s_trepCap, (feat & 1) ? VK_TRUE : VK_FALSE, (feat & 2) ? VK_TRUE : VK_FALSE,
                              (sshade == 2 && s_ppMsFast && ns > VK_SAMPLE_COUNT_1_BIT) ? (1 << (int)ns) - 1 : 0,
-                             (feat & 4) ? VK_FALSE : VK_TRUE };
-    const VkSpecializationInfo rsi = { 5, s_rspecMap, sizeof(RasterSpec), &rsd };
+                             (feat & 4) ? VK_FALSE : VK_TRUE, (feat >> 8) & 63 };
+    const VkSpecializationInfo rsi = { 6, s_rspecMap, sizeof(RasterSpec), &rsd };
     VkShaderModule vs  = loadSpv("dc_raster.vert.spv");
     VkShaderModule fs  = loadSpv(raster_fs_name(sshade));   /* 25.10.2026: безопасные шейдеры (s_rasterSafe) */
     VkShaderModule bvs = loadSpv("dc_bg.vert.spv");
@@ -2380,8 +2392,9 @@ static void feat_prewarm(int feat, int n, int ss) {
     }
     if (n > 1) msaaPrewarm(n, ss, feat);
     QueryPerformanceCounter(&t1);
-    std::fprintf(stderr, "raster: pipelines for shadows %s, materials %s built in the background in %.0f ms%c", (feat & 1) ? "on" : "off",
-                 (feat & 2) ? "on" : "off", (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
+    char ft[200]; feat_text(feat, ft, sizeof ft);
+    std::fprintf(stderr, "raster: pipelines for %s built in the background in %.0f ms%c", ft,
+                 (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
     s_featPrepMask = feat;
     s_featPrep = 2;
 }
@@ -2426,8 +2439,9 @@ static void nf_build(int feat, unsigned gen) {
     }
     if (!used) for (int k = 0; k < 13; k++) if (p[k]) vkDestroyPipeline(C->device, p[k], nullptr);
     if (stale) return;
-    if (ok) std::fprintf(stderr, "raster: pipelines without the flash relief (frames without a flash, shadows %s, materials off) built "
-                         "in the background in %.0f ms (DC_RASTER_NOFLASH=1)%c", (feat & 1) ? "on" : "off",
+    char ft[200]; feat_text(feat, ft, sizeof ft);
+    if (ok) std::fprintf(stderr, "raster: pipelines without the flash relief (frames without a flash; %s) built "
+                         "in the background in %.0f ms (DC_RASTER_NOFLASH=1)%c", ft,
                          (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
     else std::fprintf(stderr, "raster: pipelines without the flash relief failed to build - frames use the usual ones%c", 10);
 }
@@ -2493,8 +2507,9 @@ static void raster_feat_sync(void) {
     s_featPipes = s_featGoal;
     nf_drop();                                       /* 30.10.2026: набор без рельефа вспышки - под прежние опции */
     QueryPerformanceCounter(&t1);
-    std::fprintf(stderr, "raster: options in the shader - shadows %s, materials %s (pipelines again, %.1f ms)%c", (s_featPipes & 1) ? "on" : "off",
-                 (s_featPipes & 2) ? "on" : "off", (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
+    char ft[200]; feat_text(s_featPipes, ft, sizeof ft);
+    std::fprintf(stderr, "raster: options in the shader - %s (pipelines again, %.1f ms)%c", ft,
+                 (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
 }
 /* выборок в этом кадре (1 — без MSAA); собирает/пересобирает объекты по настройке. До записи команд кадра.
  * ⭐ 24.10.2026: ЦЕЛИ MSAA - ПО КАДРАМ С 3D (игроки: «сглаживание на встроенной видеокарте - игра и звук на 20 % скорости»).
@@ -3781,8 +3796,19 @@ static float glow_comp_gain(int glow, int bloom) {
     const float g = s_pp[PP_GL_STR];
     return bloom ? (g > 0.05f ? g : 0.05f) : g;
 }
-static void fx_glow_post(int w, int h, int glow, int bloom, int dbg, int alpha1 = 0) {
-    const int blur = glow || bloom;
+/* 04.12.2026 (player: "more frames on the Steam Deck"): THE HALO OF AN IN-BETWEEN FRAME. With the halo alone (no glow of the
+ * textures, no debug view) frame A leaves its blurred halo in G1 and G2 (s_haloA); the in-between frames (B) take it as it is -
+ * no copy of the frame for it (unless the colour preset needs one), no bright pass and no blur, only the addition (noBlur). The
+ * halo is soft and lags half a step of the game at most. DC_BLOOM_REUSE=0 - each frame its own, as before */
+struct HaloA { int ok, w, h; VkImageView g1; };
+static HaloA s_haloA = { 0, 0, 0, VK_NULL_HANDLE };
+static int halo_reuse_on(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("DC_BLOOM_REUSE"); on = (e && *e == '0') ? 0 : 1; }
+    return on;
+}
+static void fx_glow_post(int w, int h, int glow, int bloom, int dbg, int alpha1 = 0, int noBlur = 0) {
+    const int blur = (glow || bloom) && !noBlur;
     const int hw = (w + 1) / 2, hh = (h + 1) / 2, qw = (hw + 1) / 2, qh = (hh + 1) / 2;
     auto pass = [&](VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, VkDescriptorSet set, const float* p8,
                     uint32_t pbytes = 32) {
@@ -3800,11 +3826,15 @@ static void fx_glow_post(int w, int h, int glow, int bloom, int dbg, int alpha1 
     };
     if (blur) {
         const float r = glow ? s_pp[PP_GL_RAD] : bloom_radius(h);
-        /* a: шаг выборки в пикселях источника (x, y), во сколько раз источник крупнее цели; b: активная область источника */
-        const float b1[8] = { r, 0.f, 1.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
-        const float b2[8] = { 0.f, r, 1.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
+        /* a: шаг выборки в пикселях источника (x, y), во сколько раз источник крупнее цели, 04.12.2026: 1 - шаг в пиксель
+         * (dc_glow_blur.frag: 7 выборок парами вместо 13, сумма та же; DC_BLUR_PAIRS=0 - 13); b: активная область источника */
+        static int pairs = -1;
+        if (pairs < 0) { const char* e = getenv("DC_BLUR_PAIRS"); pairs = (e && *e == '0') ? 0 : 1; }
+        const float fast = (pairs && r > 0.999f && r < 1.001f) ? 1.f : 0.f;
+        const float b1[8] = { r, 0.f, 1.f, fast, (float)hw, (float)hh, 0.f, 0.f };
+        const float b2[8] = { 0.f, r, 1.f, fast, (float)hw, (float)hh, 0.f, 0.f };
         const float b3[8] = { 2.f * r, 0.f, 2.f, 0.f, (float)hw, (float)hh, 0.f, 0.f };
-        const float b4[8] = { 0.f, r, 1.f, 0.f, (float)qw, (float)qh, 0.f, 0.f };
+        const float b4[8] = { 0.f, r, 1.f, fast, (float)qw, (float)qh, 0.f, 0.f };
         pass(s_rpGB, s_fbT,  hw, hh, s_gBlurPipe, s_gset[0], b1);   /* E -> T: по горизонтали */
         pass(s_rpGB, s_fbG1, hw, hh, s_gBlurPipe, s_gset[1], b2);   /* T -> G1: по вертикали (ближний ореол) */
         pass(s_rpGB, s_fbQ,  qw, qh, s_gBlurPipe, s_gset[2], b3);   /* E -> Q: вдвое мельче + по горизонтали */
@@ -5929,8 +5959,8 @@ static bool buildFixed() {
         if (!trep_gpu_init()) { snprintf(s_rasterErr, sizeof s_rasterErr, "the texture array could not be set up"); return false; }
     }
     s_featPipes = feat0;
-    std::fprintf(stderr, "raster: options in the shader - shadows %s, materials %s%s%c", (feat0 & 1) ? "on" : "off",
-                 (feat0 & 2) ? "on" : "off", feat0 == 3 ? "" : " (what is off is not in the pipelines)", 10);
+    char ft0[200]; feat_text(feat0, ft0, sizeof ft0);
+    std::fprintf(stderr, "raster: options in the shader - %s%s%c", ft0, feat0 == RASTER_FEAT_ALL ? "" : " (what is off is not in the pipelines)", 10);
     /* состояние вершин и прохода — для конвейера карты теней ниже (как у растра) */
     VkVertexInputBindingDescription vb{ 0, VERT_FLOATS * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX };
     VkVertexInputAttributeDescription va[5]{
@@ -6602,6 +6632,7 @@ static bool trep_file_there(const std::wstring& p) {
 }
 static int trep_map_add(const std::wstring& path, uint8_t kind) {
     if (!trep_file_there(path)) return -1;
+    if (kind == 1) s_trepNmapSeen.store(true, std::memory_order_relaxed);   /* 04.12.2026: the relief stays in the shader */
     TRep m;
     m.key = ~0ull;
     m.kind = kind;
@@ -6792,6 +6823,26 @@ static int trep_maps_on(void) {
     static int env = -2;
     if (env == -2) { const char* e = getenv("DC_MODS_MAPS"); env = (e && *e) ? (*e == '0' ? 0 : 1) : -1; }
     return env >= 0 ? env : (dc_cfg_extra("mods.maps", 1.f) >= 0.5f ? 1 : 0);
+}
+/* 04.12.2026 (player: "more frames on the Steam Deck"): THE MOD'S NEWER EFFECTS IN THE SHADER (constant 5 - dc_raster.frag DC_F_X;
+ * bits 8..13 of the options, raster_feat_want): what the menu turned off is not in the raster's shader at all, as with Shadows and
+ * Materials. 1 the relief of every surface (Surface Relief > 0, or Maps from Packs on and a normal map of a pack known), 2 Smooth
+ * Outlines, 4 Close-Up Detail, 8 Contact Shadows, 16 Rim Light, 32 Depth Haze (> 0); the DC_* of the environment win, as for
+ * the frame. RADV on Van Gogh (the Steam Deck's GPU): the shader with the six off - 80 VGPR, 12 waves on a SIMD (all on: 96,
+ * 10), a third fewer instructions; with Shadows and Materials off too, in a frame without a flash - 72 VGPR, 14 waves, half the
+ * instructions. A change in the menu - the new set in the background (raster_feat_sync), as for those two. */
+static int raster_fx_mask(void) {
+    static float eRel = -2.f, eDtl = -2.f, eCs = -2.f, eRim = -2.f, eFog = -2.f;
+    static int eEdge = -2;
+    int m = 0;
+    if (env_or_cfg(&eRel, "DC_RELIEF", "gfx.relief", 0.5f, 0.f, 1.f) > 0.f ||
+        (trep_maps_on() && s_trepNmapSeen.load(std::memory_order_relaxed))) m |= 1;
+    if (cfg_switch(&eEdge, "DC_TEX_EDGE", "gfx.texedge")) m |= 2;
+    if (env_or_cfg(&eDtl, "DC_DETAIL", "gfx.detail", 0.5f, 0.f, 1.f) > 0.f) m |= 4;
+    if (env_or_cfg(&eCs, "DC_CONTACT", "gfx.contact", 0.6f, 0.f, 1.f) > 0.f) m |= 8;
+    if (env_or_cfg(&eRim, "DC_RIM", "gfx.rim", 0.4f, 0.f, 1.f) > 0.f) m |= 16;
+    if (env_or_cfg(&eFog, "DC_DEPTHFOG", "gfx.depthfog", 0.4f, 0.f, 1.f) > 0.f) m |= 32;
+    return m;
 }
 static int trep_mat(int idx) {
     if (!trep_maps_on()) return 0;
@@ -10140,6 +10191,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 02.12.2026: the halo around bright lights and the colour of the picture - frames of the world, as the glow (bg_*) */
     const int bloomFrame = fxWorld && bloom_wanted() && fxEnsure() && bgEnsure();
     const int gradeFrame = fxWorld && grade_wanted() && fxEnsure() && bgEnsure();
+    s_haloA.ok = 0;                                  /* 04.12.2026: this frame's halo - after its blur (fx_glow_post) */
     /* 25.09 ночь: блики материалов — кадр мира, материалы включены (dc_raster.frag «БЛИКИ МАТЕРИАЛОВ») */
     const int specFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_SP_ON] > 0.5f;
     /* 27.09: объёмный свет у ламп — кадр мира, не в родном режиме; глубина — проход 1 SSAO (при выключенном SSAO он идёт
@@ -11257,6 +11309,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     }
     if (glowFrame || bloomFrame || (reflFrame && fxDbg == 2))                    /* 25.09 вечер: свечение — после SSAO */
         fx_glow_post(w, h, glowFrame, bloomFrame, fxDbg, bloomFrame && !aoFrame && !volFrame);   /* 02.12.2026: the mask - to 1 */
+    if (bloomFrame && !glowFrame && !fxDbg) s_haloA = { 1, w, h, s_fxView[FXI_G1] };   /* 04.12.2026: for the frames B */
     if (volFrame) {                                  /* 27.09: объёмный свет у ламп и пыль — после SSAO и свечения */
         int doxv = 0, doyv = 0; gpu_get_draw_offset(&doxv, &doyv);
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
@@ -12733,9 +12786,12 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     pp_ts(1);
     if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
     if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB);   /* 30.11.2026: sharpening (CAS), as in frame A */
-    if (bloomB || gradeB) {                          /* 02.12.2026: halo and colour, as in frame A */
+    /* 04.12.2026: the halo alone - frame A's (s_haloA), no copy, bright pass and blur of its own */
+    const int haloB = bloomB && !glowB && !fxDbgB && halo_reuse_on() && s_haloA.ok && s_haloA.w == w && s_haloA.h == h &&
+                      s_haloA.g1 == s_fxView[FXI_G1];
+    if ((bloomB && !haloB) || gradeB) {              /* 02.12.2026: halo and colour, as in frame A */
         bg_copy(w, h);
-        if (bloomB) bloom_run(w, h, glowB);
+        if (bloomB && !haloB) bloom_run(w, h, glowB);
         if (gradeB) grade_run(w, h, aoFrameB || volB);
     }
     pp_ts(13);
@@ -12749,7 +12805,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         pp_zonly(w, h, msN, viewB, wpB);
     }
-    if (glowB || bloomB || (reflB && fxDbgB == 2)) fx_glow_post(w, h, glowB, bloomB, fxDbgB, bloomB && !aoFrameB && !volB);
+    if (glowB || bloomB || (reflB && fxDbgB == 2)) fx_glow_post(w, h, glowB, bloomB, fxDbgB, bloomB && !aoFrameB && !volB, haloB);
     if (volB) {                                      /* 27.09: объёмный свет кадра B — проекция снимка, точки — в кадр A */
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpV[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };

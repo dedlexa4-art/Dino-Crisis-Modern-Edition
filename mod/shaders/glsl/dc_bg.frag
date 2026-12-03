@@ -10,6 +10,11 @@ vec3 px(int x, int y) {
     uint t = texelFetch(vramTex, ivec2(x & 1023, y & 511), 0).r;
     return vec3(float(t & 31u), float((t >> 5) & 31u), float((t >> 10) & 31u)) / 31.0;
 }
+// 04.12.2026: a raw pixel of the outlines' window (w0: the 4 x 4's corner), kept inside the display region; its colour
+uint pxw(const ivec2 w0, const int i, const int j, const ivec2 lo, const ivec2 hi) {
+    return texelFetch(vramTex, ivec2(clamp(w0.x + i, lo.x, hi.x) & 1023, clamp(w0.y + j, lo.y, hi.y) & 511), 0).r;
+}
+vec3 pxc(const uint t) { return vec3(float(t & 31u), float((t >> 5) & 31u), float((t >> 10) & 31u)) / 31.0; }
 #include "dc_edge_common.glsl"
 void main() {
     // 30.11.2026: the VRAM point of this pixel and how many VRAM pixels a pixel covers - here, before the discard below
@@ -32,24 +37,18 @@ void main() {
         // 03.12.2026: SMOOTH OUTLINES (bit 22, gfx.texedge) - the letters and lines of the screens along their diagonals
         // (dc_edge_common.glsl), in full from a VRAM pixel of 2 pixels of the screen
         const float eAmt = (pw & 4194304) != 0 ? 1.0 - smoothstep(0.5, 1.0, tpp) : 0.0;
-        vec4 q[16];
         bool eDone = false;
         if (eAmt > 0.0) {                    // 03.12.2026: the cell's four first; the other twelve only on an outline
-            for (int k = 0; k < 4; k++) {
-                const ivec2 o = ivec2(1 + (k & 1), 1 + (k >> 1));
-                q[o.y * 4 + o.x] = vec4(px(clamp(i0.x - 1 + o.x, lo.x, hi.x), clamp(i0.y - 1 + o.y, lo.y, hi.y)) * 255.0, 1.0);
-            }
-            const float mx = max(max(max(edgeDist(q[5], q[6]), edgeDist(q[9], q[10])), max(edgeDist(q[5], q[9]), edgeDist(q[6], q[10]))),
-                                 max(edgeDist(q[5], q[10]), edgeDist(q[6], q[9])));
-            if (mx > 96.0) {
-                const ivec2 o12[12] = ivec2[12](ivec2(1, 0), ivec2(2, 0), ivec2(0, 1), ivec2(3, 1), ivec2(0, 2), ivec2(3, 2),
-                                                ivec2(1, 3), ivec2(2, 3), ivec2(0, 0), ivec2(3, 0), ivec2(0, 3), ivec2(3, 3));
-                for (int k = 0; k < 12; k++) {
-                    const ivec2 o = o12[k];
-                    q[o.y * 4 + o.x] = vec4(px(clamp(i0.x - 1 + o.x, lo.x, hi.x), clamp(i0.y - 1 + o.y, lo.y, hi.y)) * 255.0, 1.0);
-                }
-                const vec4 w = edgeWeights(q, d, wd, tpp, eAmt);
-                c = (q[5].xyz * w.x + q[6].xyz * w.y + q[9].xyz * w.z + q[10].xyz * w.w) / 255.0;
+            const ivec2 w0 = i0 - 1;         // 04.12.2026: a corner of the window at a time (dc_edge_common.glsl edgeGroup)
+            const uint t5 = pxw(w0, 1, 1, lo, hi), t6 = pxw(w0, 2, 1, lo, hi), t9 = pxw(w0, 1, 2, lo, hi), t10 = pxw(w0, 2, 2, lo, hi);
+            if (edgeSpread(t5, t6, t9, t10, false) > 96.0) {
+                float eb = 2.0 * edgeD(t5, t10, false), es = 2.0 * edgeD(t6, t9, false);
+                edgeGroup(pxw(w0, 0, 0, lo, hi), pxw(w0, 1, 0, lo, hi), pxw(w0, 0, 1, lo, hi), t5, t6, t9, true, false, eb, es);
+                edgeGroup(pxw(w0, 3, 0, lo, hi), pxw(w0, 2, 0, lo, hi), pxw(w0, 3, 1, lo, hi), t6, t5, t10, false, false, eb, es);
+                edgeGroup(pxw(w0, 0, 3, lo, hi), pxw(w0, 1, 3, lo, hi), pxw(w0, 0, 2, lo, hi), t9, t10, t5, false, false, eb, es);
+                edgeGroup(pxw(w0, 3, 3, lo, hi), pxw(w0, 2, 3, lo, hi), pxw(w0, 3, 2, lo, hi), t10, t9, t6, true, false, eb, es);
+                const vec4 w = edgeWeights(eb, es, t5, t6, t9, t10, false, d, wd, tpp, eAmt);
+                c = pxc(t5) * w.x + pxc(t6) * w.y + pxc(t9) * w.z + pxc(t10) * w.w;
                 eDone = true;
             }
         }
