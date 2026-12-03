@@ -181,6 +181,7 @@ static const LogKeep s_keep_diag[] = {
     { "warp: *", 20000 }, { "armwarp: *", 20000 }, { "pairwarp: *", 20000 }, { "piecewarp: *", 20000 },
     { "warpdump: *", 2000 },
     { "aitrace: *", 30000 },           /* 03.12.2026: the creatures' states (DC_AI_TRACE=1, memory.c; DinoCrisisME_aitrace.bat) */
+    { "ramtrace: *", 6000 },           /* 03.12.2026: rare changes of the game's globals (DC_RAM_TRACE=1, memory.c; the same bat) */
 };
 #define DC_LOG_DIAG_N ((int)(sizeof s_keep_diag / sizeof s_keep_diag[0]))
 static int s_diag_used[DC_LOG_DIAG_N];
