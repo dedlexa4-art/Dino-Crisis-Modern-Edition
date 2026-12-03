@@ -97,6 +97,7 @@ layout(location = 6) sample in vec2 v_repuv;
 layout(location = 6) in vec2 v_repuv;
 #endif
 layout(location = 7) in float v_glint;           // 12.10.2026: блеск предметов — место вдоль диагонали предмета 1..2, 0 — не предмет
+layout(location = 8) in vec3 v_snrm;             // 07.12.2026: гладкая нормаль тела комнаты (dc_raster.vert), 0 — нормаль грани
 layout(binding = 8) uniform sampler2D repTex[DC_REP_N];
 layout(binding = 5) uniform sampler2D reflTex;   // отражение пола — цель прохода отражения (половинное разрешение)
 layout(binding = 6) uniform sampler2D moonPF;    // 25.09 ночь: лунная тень, сглаженная заранее: rg — размытая (доля, доля·глубина), ba — резкая
@@ -1294,6 +1295,7 @@ void main() {
     if (fxMode == 2 && v_rfd < 3.0) discard;
     vec3 v_vpt = vec3(0.0);              /* ниже в этом варианте не читаются: выход — сразу после разбора текселя */
     vec3 v_nrm = vec3(0.0, 0.0, -1.0);
+    const vec3 g_nrm = v_nrm;
     vec3 dVx = vec3(0.0), dVy = vec3(0.0);
     vec2 dUx = vec2(0.0), dUy = vec2(0.0);
 #else
@@ -1314,6 +1316,18 @@ void main() {
         vec3 nrm = cross(dVx, dVy);
         float nl = length(nrm);
         if (nl > 1e-9) { nrm /= nl; v_nrm = (dot(nrm, v_vpt) > 0.0) ? -nrm : nrm; }
+    }
+    // 07.12.2026: ROOM VOLUME (2) - SMOOTH SURFACES (gfx.smoothnrm). g_nrm stays the face's own: the shadows' tests and biases
+    // and the floor's mirror go by the true plane. The light goes by the smooth normal of the room's body (pt_renderer.c
+    // ra_shade): a column, an arch, a pipe of a few flat faces is lit as the round thing it stands for, the facets do not
+    // show as stripes. It is turned to the side we see (the face's normal faces us), and where it leans far from the face
+    // (a polygon seen almost edge-on, a stretched interpolation) it hands over to the face's own
+    const vec3 g_nrm = v_nrm;
+    if (dot(v_snrm, v_snrm) > 0.25) {
+        vec3 sn = normalize(v_snrm);
+        float c = dot(sn, g_nrm);
+        if (c < 0.0) { sn = -sn; c = -c; }
+        v_nrm = normalize(mix(g_nrm, sn, smoothstep(0.2, 0.45, c)));
     }
 
     // Wireframe overlay (DC_WIREFRAME): flat green edges over the finished
@@ -1609,7 +1623,7 @@ void main() {
             vec2 rot = vec2(cos(ang), sin(ang));
             if (dbg == 2) {
                 int cov = 0;                       // 0 вне поля ламп, 1 лицом, 2 отвёрнут
-                for (int i = 0; i < nL; i++) { int p = shadowProbe(i, vpt, v_nrm); if (p == 1) { cov = 1; break; } if (p == 2) cov = 2; }
+                for (int i = 0; i < nL; i++) { int p = shadowProbe(i, vpt, g_nrm); if (p == 1) { cov = 1; break; } if (p == 2) cov = 2; }
                 rgb8 = (cov == 1) ? vec3(40.0, 200.0, 40.0)
                      : (cov == 2) ? vec3(200.0, 40.0, 40.0)
                                   : vec3(200.0, 200.0, 40.0);
@@ -1673,14 +1687,14 @@ void main() {
                         }
                         shade = clamp(1.0 - lost, 0.0, 1.0);
                         if (mL >= 0 && mL < nL) {          // луна — как была: свой слабый свет и своя гладкая тень
-                            const float li = (sh.mpf.x > 0.5) ? moonLitPF(mL, vpt, v_nrm) : shadowLit(mL, vpt, v_nrm, rot, bk);
+                            const float li = (sh.mpf.x > 0.5) ? moonLitPF(mL, vpt, g_nrm) : shadowLit(mL, vpt, g_nrm, rot, bk);
                             litMoon = li;
                             shade *= 1.0 - sh.par[mL].x * (1.0 - li);
                         }
                     } else
                     for (int i = 0; i < nL; i++) {
-                        float li = (i == mL && sh.mpf.x > 0.5) ? moonLitPF(i, vpt, v_nrm)   // 25.09 ночь: луна без шума
-                                                               : shadowLit(i, vpt, v_nrm, rot, bk);
+                        float li = (i == mL && sh.mpf.x > 0.5) ? moonLitPF(i, vpt, g_nrm)   // 25.09 ночь: луна без шума
+                                                               : shadowLit(i, vpt, g_nrm, rot, bk);
                         if (i == mL) litMoon = li;
                         shade *= 1.0 - sh.par[i].x * (1.0 - li);
                     }
@@ -1834,7 +1848,7 @@ void main() {
         mat = (mat == 7) ? 0 : texMatShade(mat);
         if (mat == 0 && sh.rfc.w > 1.5) mat = 1;
         float hgt = abs(dot(v_vpt, sh.rfp.xyz) - sh.rfp.w);
-        if (mat != 0 && dot(v_nrm, sh.rfp.xyz) > 0.85 && hgt < sh.rfc.z) {
+        if (mat != 0 && dot(g_nrm, sh.rfp.xyz) > 0.85 && hgt < sh.rfc.z) {
             float mstr  = (mat == 1) ? sh.rfm0.x : (mat == 2) ? sh.rfm0.z : sh.rfm1.x;
             float mblur = (mat == 1) ? sh.rfm0.y : (mat == 2) ? sh.rfm0.w : sh.rfm1.y;
             vec2 rs = vec2(textureSize(reflTex, 0));

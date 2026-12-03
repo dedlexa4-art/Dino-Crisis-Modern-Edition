@@ -107,6 +107,13 @@ Characters and depth (there too): Contact Shadows under the feet of
 Regina and the creatures (also without the lamps' shadows), Rim Light
 along their edges in dark rooms, Depth Haze - far surfaces fade a
 little into the room's own light.
+Room volume (there too): Baked Room Shadows - corners, the joints of
+walls and floor and the nooks under things grow darker, worked out
+once per room in the background; Smooth Surfaces - columns, arches
+and pipes of a few flat faces catch the lamps, flashes and the moon
+as round things; Edge Bevels - a thin light along the outer edges of
+walls, crates, steps and door frames, a thin shade in the inner ones
+(also with Ambient Occlusion off). 0% / Off - as before.
 Steam Deck: Faster on Steam Deck (there too) lowers the heavy settings
 in one press - Render Resolution 720p, FXAA, Ambient Occlusion Low;
 Shadows, Lamp Haze, Materials, Smooth Outlines, Surface Relief and

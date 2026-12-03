@@ -1571,6 +1571,46 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "远处的表面会像隔着空气一样微微融入房间自身的光线，让房间更有纵深。0%：关闭",
       "Le superfici lontane sfumano un poco nella luce propria della stanza, come nell'aria: la stanza acquista profondità. 0%: disattivato",
       "تتلاشى الأسطح البعيدة قليلاً في ضوء الغرفة نفسه كما في الهواء، فتكتسب الغرفة عمقاً. 0%: إيقاف" },
+    /* 07.12.2026: GRAPHICS > Experimental > Room Volume (pt_renderer.c ra_*, dc_bevel_common.glsl) */
+    { "Room Volume", "Объём комнаты", "Raumvolumen", "Volumen de la sala", "Volume de la pièce", "Volume da sala",
+      "部屋の立体感", "房间立体感", "Volume della stanza", "تجسيم الغرفة" },
+    { "Baked Room Shadows", "Запечённые тени комнаты", "Gebackene Raumschatten", "Sombras horneadas de la sala",
+      "Ombres précalculées de la pièce", "Sombras pré-calculadas da sala", "部屋の焼き込み陰影", "房间烘焙阴影",
+      "Ombre precalcolate della stanza", "ظلال الغرفة المحسوبة مسبقاً" },
+    { "Corners, the joints of walls and floor and the nooks under things grow darker by how much of the room each point sees; computed once per room. 0%: off",
+      "Углы, стыки стен и пола и ниши под предметами темнеют - по тому, сколько комнаты видно из каждой точки; считается один раз на комнату. 0% - выкл.",
+      "Ecken, Übergänge von Wand und Boden und Nischen unter Dingen werden dunkler, je nachdem, wie viel vom Raum jeder Punkt sieht; einmal pro Raum berechnet. 0%: aus",
+      "Las esquinas, las uniones de paredes y suelo y los huecos bajo los objetos se oscurecen según cuánto de la sala ve cada punto; se calcula una vez por sala. 0%: desactivado",
+      "Les coins, les jonctions des murs et du sol et les recoins sous les objets s'assombrissent selon la part de la pièce que voit chaque point ; calculé une fois par pièce. 0% : désactivé",
+      "Cantos, junções de paredes e chão e os vãos sob os objetos escurecem conforme quanto da sala cada ponto vê; calculado uma vez por sala. 0%: desligado",
+      "部屋の隅、壁と床の境目、物の下のすき間が、各点から見える部屋の広さに応じて暗くなります。部屋ごとに一度だけ計算します。0%:オフ",
+      "角落、墙与地面的接缝以及物体下方的空隙会按每个点能看到的房间范围变暗；每个房间只计算一次。0%：关闭",
+      "Gli angoli, le giunture tra pareti e pavimento e gli anfratti sotto gli oggetti si scuriscono in base a quanta stanza vede ogni punto; calcolato una volta per stanza. 0%: disattivato",
+      "تُظلم الزوايا ومواضع التقاء الجدران بالأرض والفجوات تحت الأشياء بقدر ما يرى كل موضع من الغرفة؛ تُحسب مرة واحدة لكل غرفة. 0%: إيقاف" },
+    { "Smooth Surfaces", "Гладкие поверхности", "Glatte Oberflächen", "Superficies suaves", "Surfaces lisses",
+      "Superfícies suaves", "なめらかな表面", "平滑表面", "Superfici lisce", "أسطح ناعمة" },
+    { "Columns, arches and pipes built of a few flat faces catch the light of lamps, flashes and the moon as round things. Off: each face lit flat",
+      "Колонны, арки и трубы из нескольких плоских граней ловят свет ламп, вспышек и луны как круглые. Выкл - каждая грань освещена плоско",
+      "Säulen, Bögen und Rohre aus wenigen flachen Flächen fangen das Licht von Lampen, Blitzen und Mond wie runde Körper. Aus: jede Fläche flach beleuchtet",
+      "Columnas, arcos y tuberías hechos de pocas caras planas reciben la luz de lámparas, destellos y la luna como objetos redondos. No: cada cara iluminada plana",
+      "Les colonnes, arches et tuyaux faits de quelques faces planes captent la lumière des lampes, des éclairs et de la lune comme des objets ronds. Non : chaque face éclairée à plat",
+      "Colunas, arcos e canos feitos de poucas faces planas recebem a luz das lâmpadas, dos clarões e da lua como objetos redondos. Não: cada face iluminada plana",
+      "少ない平面でできた柱、アーチ、パイプが、ランプや閃光、月の光を丸い物体のように受けます。オフ:各面を平らに照らします",
+      "由少量平面构成的柱子、拱门和管道会像圆形物体一样接受灯光、闪光和月光。关：每个面平直受光",
+      "Colonne, archi e tubi fatti di poche facce piane ricevono la luce di lampade, lampi e luna come oggetti rotondi. No: ogni faccia illuminata piatta",
+      "تتلقى الأعمدة والأقواس والأنابيب المبنية من أوجه مسطحة قليلة ضوء المصابيح والومضات والقمر كأنها أجسام مستديرة. إيقاف: يُضاء كل وجه مسطحاً" },
+    { "Edge Bevels", "Фаски на рёбрах", "Kantenfasen", "Biseles en las aristas", "Chanfreins des arêtes", "Chanfros nas arestas",
+      "エッジの面取り", "边缘倒角", "Smussi degli spigoli", "شطف الحواف" },
+    { "A thin light along the outer edges of walls, crates, steps and door frames, a thin shade along the inner ones. 0%: off",
+      "Тонкий свет вдоль внешних рёбер стен, ящиков, ступеней и дверных рам, тонкая тень вдоль внутренних. 0% - выкл.",
+      "Ein feines Licht entlang der Außenkanten von Wänden, Kisten, Stufen und Türrahmen, ein feiner Schatten entlang der Innenkanten. 0%: aus",
+      "Una luz fina a lo largo de las aristas exteriores de paredes, cajas, escalones y marcos de puertas, y una sombra fina en las interiores. 0%: desactivado",
+      "Une fine lumière le long des arêtes extérieures des murs, caisses, marches et cadres de porte, une fine ombre le long des arêtes intérieures. 0% : désactivé",
+      "Uma luz fina ao longo das arestas externas de paredes, caixas, degraus e batentes de portas, e uma sombra fina nas internas. 0%: desligado",
+      "壁、木箱、段差、ドア枠の外側の角に細い光、内側の角に細い影が入ります。0%:オフ",
+      "墙壁、箱子、台阶和门框的外棱上有一道细光，内棱上有一道细影。0%：关闭",
+      "Una luce sottile lungo gli spigoli esterni di pareti, casse, gradini e telai delle porte, un'ombra sottile lungo quelli interni. 0%: disattivato",
+      "ضوء رفيع على امتداد الحواف الخارجية للجدران والصناديق والدرجات وإطارات الأبواب، وظل رفيع على امتداد الحواف الداخلية. 0%: إيقاف" },
     /* 04.12.2026: Faster on Steam Deck */
     { "Performance", "Производительность", "Leistung", "Rendimiento", "Performances", "Desempenho", "パフォーマンス", "性能",
       "Prestazioni", "الأداء" },
@@ -1899,6 +1939,10 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
     { "gfx.rim",       0.4f,  0.f, 1.f, 0.4f },    /* a thin light along the characters' edges (DC_RIM wins) */
     { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
+    /* 07.12.2026: ROOM VOLUME (GRAPHICS > Experimental > Room Volume) */
+    { "gfx.bakedao",   0.5f,  0.f, 1.f, 0.5f },    /* corners and joints of the room darker, baked per room (DC_BAKED_AO wins) */
+    { "gfx.smoothnrm", 1.0f,  0.f, 1.f, 1.0f },    /* the room's facets lit as one smooth surface (DC_SMOOTH_NRM wins) */
+    { "gfx.bevel",     0.5f,  0.f, 1.f, 0.5f },    /* a thin light on the room's edges, a thin shade in its grooves (DC_BEVEL wins) */
     /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row */
     { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
     { "hard.dealt",    0.7f, 0.25f, 1.f, 0.7f },   /* her damage to the creatures is multiplied by this: 0.7 - they need ~1.4x hits */
@@ -1949,6 +1993,9 @@ MINE_ROW(mine_detail, "gfx.detail")
 MINE_ROW(mine_contact, "gfx.contact")
 MINE_ROW(mine_rim, "gfx.rim")
 MINE_ROW(mine_depthfog, "gfx.depthfog")
+MINE_ROW(mine_bakedao, "gfx.bakedao")
+MINE_ROW(mine_smoothnrm, "gfx.smoothnrm")
+MINE_ROW(mine_bevel, "gfx.bevel")
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -2017,6 +2064,17 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_rim_get, mine_rim_set, 100.0f, NULL },
     { NULL, "Depth Haze", "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_depthfog_get, mine_depthfog_set, 100.0f, NULL },
+    /* 07.12.2026 (player: "make the rooms and the doors more voluminous"): ROOM VOLUME - pt_renderer.c ra_*, dc_bevel_common.glsl */
+    { NULL, "Room Volume", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Baked Room Shadows",
+      "Corners, the joints of walls and floor and the nooks under things grow darker by how much of the room each point sees; computed once per room. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_bakedao_get, mine_bakedao_set, 100.0f, NULL },
+    { NULL, "Smooth Surfaces",
+      "Columns, arches and pipes built of a few flat faces catch the light of lamps, flashes and the moon as round things. Off: each face lit flat",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_smoothnrm_get, mine_smoothnrm_set, 0, NULL },
+    { NULL, "Edge Bevels",
+      "A thin light along the outer edges of walls, crates, steps and door frames, a thin shade along the inner ones. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_bevel_get, mine_bevel_set, 100.0f, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },

@@ -3830,7 +3830,7 @@ void dc_room_latch_try(const int *mx, const int *my, const int *mz,
  * DIFFERENT perspective from the one the game draws its own geometry with —
  * that is what made the backdrop sit beside the live geometry instead of on
  * it, and what put half of it behind an imaginary camera. */
-typedef struct { float x, y, zo, zr, u, v, r, g, b; } RRVert;
+typedef struct { float x, y, zo, zr, u, v, r, g, b; float nx, ny, nz; } RRVert;   /* 07.12.2026: n - smooth normal, view (ra_*) */
 
 static void rr_lerp(RRVert *m, const RRVert *a, const RRVert *b, float t) {
     m->x  = a->x  + (b->x  - a->x)  * t;   m->y  = a->y  + (b->y  - a->y)  * t;
@@ -3838,6 +3838,8 @@ static void rr_lerp(RRVert *m, const RRVert *a, const RRVert *b, float t) {
     m->u  = a->u  + (b->u  - a->u)  * t;   m->v  = a->v  + (b->v  - a->v)  * t;
     m->r  = a->r  + (b->r  - a->r)  * t;   m->g  = a->g  + (b->g  - a->g)  * t;
     m->b  = a->b  + (b->b  - a->b)  * t;
+    m->nx = a->nx + (b->nx - a->nx) * t;   m->ny = a->ny + (b->ny - a->ny) * t;
+    m->nz = a->nz + (b->nz - a->nz) * t;
 }
 /* Clip against the ORIGINAL depth — that is the divisor, so that is where the
  * projection actually blows up. */
@@ -9310,6 +9312,501 @@ unsigned dc_dithc_stage(uint16_t *rows, const uint16_t *vr, int force) {
     s_dithc_frame++;
     return dirty;
 }
+/* ⭐ 07.12.2026 - ОБЪЁМ КОМНАТЫ (1): ЗАПЕЧЁННОЕ ЗАТЕНЕНИЕ (игрок: «Ти не можеш впливати на 3д моделі кімнат/дверей? Було б чудово
+ * зробити їх більш об'ємними», затем «Давай спробуємо перший варіант»). The room is lit only by the colours its authors baked
+ * into its vertices: a corner, the joint of a wall and the floor, the nook under a shelf are as bright as the open wall, and the
+ * room reads flat. Here every vertex of the room's own body gets the share of the sky it sees - RA_RAYS rays over its
+ * hemisphere (cosine-weighted) against the room's body within DC_BAKED_AO_R units (1500), each hit weighted by how near it is -
+ * and its colour is multiplied by 1 - k (1 - ao), k = gfx.bakedao (DC_BAKED_AO wins). The bake runs in a worker thread at a
+ * lower priority, once per room and again when new pieces of the room appear (a new shot shows a corner not seen before);
+ * the new values fade in over 0.6 s, so nothing jumps.
+ * WHAT TAKES PART: only the body that stands still with the room, whose model coordinates are the room's own (world_space, not
+ * an object, not a tunnel piece that the game slides, not a piece put in place with its own matrix - placed, story, ghost) -
+ * both as what is shaded and what shades. Glass, lamps and glows (semi) are neither; grates and fences (texels with holes)
+ * are shaded but do not shade. A vertex is (position, face normal): the faces that meet at one point on one plane share one
+ * value, so no seams; its rays start a few units off the surface and toward the inside of its faces, so a corner vertex sees
+ * the wall next to it. A room is reset by its light epoch (a room change, a quickload). DC_BAKED_AO_DBG=1 - lines "room ao".
+ * ⭐ 07.12.2026 - ОБЪЁМ КОМНАТЫ (2): ГЛАДКИЕ НОРМАЛИ. The same table gives each vertex of the body a smooth normal: the vertices
+ * met at one point (a group) add up the normals of their faces, weighted by the faces' areas, but only of the faces within
+ * DC_SMOOTH_NRM_ANGLE (50) degrees of their own - an octagonal pipe, a tank or a pillar turns smoothly under a lamp, the corner
+ * of a box or of a room stays sharp. The normal goes to the raster in the vertex's colour-alpha lane (ra_pack_n: octahedral,
+ * 10 + 10 bits, from 2^20 up - clear of the glint, bones and rows), turned into our view (D R n); the fragment shader lights by
+ * it (lamps, the shot's flash, relief), the shadows keep the face's own (dc_raster.frag v_snrm). gfx.smoothnrm, DC_SMOOTH_NRM
+ * wins. Both settings at 0 - nothing is gathered. */
+#define RA_MAXF  24576
+#define RA_MAXV  49152
+#define RA_FH    65536            /* face hash slots (power of two) */
+#define RA_VH    131072           /* vertex hash slots (power of two) */
+#define RA_RAYS  32
+typedef struct { int16_t p[4][3]; float n[3]; int32_t vi[4]; uint8_t nv, occ; } RaFace;
+typedef struct { int16_t p[3]; int8_t q[3]; uint8_t gdirty; float n[3], in[3]; float a0, a1;
+                 float nacc[3], sn[3]; int32_t gnext, ghead; } RaVert;   /* group: the vertices at one point */
+typedef struct { float o[3], e1[3], e2[3]; } RaTri;
+typedef struct {
+    int epoch, nt, nv;
+    float R;
+    RaTri *tri;
+    float *vin;                   /* nv x 9: position, normal, inward direction */
+    float *out;                   /* nv: the share of the sky */
+    int32_t *vidx;                /* nv: the vertex it belongs to */
+    uint32_t t_start;
+    volatile LONG done;
+} RaJob;
+static RaFace  *s_ra_f;  static int s_ra_nf;
+static RaVert  *s_ra_v;  static int s_ra_nv;
+static int32_t *s_ra_fh, *s_ra_vh, *s_ra_ph;   /* faces, vertices, points (the head of a group) */
+#define RA_PH    65536            /* point hash slots (power of two) */
+static int      s_ra_sm = 0;                   /* smooth normals on */
+static float    s_ra_cos = 0.6428f;            /* cos of the smoothing angle */
+static int      s_ra_epoch = -1, s_ra_on = 0, s_ra_full = 0, s_ra_jobs = 0, s_ra_dbg = -1;
+static int      s_ra_added = 0;                /* faces added since the last bake was taken */
+static uint64_t s_ra_frame = ~0ull, s_ra_last_add = 0, s_ra_first_add = 0, s_ra_last_job = 0;
+static uint32_t s_ra_t0 = 0;                   /* when the last bake arrived - the fade */
+static float    s_ra_k = 0.f, s_ra_s = 1.f, s_ra_R = 1500.f;
+static RaJob   *s_ra_job = NULL;
+
+static float ra_strength(void) {
+    static float env = -2.f;
+    if (env == -2.f) { const char *e = getenv("DC_BAKED_AO"); env = (e && *e) ? (float)atof(e) : -1.f; }
+    extern float dc_cfg_extra(const char *id, float def);
+    float v = env >= 0.f ? env : dc_cfg_extra("gfx.bakedao", 0.5f);
+    return v < 0.f ? 0.f : v > 1.f ? 1.f : v;
+}
+static int ra_smooth_on(void) {
+    static float env = -2.f;
+    if (env == -2.f) { const char *e = getenv("DC_SMOOTH_NRM"); env = (e && *e) ? (float)atof(e) : -1.f;
+                       e = getenv("DC_SMOOTH_NRM_ANGLE"); if (e && *e) { float a = (float)atof(e); if (a < 1.f) a = 1.f; if (a > 89.f) a = 89.f;
+                                                                         s_ra_cos = cosf(a * 3.14159265f / 180.f); } }
+    extern float dc_cfg_extra(const char *id, float def);
+    return (env >= 0.f ? env : dc_cfg_extra("gfx.smoothnrm", 1.f)) > 0.5f;
+}
+/* a view normal into the colour-alpha lane: octahedral, 10 + 10 bits, 2^20 + x * 1024 + y (dc_raster.vert unpacks) */
+static float ra_pack_n(float x, float y, float z) {
+    const float l = fabsf(x) + fabsf(y) + fabsf(z);
+    if (!(l > 1e-6f)) return 0.f;
+    x /= l; y /= l; z /= l;
+    if (z < 0.f) { const float ox = (1.f - fabsf(y)) * (x >= 0.f ? 1.f : -1.f), oy = (1.f - fabsf(x)) * (y >= 0.f ? 1.f : -1.f); x = ox; y = oy; }
+    int ix = (int)lrintf((x * 0.5f + 0.5f) * 1023.f), iy = (int)lrintf((y * 0.5f + 0.5f) * 1023.f);
+    ix = ix < 0 ? 0 : ix > 1023 ? 1023 : ix; iy = iy < 0 ? 0 : iy > 1023 ? 1023 : iy;
+    return 1048576.f + (float)(ix * 1024 + iy);
+}
+static uint32_t ra_hash_i(const int *a, int n, uint32_t h) {
+    for (int i = 0; i < n; i++) { h ^= (uint32_t)a[i]; h *= 16777619u; }
+    return h ^ (h >> 15);
+}
+/* the nearest hit of a ray with one triangle, two-sided (Moller-Trumbore); -1 - none in (tmin, tmax) */
+static inline float ra_hit(const RaTri *T, const float o[3], const float d[3], float tmin, float tmax) {
+    const float px = d[1] * T->e2[2] - d[2] * T->e2[1], py = d[2] * T->e2[0] - d[0] * T->e2[2], pz = d[0] * T->e2[1] - d[1] * T->e2[0];
+    const float det = T->e1[0] * px + T->e1[1] * py + T->e1[2] * pz;
+    if (fabsf(det) < 1e-6f) return -1.f;
+    const float inv = 1.f / det;
+    const float sx = o[0] - T->o[0], sy = o[1] - T->o[1], sz = o[2] - T->o[2];
+    const float u = (sx * px + sy * py + sz * pz) * inv;
+    if (u < 0.f || u > 1.f) return -1.f;
+    const float qx = sy * T->e1[2] - sz * T->e1[1], qy = sz * T->e1[0] - sx * T->e1[2], qz = sx * T->e1[1] - sy * T->e1[0];
+    const float v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+    if (v < 0.f || u + v > 1.f) return -1.f;
+    const float t = (T->e2[0] * qx + T->e2[1] * qy + T->e2[2] * qz) * inv;
+    return (t > tmin && t < tmax) ? t : -1.f;
+}
+typedef struct { float lo[3], cs; int n[3]; int32_t *start, *ref; const RaTri *tri; uint32_t *mail; uint32_t stamp; } RaGrid;
+/* the nearest hit along a ray through the uniform grid (3D DDA), -1 - nothing within tmax */
+static float ra_cast(RaGrid *g, const float o[3], const float d[3], float tmax) {
+    float t0 = 0.f, t1 = tmax;
+    for (int a = 0; a < 3; a++) {
+        const float lo = g->lo[a], hi = g->lo[a] + g->cs * (float)g->n[a];
+        if (fabsf(d[a]) < 1e-7f) { if (o[a] < lo || o[a] > hi) return -1.f; continue; }
+        float ta = (lo - o[a]) / d[a], tb = (hi - o[a]) / d[a];
+        if (ta > tb) { const float x = ta; ta = tb; tb = x; }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+        if (t0 > t1) return -1.f;
+    }
+    int ci[3], st[3]; float tn[3], td[3];
+    for (int a = 0; a < 3; a++) {
+        const float p = o[a] + d[a] * t0;
+        int c = (int)floorf((p - g->lo[a]) / g->cs);
+        if (c < 0) c = 0;
+        if (c >= g->n[a]) c = g->n[a] - 1;
+        ci[a] = c;
+        if (d[a] > 1e-7f)       { st[a] = 1;  tn[a] = (g->lo[a] + g->cs * (float)(c + 1) - o[a]) / d[a]; td[a] = g->cs / d[a]; }
+        else if (d[a] < -1e-7f) { st[a] = -1; tn[a] = (g->lo[a] + g->cs * (float)c - o[a]) / d[a];       td[a] = -g->cs / d[a]; }
+        else                    { st[a] = 0;  tn[a] = 1e30f; td[a] = 1e30f; }
+    }
+    g->stamp++;
+    float best = tmax;
+    int hit = 0;
+    for (;;) {
+        const int cell = (ci[2] * g->n[1] + ci[1]) * g->n[0] + ci[0];
+        for (int r = g->start[cell]; r < g->start[cell + 1]; r++) {
+            const int ti = g->ref[r];
+            if (g->mail[ti] == g->stamp) continue;
+            g->mail[ti] = g->stamp;
+            const float t = ra_hit(&g->tri[ti], o, d, 0.5f, best);
+            if (t > 0.f) { best = t; hit = 1; }
+        }
+        const int a = (tn[0] < tn[1]) ? ((tn[0] < tn[2]) ? 0 : 2) : ((tn[1] < tn[2]) ? 1 : 2);
+        const float texit = tn[a];
+        if (hit && best <= texit) break;
+        if (texit > t1) break;
+        ci[a] += st[a];
+        if (ci[a] < 0 || ci[a] >= g->n[a]) break;
+        tn[a] += td[a];
+    }
+    return hit ? best : -1.f;
+}
+static DWORD WINAPI ra_worker(LPVOID arg) {
+    RaJob *j = (RaJob *)arg;
+    RaGrid g; memset(&g, 0, sizeof g);
+    float hi[3] = { -1e30f, -1e30f, -1e30f };
+    g.lo[0] = g.lo[1] = g.lo[2] = 1e30f;
+    for (int i = 0; i < j->nt; i++) {
+        const RaTri *t = &j->tri[i];
+        for (int k = 0; k < 3; k++) {
+            const float p[3] = { t->o[0] + (k == 1 ? t->e1[0] : k == 2 ? t->e2[0] : 0.f),
+                                 t->o[1] + (k == 1 ? t->e1[1] : k == 2 ? t->e2[1] : 0.f),
+                                 t->o[2] + (k == 1 ? t->e1[2] : k == 2 ? t->e2[2] : 0.f) };
+            for (int a = 0; a < 3; a++) { if (p[a] < g.lo[a]) g.lo[a] = p[a]; if (p[a] > hi[a]) hi[a] = p[a]; }
+        }
+    }
+    int ok = j->nt > 0;
+    if (ok) {
+        for (int a = 0; a < 3; a++) { g.lo[a] -= 8.f; hi[a] += 8.f; }
+        g.cs = 384.f;
+        int (*bx)[6] = (int (*)[6])malloc((size_t)j->nt * sizeof *bx);
+        long long nref = 0;
+        int nc = 0;
+        if (!bx) ok = 0;
+        for (int tries = 0; ok; tries++) {           /* a room too big for the cells: larger cells */
+            long long tot = 1;
+            for (int a = 0; a < 3; a++) { g.n[a] = (int)((hi[a] - g.lo[a]) / g.cs) + 1; tot *= g.n[a]; }
+            if (tot > (1 << 20)) { g.cs *= 1.25f; continue; }
+            nc = (int)tot; nref = 0;
+            for (int i = 0; i < j->nt; i++) {
+                const RaTri *t = &j->tri[i];
+                long long nb = 1;
+                for (int a = 0; a < 3; a++) {
+                    float mn = t->o[a], mx = t->o[a];
+                    const float p1 = t->o[a] + t->e1[a], p2 = t->o[a] + t->e2[a];
+                    mn = fminf(mn, fminf(p1, p2)); mx = fmaxf(mx, fmaxf(p1, p2));
+                    int c0 = (int)((mn - g.lo[a]) / g.cs), c1 = (int)((mx - g.lo[a]) / g.cs);
+                    c0 = c0 < 0 ? 0 : c0; c1 = c1 >= g.n[a] ? g.n[a] - 1 : c1;
+                    bx[i][a] = c0; bx[i][a + 3] = c1;
+                    nb *= (long long)(c1 - c0 + 1);
+                }
+                nref += nb;
+            }
+            if (nref <= 6ll * 1024 * 1024) break;
+            if (tries >= 6) { ok = 0; break; }
+            g.cs *= 1.5f;
+        }
+        if (ok) {
+            g.start = (int32_t *)calloc((size_t)nc + 2, sizeof(int32_t));
+            g.ref = (int32_t *)malloc((size_t)(nref ? nref : 1) * sizeof(int32_t));
+            int32_t *fill = (int32_t *)malloc((size_t)nc * sizeof(int32_t));
+            g.mail = (uint32_t *)calloc((size_t)j->nt, sizeof(uint32_t));
+            if (!g.start || !g.ref || !fill || !g.mail) ok = 0;
+            else {
+                for (int i = 0; i < j->nt; i++)
+                    for (int z = bx[i][2]; z <= bx[i][5]; z++)
+                        for (int y = bx[i][1]; y <= bx[i][4]; y++)
+                            for (int x = bx[i][0]; x <= bx[i][3]; x++) g.start[(z * g.n[1] + y) * g.n[0] + x + 1]++;
+                for (int c = 0; c < nc; c++) g.start[c + 1] += g.start[c];
+                memcpy(fill, g.start, (size_t)nc * sizeof(int32_t));
+                for (int i = 0; i < j->nt; i++)
+                    for (int z = bx[i][2]; z <= bx[i][5]; z++)
+                        for (int y = bx[i][1]; y <= bx[i][4]; y++)
+                            for (int x = bx[i][0]; x <= bx[i][3]; x++) g.ref[fill[(z * g.n[1] + y) * g.n[0] + x]++] = i;
+            }
+            free(fill);
+        }
+        free(bx);
+        g.tri = j->tri;
+    }
+    /* cosine-weighted directions of the hemisphere (Hammersley), turned per vertex */
+    float dl[RA_RAYS][3];
+    for (int r = 0; r < RA_RAYS; r++) {
+        const float u1 = ((float)r + 0.5f) / (float)RA_RAYS;
+        uint32_t b = (uint32_t)r; b = (b << 16) | (b >> 16); b = ((b & 0x55555555u) << 1) | ((b & 0xAAAAAAAAu) >> 1);
+        b = ((b & 0x33333333u) << 2) | ((b & 0xCCCCCCCCu) >> 2); b = ((b & 0x0F0F0F0Fu) << 4) | ((b & 0xF0F0F0F0u) >> 4);
+        b = ((b & 0x00FF00FFu) << 8) | ((b & 0xFF00FF00u) >> 8);
+        const float u2 = (float)b * 2.3283064e-10f, rr = sqrtf(u1), ph = 6.2831853f * u2;
+        dl[r][0] = rr * cosf(ph); dl[r][1] = rr * sinf(ph); dl[r][2] = sqrtf(1.f - u1);
+    }
+    for (int i = 0; i < j->nv; i++) {
+        const float *q = &j->vin[(size_t)i * 9];
+        if (!ok) { j->out[i] = 1.f; continue; }
+        const float n[3] = { q[3], q[4], q[5] };
+        float o[3];
+        for (int a = 0; a < 3; a++) o[a] = q[a] + n[a] * 3.f + q[6 + a] * 6.f;
+        /* a frame around the normal (Duff et al.) */
+        const float sg = n[2] >= 0.f ? 1.f : -1.f, aa = -1.f / (sg + n[2]), bb = n[0] * n[1] * aa;
+        const float t[3] = { 1.f + sg * n[0] * n[0] * aa, sg * bb, -sg * n[0] };
+        const float bt[3] = { bb, sg + n[1] * n[1] * aa, -n[1] };
+        uint32_t hs = (uint32_t)(int)q[0] * 73856093u ^ (uint32_t)(int)q[1] * 19349663u ^ (uint32_t)(int)q[2] * 83492791u;
+        hs ^= hs >> 13; hs *= 0x5bd1e995u; hs ^= hs >> 15;
+        const float ang = (float)(hs & 0xFFFFu) * (6.2831853f / 65536.f), ca = cosf(ang), sa = sinf(ang);
+        float occ = 0.f;
+        for (int r = 0; r < RA_RAYS; r++) {
+            const float x = dl[r][0] * ca - dl[r][1] * sa, y = dl[r][0] * sa + dl[r][1] * ca, z = dl[r][2];
+            const float d[3] = { t[0] * x + bt[0] * y + n[0] * z, t[1] * x + bt[1] * y + n[1] * z, t[2] * x + bt[2] * y + n[2] * z };
+            const float th = ra_cast(&g, o, d, j->R);
+            if (th >= 0.f) occ += 1.f - th / j->R;
+        }
+        float ao = 1.f - occ / (float)RA_RAYS;
+        j->out[i] = ao < 0.f ? 0.f : ao > 1.f ? 1.f : ao;
+    }
+    free(g.start); free(g.ref); free(g.mail);
+    InterlockedExchange(&j->done, 1);
+    return 0;
+}
+static void ra_job_free(RaJob *j) {
+    if (!j) return;
+    free(j->tri); free(j->vin); free(j->out); free(j->vidx); free(j);
+}
+/* once a frame: the room's epoch, the bake that has arrived, the bake to start */
+static void ra_frame(void) {
+    extern uint64_t s_frame_count;
+    s_ra_frame = s_frame_count;
+    if (s_ra_dbg < 0) {
+        const char *e = getenv("DC_BAKED_AO_DBG"); s_ra_dbg = (e && *e == '1') ? 1 : 0;
+        e = getenv("DC_BAKED_AO_R"); if (e && *e) { s_ra_R = (float)atof(e); if (s_ra_R < 100.f) s_ra_R = 100.f; }
+    }
+    s_ra_k = ra_strength();
+    s_ra_sm = ra_smooth_on();
+    s_ra_on = s_ra_k > 0.001f || s_ra_sm;
+    const uint32_t now = GetTickCount();
+    if (s_ra_job && s_ra_job->done) {                 /* the bake has arrived */
+        RaJob *j = s_ra_job; s_ra_job = NULL;
+        if (j->epoch == s_ra_epoch) {
+            const float s = s_ra_s;
+            for (int i = 0; i < j->nv; i++) {
+                const int vi = j->vidx[i];
+                if (vi < 0 || vi >= s_ra_nv) continue;
+                RaVert *v = &s_ra_v[vi];
+                v->a0 = v->a0 + (v->a1 - v->a0) * s;
+                v->a1 = j->out[i];
+            }
+            s_ra_t0 = now;
+            if (s_ra_dbg) {
+                extern int dc_room_current(void);
+                double sum = 0.0; float mn = 1.f;
+                for (int i = 0; i < j->nv; i++) { sum += j->out[i]; if (j->out[i] < mn) mn = j->out[i]; }
+                fprintf(stderr, "room ao: room %d bake #%d - %d vertices, %d shading triangles, %u ms; sky seen: mean %.2f, least %.2f%c",
+                        dc_room_current(), s_ra_jobs, j->nv, j->nt, now - j->t_start, j->nv ? sum / j->nv : 1.0, mn, 10);
+            }
+        }
+        ra_job_free(j);
+    }
+    const int ep = dc_light_epoch();
+    if (ep != s_ra_epoch) {                           /* a new room: everything anew */
+        s_ra_epoch = ep;
+        s_ra_nf = s_ra_nv = 0; s_ra_full = 0; s_ra_added = 0;
+        if (s_ra_fh) memset(s_ra_fh, 0xFF, RA_FH * sizeof(int32_t));
+        if (s_ra_vh) memset(s_ra_vh, 0xFF, RA_VH * sizeof(int32_t));
+        if (s_ra_ph) memset(s_ra_ph, 0xFF, RA_PH * sizeof(int32_t));
+    }
+    { const uint32_t dt = now - s_ra_t0; s_ra_s = (dt >= 600u) ? 1.f : (float)dt / 600.f; }
+    /* start a bake: new faces, and they have stopped coming (8 frames) or have been coming for a second; not more often
+     * than twice a second */
+    if (!s_ra_job && s_ra_k > 0.001f && s_ra_added > 0 && s_ra_nv > 0 && s_frame_count - s_ra_last_job >= 30 &&
+        (s_frame_count - s_ra_last_add >= 8 || s_frame_count - s_ra_first_add >= 60)) {
+        RaJob *j = (RaJob *)calloc(1, sizeof *j);
+        int nt = 0;
+        for (int f = 0; f < s_ra_nf; f++) if (s_ra_f[f].occ) nt += (s_ra_f[f].nv == 4) ? 2 : 1;
+        if (j) {
+            j->tri = (RaTri *)malloc((size_t)(nt ? nt : 1) * sizeof(RaTri));
+            j->vin = (float *)malloc((size_t)s_ra_nv * 9 * sizeof(float));
+            j->out = (float *)malloc((size_t)s_ra_nv * sizeof(float));
+            j->vidx = (int32_t *)malloc((size_t)s_ra_nv * sizeof(int32_t));
+        }
+        if (!j || !j->tri || !j->vin || !j->out || !j->vidx) { ra_job_free(j); return; }
+        j->epoch = s_ra_epoch; j->R = s_ra_R; j->nv = s_ra_nv; j->t_start = now;
+        static const int T3[2][3] = { { 0, 1, 2 }, { 1, 3, 2 } };
+        for (int f = 0; f < s_ra_nf; f++) {
+            const RaFace *F = &s_ra_f[f];
+            if (!F->occ) continue;
+            for (int t = 0; t < ((F->nv == 4) ? 2 : 1); t++) {
+                RaTri *T = &j->tri[j->nt++];
+                const int16_t *a = F->p[T3[t][0]], *b = F->p[T3[t][1]], *c = F->p[T3[t][2]];
+                for (int q = 0; q < 3; q++) { T->o[q] = (float)a[q]; T->e1[q] = (float)(b[q] - a[q]); T->e2[q] = (float)(c[q] - a[q]); }
+            }
+        }
+        for (int i = 0; i < s_ra_nv; i++) {
+            const RaVert *v = &s_ra_v[i];
+            float *q = &j->vin[(size_t)i * 9];
+            for (int a = 0; a < 3; a++) { q[a] = (float)v->p[a]; q[3 + a] = v->n[a]; }
+            /* inward: the mean way to the middles of its faces, along its plane */
+            float w[3] = { v->in[0], v->in[1], v->in[2] };
+            const float dn = w[0] * v->n[0] + w[1] * v->n[1] + w[2] * v->n[2];
+            for (int a = 0; a < 3; a++) w[a] -= dn * v->n[a];
+            const float wl = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+            for (int a = 0; a < 3; a++) q[6 + a] = (wl > 0.25f) ? w[a] / wl : 0.f;
+            j->vidx[i] = i;
+        }
+        s_ra_added = 0; s_ra_last_job = s_frame_count; s_ra_jobs++;
+        s_ra_job = j;
+        HANDLE th = CreateThread(NULL, 0, ra_worker, j, 0, NULL);
+        if (th) { SetThreadPriority(th, THREAD_PRIORITY_BELOW_NORMAL); CloseHandle(th); }
+        else ra_worker(j);                            /* no thread - here and now */
+    }
+}
+static int ra_vert(const int p[3], const float n[3]) {
+    int8_t q[3];
+    for (int a = 0; a < 3; a++) q[a] = (int8_t)lrintf(n[a] * 32.f);
+    int key[6] = { p[0], p[1], p[2], q[0], q[1], q[2] };
+    uint32_t h = ra_hash_i(key, 6, 2166136261u) & (RA_VH - 1);
+    for (;;) {
+        const int32_t vi = s_ra_vh[h];
+        if (vi < 0) break;
+        const RaVert *v = &s_ra_v[vi];
+        if (v->p[0] == p[0] && v->p[1] == p[1] && v->p[2] == p[2] && v->q[0] == q[0] && v->q[1] == q[1] && v->q[2] == q[2]) return vi;
+        h = (h + 1) & (RA_VH - 1);
+    }
+    if (s_ra_nv >= RA_MAXV) return -1;
+    const int vi = s_ra_nv++;
+    RaVert *v = &s_ra_v[vi];
+    for (int a = 0; a < 3; a++) { v->p[a] = (int16_t)p[a]; v->q[a] = q[a]; v->n[a] = n[a]; v->in[a] = 0.f; }
+    v->a0 = v->a1 = 1.f;
+    s_ra_vh[h] = vi;
+    for (int a = 0; a < 3; a++) { v->nacc[a] = 0.f; v->sn[a] = n[a]; }
+    v->gnext = -1; v->ghead = vi; v->gdirty = 1;
+    {   uint32_t ph = ra_hash_i(p, 3, 0x9E3779B9u) & (RA_PH - 1);     /* its point: the first vertex there heads the group */
+        for (;;) {
+            const int32_t hd = s_ra_ph[ph];
+            if (hd < 0) { s_ra_ph[ph] = vi; break; }
+            RaVert *H = &s_ra_v[hd];
+            if (H->p[0] == p[0] && H->p[1] == p[1] && H->p[2] == p[2]) { v->ghead = hd; v->gnext = H->gnext; H->gnext = vi; H->gdirty = 1; break; }
+            ph = (ph + 1) & (RA_PH - 1);
+        } }
+    return vi;
+}
+/* a face of the room's body: found by its corners, or taken in; -1 - not ours (degenerate, the tables are full) */
+static int ra_face(const int mm[4][3], int nv, const float *R, const float *D, uint16_t tp, uint16_t cl, const RRVert *v) {
+    uint32_t h = ra_hash_i(&mm[0][0], nv * 3, 2166136261u ^ (uint32_t)nv) & (RA_FH - 1);
+    for (;;) {
+        const int32_t fi = s_ra_fh[h];
+        if (fi < 0) break;
+        const RaFace *f = &s_ra_f[fi];
+        if (f->nv == nv) {
+            int same = 1;
+            for (int k = 0; k < nv && same; k++) for (int a = 0; a < 3; a++) if (f->p[k][a] != mm[k][a]) { same = 0; break; }
+            if (same) return fi;
+        }
+        h = (h + 1) & (RA_FH - 1);
+    }
+    if (s_ra_full || s_ra_nf >= RA_MAXF || s_ra_nv + nv > RA_MAXV) { s_ra_full = 1; return -1; }
+    /* the normal of the side that is seen: the screen keeps a face whose (P1-P0)x(P2-P0) looks away from the eye, so the
+     * visible side is the opposite one - in model coordinates, times the handedness of the two matrices it went through */
+    static const int o4[4] = { 0, 1, 3, 2 }, o3[3] = { 0, 1, 2 };
+    const int *od = (nv == 4) ? o4 : o3;
+    float n[3] = { 0.f, 0.f, 0.f };
+    for (int i = 0; i < nv; i++) {
+        const int *a = mm[od[i]], *b = mm[od[(i + 1) % nv]];
+        n[0] += (float)(a[1] - b[1]) * (float)(a[2] + b[2]);
+        n[1] += (float)(a[2] - b[2]) * (float)(a[0] + b[0]);
+        n[2] += (float)(a[0] - b[0]) * (float)(a[1] + b[1]);
+    }
+    const float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (nl < 1e-3f) return -1;
+    const float dR = R[0] * (R[4] * R[8] - R[5] * R[7]) - R[1] * (R[3] * R[8] - R[5] * R[6]) + R[2] * (R[3] * R[7] - R[4] * R[6]);
+    const float dD = D[0] * (D[4] * D[8] - D[5] * D[7]) - D[1] * (D[3] * D[8] - D[5] * D[6]) + D[2] * (D[3] * D[7] - D[4] * D[6]);
+    const float sg = (dR * dD >= 0.f) ? -1.f : 1.f;
+    for (int a = 0; a < 3; a++) n[a] *= sg / nl;
+    extern int dc_tex_has_alpha_pub(uint16_t tpage, uint16_t cl, const int *u, const int *v, int n);
+    int uu[4], vv[4];
+    for (int k = 0; k < nv; k++) { uu[k] = (int)v[k].u; vv[k] = (int)v[k].v; }
+    const int holes = dc_tex_has_alpha_pub(tp, cl, uu, vv, nv);
+    const int fi = s_ra_nf;
+    RaFace *f = &s_ra_f[fi];
+    f->nv = (uint8_t)nv; f->occ = holes ? 0 : 1;
+    for (int a = 0; a < 3; a++) f->n[a] = n[a];
+    float c[3] = { 0.f, 0.f, 0.f };
+    for (int k = 0; k < nv; k++) for (int a = 0; a < 3; a++) { f->p[k][a] = (int16_t)mm[k][a]; c[a] += (float)mm[k][a] / (float)nv; }
+    for (int k = 0; k < nv; k++) {
+        const int vi = ra_vert(mm[k], n);
+        if (vi < 0) { s_ra_full = 1; return -1; }
+        f->vi[k] = vi;
+        for (int a = 0; a < 3; a++) s_ra_v[vi].nacc[a] += n[a] * nl;          /* the face's area (x2) */
+        s_ra_v[s_ra_v[vi].ghead].gdirty = 1;
+        float w[3] = { c[0] - (float)mm[k][0], c[1] - (float)mm[k][1], c[2] - (float)mm[k][2] };
+        const float wl = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+        if (wl > 1e-3f) for (int a = 0; a < 3; a++) s_ra_v[vi].in[a] += w[a] / wl;
+    }
+    s_ra_nf++;
+    s_ra_fh[h] = fi;
+    extern uint64_t s_frame_count;
+    if (!s_ra_added) s_ra_first_add = s_frame_count;
+    s_ra_added++; s_ra_last_add = s_frame_count;
+    return fi;
+}
+/* the smooth normals of one group: each vertex takes the faces of its point within the angle of its own */
+static void ra_group(int head) {
+    for (int a = head; a >= 0; a = s_ra_v[a].gnext) {
+        RaVert *A = &s_ra_v[a];
+        float sm[3] = { 0.f, 0.f, 0.f };
+        for (int b = head; b >= 0; b = s_ra_v[b].gnext) {
+            const RaVert *B = &s_ra_v[b];
+            if (A->n[0] * B->n[0] + A->n[1] * B->n[1] + A->n[2] * B->n[2] >= s_ra_cos)
+                for (int q = 0; q < 3; q++) sm[q] += B->nacc[q];
+        }
+        const float l = sqrtf(sm[0] * sm[0] + sm[1] * sm[1] + sm[2] * sm[2]);
+        for (int q = 0; q < 3; q++) A->sn[q] = (l > 1e-6f) ? sm[q] / l : A->n[q];
+    }
+    s_ra_v[head].gdirty = 0;
+}
+/* the polygon's vertex colours times its corners' share of the sky; and their smooth normals in our view (1 - given) */
+static int ra_shade(const int mm[4][3], int nv, const float *R, const float *D, uint16_t tp, uint16_t cl, RRVert *v) {
+    extern uint64_t s_frame_count;
+    if (s_frame_count != s_ra_frame) ra_frame();
+    if (!s_ra_on) return 0;
+    if (!s_ra_f) {
+        s_ra_f = (RaFace *)calloc(RA_MAXF, sizeof(RaFace));
+        s_ra_v = (RaVert *)calloc(RA_MAXV, sizeof(RaVert));
+        s_ra_fh = (int32_t *)malloc(RA_FH * sizeof(int32_t));
+        s_ra_vh = (int32_t *)malloc(RA_VH * sizeof(int32_t));
+        s_ra_ph = (int32_t *)malloc(RA_PH * sizeof(int32_t));
+        if (!s_ra_f || !s_ra_v || !s_ra_fh || !s_ra_vh || !s_ra_ph) {
+            s_ra_on = 0; s_ra_k = 0.f; s_ra_sm = 0;
+            free(s_ra_f); free(s_ra_v); free(s_ra_fh); free(s_ra_vh); free(s_ra_ph);
+            s_ra_f = NULL; s_ra_v = NULL; s_ra_fh = s_ra_vh = s_ra_ph = NULL; return 0; }
+        memset(s_ra_fh, 0xFF, RA_FH * sizeof(int32_t));
+        memset(s_ra_vh, 0xFF, RA_VH * sizeof(int32_t));
+        memset(s_ra_ph, 0xFF, RA_PH * sizeof(int32_t));
+        s_ra_nf = s_ra_nv = 0;
+    }
+    const int fi = ra_face(mm, nv, R, D, tp, cl, v);
+    if (fi < 0) return 0;
+    const RaFace *f = &s_ra_f[fi];
+    if (s_ra_k > 0.001f)
+        for (int k = 0; k < nv; k++) {
+            const RaVert *rv = &s_ra_v[f->vi[k]];
+            const float a = rv->a0 + (rv->a1 - rv->a0) * s_ra_s;
+            const float m = 1.f - s_ra_k * (1.f - a);
+            v[k].r *= m; v[k].g *= m; v[k].b *= m;
+        }
+    if (!s_ra_sm) return 0;
+    int bent = 0;
+    for (int k = 0; k < nv; k++) {
+        RaVert *rv = &s_ra_v[f->vi[k]];
+        if (s_ra_v[rv->ghead].gdirty) ra_group(rv->ghead);
+        const float *n = rv->sn;
+        if (n[0] * f->n[0] + n[1] * f->n[1] + n[2] * f->n[2] < 0.9998f) bent = 1;
+        const float rx = R[0] * n[0] + R[1] * n[1] + R[2] * n[2], ry = R[3] * n[0] + R[4] * n[1] + R[5] * n[2],
+                    rz = R[6] * n[0] + R[7] * n[1] + R[8] * n[2];
+        v[k].nx = D[0] * rx + D[1] * ry + D[2] * rz;
+        v[k].ny = D[3] * rx + D[4] * ry + D[5] * rz;
+        v[k].nz = D[6] * rx + D[7] * ry + D[8] * rz;
+    }
+    return bent;      /* a flat face (all its normals its own) - the face's normal from the shader is the same, nothing to send */
+}
+static int ra_src_ok(const char *s) {   /* pieces with their own place and matrix - their model coordinates are not the room's */
+    if (!s) return 1;
+    if (s[0] == 'p' && s[1] == 'l') return 0;                    /* placed, placedc */
+    if (s[0] == 's' && s[1] == 't' && s[2] == 'o') return 0;     /* story, storypose, storyend */
+    if (s[0] == 'g' && s[1] == 'h') return 0;                    /* ghost */
+    return 1;
+}
 static void rl_emit_poly(const uint8_t *ram, uint32_t rec, int nv,
                          const float *R, const float *TR,
                          const float *D, const float *T,
@@ -9419,6 +9916,7 @@ static void rl_emit_poly(const uint8_t *ram, uint32_t rec, int nv,
         v[k].zo = v[k].zr;
         v[k].u  = (float)ram[vo + 6];
         v[k].v  = (float)ram[vo + 7];
+        v[k].nx = v[k].ny = v[k].nz = 0.f;       /* 07.12.2026: smooth normal - only the room's body (ra_shade) */
         uint32_t c = rrm_u32(ram, coff + (uint32_t)k * 4u);
         v[k].r = (float)(c & 255); v[k].g = (float)((c >> 8) & 255); v[k].b = (float)((c >> 16) & 255);
         rl_blood_red(c, &v[k]);                  /* 01.10 вечер: кляксы ST50C — красные (см. выше) */
@@ -9974,6 +10472,11 @@ static void rl_emit_poly(const uint8_t *ram, uint32_t rec, int nv,
               }
               s_rl_dither++;
           } } }
+    /* 07.12.2026: объём комнаты (1) - тело комнаты темнеет в углах и стыках по запечённой доле неба (ra_*) */
+    int ra_sn = 0;                           /* 07.12.2026: объём комнаты (2) - у вершин гладкая нормаль (ra_pack_n) */
+    if ((s_rl_target & 1) && world_space && !is_object && semi < 0 && !bbq && !bb_flat && !ga_glow && s_rl_prow < 0 &&
+        !dcl_ontop && !zf_hl && ra_src_ok(s_rl_emit_src))
+        ra_sn = ra_shade((const int (*)[3])mm, nv, R, D, tp, cl, v);
     static const int T3[2][3] = { { 0, 1, 2 }, { 1, 3, 2 } };
     int ntri = (nv == 3) ? 1 : 2;
     for (int t = 0; t < ntri; t++) {
@@ -10186,6 +10689,7 @@ static void rl_emit_poly(const uint8_t *ram, uint32_t rec, int nv,
                 o[2] = s->u;  o[3] = s->v;
                 o[4] = s->r;  o[5] = s->g;  o[6] = s->b;  o[7] = s_rl_glint ? rl_glint_at(s->x, s->y) : 0.0f;   /* 12.10: блеск предмета */
                 if (!s_rl_glint && s_rl_prow >= 0) o[7] = 64.f + (float)s_rl_prow;   /* 30.10: кусок туннеля - строка 240 + слот (s_pw) */
+                if (ra_sn && o[7] == 0.0f) o[7] = ra_pack_n(s->nx, s->ny, s->nz);   /* 07.12.2026: гладкая нормаль (dc_raster.vert v_snrm) */
                 o[8] = (float)(tp | sub_tp_hi | tcls_bits);
                 o[9] = (float)(((cl & 0x3F) * 16) | sub_cx_hi);
                 o[10] = (float)(((cl >> 6) & 0x1FF) | sub_cy_hi);
