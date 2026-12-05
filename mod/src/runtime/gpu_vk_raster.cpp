@@ -3285,6 +3285,9 @@ static VkRenderPass          s_rpGL = VK_NULL_HANDLE;
 static VkFramebuffer         s_fbBE = VK_NULL_HANDLE;
 static int                   s_fxOk = 0;                    /* 1 — собрано, -1 — не вышло (эффектов не будет) */
 static int                   s_fxW = 0, s_fxH = 0;
+/* 06.12.2026: the generation of the targets: +1 each time fxEnsure makes them anew (s_haloA compares it, not a view handle - a
+ * driver may give the new view of a just-made, still unwritten G1 the old handle's value) */
+static unsigned              s_fxGen = 0;
 static VkImageView           s_fxColOf = VK_NULL_HANDLE;
 static unsigned              s_fxColGen = 0;                      /* 29.10.2026: и её поколение */
 static int                   s_fxFresh = 0;                 /* новые образы — перевести в SHADER_READ_ONLY на ближайшем кадре */
@@ -3547,6 +3550,7 @@ static int fxEnsure(void) {
             nw++;
             vkUpdateDescriptorSets(C->device, (uint32_t)nw, wd, 0, nullptr); }
         s_fxFresh = 1;
+        s_fxGen++;
         s_fxW = TW; s_fxH = TH; s_fxColOf = s_colView; s_fxColGen = s_colGen;
         std::fprintf(stderr, "fx: glow and reflection targets %dx%d / %dx%d%c", hw, hh, qw, qh, 10);
     }
@@ -3800,8 +3804,11 @@ static float glow_comp_gain(int glow, int bloom) {
  * textures, no debug view) frame A leaves its blurred halo in G1 and G2 (s_haloA); the in-between frames (B) take it as it is -
  * no copy of the frame for it (unless the colour preset needs one), no bright pass and no blur, only the addition (noBlur). The
  * halo is soft and lags half a step of the game at most. DC_BLOOM_REUSE=0 - each frame its own, as before */
-struct HaloA { int ok, w, h; VkImageView g1; };
-static HaloA s_haloA = { 0, 0, 0, VK_NULL_HANDLE };
+/* 06.12.2026 (player: "sometimes black pixels in the halos"): frame A's halo is known by the generation of the targets (s_fxGen),
+ * not by the view of G1 - G1 and G2 made anew after a change of size could get the old handle's value from the driver, and the
+ * frames B then added what lay in the new memory, not a halo */
+struct HaloA { int ok, w, h; unsigned gen; };
+static HaloA s_haloA = { 0, 0, 0, 0u };
 static int halo_reuse_on(void) {
     static int on = -1;
     if (on < 0) { const char* e = getenv("DC_BLOOM_REUSE"); on = (e && *e == '0') ? 0 : 1; }
@@ -3917,6 +3924,308 @@ static int bloom_wanted(void) { return s_bgOk >= 0 && bloom_strength() > 0.001f;
 static int grade_wanted(void) {
     return s_bgOk >= 0 && (grade_preset() > 0 || grade_grain() > 0.001f || grade_vignette() > 0.001f);
 }
+/* 06.12.2026 (player: "can you add a VHS filter?"): THE VHS FILTER (vhs_run, dc_vhs.frag) - the last pass of the frame, over
+ * the whole picture: the world, the interface, text and 2D screens, as a videotape on an old TV shows all of it. GRAPHICS >
+ * Experimental: VHS Filter (gfx.vhs, 0..1; DC_VHS wins). Its own pipeline: if it fails, only the VHS is lost (s_vhsOk) */
+static VkPipeline     s_bgVhsPipe = VK_NULL_HANDLE;
+static int            s_vhsOk = 0;                  /* 1 - built, -1 - not */
+static float vhs_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VHS", "gfx.vhs", 0.f, 0.f, 1.f); }
+static int vhs_wanted(void) { return s_bgOk >= 0 && s_vhsOk >= 0 && vhs_strength() > 0.001f; }
+static float vhs_chaos(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VHS_CHAOS", "gfx.vhs_chaos", 0.5f, 0.f, 1.f); }
+static int vhs_tape(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_VHS_TAPE", "gfx.vhs_tape", 1.f, 0.f, 3.f) + 0.5f); }
+/* ===== 03.12.2026, THE VHS'S DIRECTOR (player: "more randomness in the waves and in the noise" - all ten of the list) =======
+ * What a tape does now and then is decided here once a frame, and dc_vhs.frag draws it from its push constants: the frame's
+ * pixels do not have to work out the chance of each thing themselves. Two settings beside VHS Filter (GRAPHICS > Experimental):
+ *   VHS Chaos (gfx.vhs_chaos 0..1, 0.5; DC_VHS_CHAOS wins) - how often and how wildly. 0: nothing happens by chance; the
+ *     picture wavers calmly as the first filter's did, and no band ever comes;
+ *   VHS Tape (gfx.vhs_tape: 0 a fresh tape, 1 a rental copy, 2 a worn tape, 3 a copy of a copy; DC_VHS_TAPE wins) - the
+ *     steady look: softness, the ring of the sharpening, pale colour, its lateness, noise, dropouts, snow, the jitter of the
+ *     lines; a worn tape and a copy of a copy also glitch more often.
+ * The events come at random moments (a pause drawn anew each time; the mean below is at Chaos 1, twice as long at 0.5), each
+ * with its own random size and length:
+ *   tracking error  14 s  1-6 s        a band of torn, noisy lines: rolls down, rolls up, stands and trembles, or slides and
+ *                                      stops as if someone turned the tracking knob; one time in four two bands
+ *   jump            25 s  0.06-0.25 s  the picture jumps 2-10 lines up or down and back; the blanking shows as a black bar
+ *   roll           120 s  0.5-1.4 s    the picture rolls once through the frame (vertical hold); rarer when the filter is weak
+ *   snow            12 s  0.5-4 s      white and black specks
+ *   head clog       45 s  0.2-1 s      the picture drowns in streaks and noise, the colour goes
+ *   crease          35 s  0.12-0.45 s  a narrow band of strong tearing runs through the frame
+ *   hue             20 s  0.4-3 s      the colour turns and its saturation changes
+ *   brightness dip  18 s  0.3-1.2 s    the brightness sags (the TV's gain) - and with every big glitch too
+ * And three that drift all the time towards new random goals: the gusts of the wavering, the bend of the top lines (the
+ * flagging of a VCR) and the breathing of the noise (the worn places of a tape). Sizes are in lines of the tape (480 to the
+ * frame), and every size is as large as VHS Filter. vhs_direct fills the push constants c..h (24 floats, dc_vhs.frag). */
+enum { VE_TRACK, VE_JUMP, VE_ROLL, VE_SNOW, VE_CLOG, VE_CREASE, VE_HUE, VE_DIP, VE_N };
+static const float s_veMean[VE_N] = { 14.f, 25.f, 120.f, 12.f, 45.f, 35.f, 20.f, 18.f };
+static const float s_veLen[VE_N][2] = { { 1.f, 6.f }, { 0.06f, 0.25f }, { 0.5f, 1.4f }, { 0.5f, 4.f }, { 0.2f, 1.f },
+                                        { 0.12f, 0.45f }, { 0.4f, 3.f }, { 0.3f, 1.2f } };
+/* the tapes: fresh, rental, worn, copy of a copy */
+static const float s_vtJit[4]   = { 0.6f, 1.0f, 1.5f, 1.3f };      /* the jitter of the lines */
+static const float s_vtNoise[4] = { 0.5f, 1.0f, 2.2f, 1.5f };      /* the noise */
+static const float s_vtSoft[4]  = { 0.8f, 1.0f, 1.15f, 1.9f };      /* the softness of brightness and colour */
+static const float s_vtRing[4]  = { 0.7f, 1.0f, 1.0f, 1.9f };      /* the ring of the VCR's sharpening (each copy adds its own) */
+static const float s_vtPale[4]  = { 0.08f, 0.18f, 0.30f, 0.34f };  /* the colour paler */
+static const float s_vtDrop[4]  = { 0.3f, 1.0f, 4.0f, 2.0f };      /* the dropouts */
+static const float s_vtLate[4]  = { 0.7f, 1.0f, 1.2f, 1.8f };      /* the colour later */
+static const float s_vtSnow[4]  = { 0.f, 0.0002f, 0.0012f, 0.0006f };   /* specks of snow all the time (a share) */
+static const float s_vtFlag[4]  = { 0.5f, 1.5f, 3.0f, 2.0f };      /* the bend of the top lines, calm (lines) */
+static const float s_vtHs[4]    = { 0.7f, 1.0f, 1.4f, 1.2f };      /* the band of the heads' switching */
+static const float s_vtHue[4]   = { 0.5f, 1.0f, 1.6f, 2.0f };      /* the hue flicker of the lines */
+static const float s_vtOften[4] = { 0.6f, 1.0f, 1.5f, 1.2f };      /* how often the events come */
+typedef struct { double t0, t1, next; float r[6]; } VhsEv;
+typedef struct { float v, goal; double next; } VhsDrift;
+static VhsEv    s_ve[VE_N];
+static VhsDrift s_vdGust, s_vdFlag, s_vdBreath;
+static double   s_vLast = -1.0;
+static float    s_vFlagSign = 1.f;
+static uint64_t s_vRng = 0;
+static double vr01(void) {                                  /* xorshift64*, [0, 1) */
+    s_vRng ^= s_vRng >> 12; s_vRng ^= s_vRng << 25; s_vRng ^= s_vRng >> 27;
+    return (double)((s_vRng * 2685821657736338717ull) >> 11) * (1.0 / 9007199254740992.0);
+}
+static double vr_pause(double mean) { return -mean * log(1.0 - vr01()); }
+static float vsmooth(float a, float b, float x) { const float t = x <= a ? 0.f : x >= b ? 1.f : (x - a) / (b - a); return t * t * (3.f - 2.f * t); }
+static float vmixf(float a, float b, float t) { return a + (b - a) * t; }
+/* a drift: towards a new goal after a random pause, at `rate` a second */
+static void vd_step(VhsDrift *d, double now, float dt, float mean, float rate, float goal_now, int *newgoal) {
+    *newgoal = 0;
+    if (now >= d->next) { d->goal = goal_now; d->next = now + vr_pause(mean); *newgoal = 1; }
+    d->v += (d->goal - d->v) * (1.f - expf(-rate * dt));
+}
+static void vhs_direct(double now, float k, float chaos, int tape, float *o) {
+    tape = tape < 0 ? 0 : tape > 3 ? 3 : tape;
+    if (!s_vRng) {                                          /* a new draw each start of the game */
+        s_vRng = ((uint64_t)(now * 1000003.0) ^ 0x9E3779B97F4A7C15ull) | 1ull;
+        for (int i = 0; i < 8; i++) vr01();
+        for (int e = 0; e < VE_N; e++) { s_ve[e].t0 = s_ve[e].t1 = -1.0; s_ve[e].next = 1e30; }
+        s_vdGust.v = 0.f; s_vdFlag.v = s_vtFlag[tape]; s_vdBreath.v = 1.f;
+        s_vdGust.next = s_vdFlag.next = s_vdBreath.next = now;
+        s_vFlagSign = vr01() < 0.5 ? -1.f : 1.f;
+    }
+    const float dt = s_vLast < 0.0 ? 0.f : (float)std::min(std::max(now - s_vLast, 0.0), 0.25);
+    s_vLast = now;
+    /* ---- the events */
+    float ph[VE_N];
+    for (int e = 0; e < VE_N; e++) {
+        float rate = chaos * s_vtOften[tape];
+        if (e == VE_ROLL) rate *= vsmooth(0.2f, 0.6f, k);      /* a weak filter seldom rolls the picture */
+        VhsEv *v = &s_ve[e];
+        if (rate <= 0.f) v->next = 1e30;
+        else if (v->next >= 1e29) v->next = now + vr_pause(s_veMean[e] / rate);
+        if (now >= v->next && now >= v->t1) {
+            v->t0 = now; v->t1 = now + vmixf(s_veLen[e][0], s_veLen[e][1], (float)vr01());
+            for (int i = 0; i < 6; i++) v->r[i] = (float)vr01();
+            v->next = v->t1 + (rate > 0.f ? vr_pause(s_veMean[e] / rate) : 1e30);
+        }
+        ph[e] = (now >= v->t0 && now < v->t1) ? (float)((now - v->t0) / (v->t1 - v->t0)) : -1.f;
+    }
+    /* ---- the drifts */
+    int ng;
+    { const float r = (float)vr01(); vd_step(&s_vdGust, now, dt, 4.f, 1.2f, chaos * 2.2f * r * r, &ng); }
+    { const float r = (float)vr01(); vd_step(&s_vdFlag, now, dt, 3.f, 2.0f, s_vtFlag[tape] + chaos * 9.f * powf(r, 1.5f), &ng);
+      if (ng && vr01() < 0.1 * chaos) s_vFlagSign = -s_vFlagSign; }
+    { const float r = (float)vr01(); vd_step(&s_vdBreath, now, dt, 5.f, 0.7f, 1.f + chaos * 2.5f * vsmooth(0.5f, 1.f, r), &ng); }
+    for (int i = 0; i < 24; i++) o[i] = 0.f;
+    o[0] = k * (0.5f + s_vdGust.v);                             /* c.x the wavering, with its gusts */
+    o[1] = k * s_vFlagSign * s_vdFlag.v;                        /* c.y the bend of the top lines */
+    o[2] = s_vtJit[tape];                                       /* c.z */
+    o[3] = s_vtNoise[tape] * s_vdBreath.v;                      /* c.w the noise, breathing */
+    o[4] = s_vtSoft[tape]; o[5] = s_vtRing[tape]; o[6] = s_vtPale[tape];
+    o[7] = k * s_vtDrop[tape] * (1.f + 2.f * chaos);            /* d.w the dropouts */
+    o[9] = s_vtLate[tape];                                      /* e.y */
+    o[10] = -10.f; o[13] = -10.f; o[14] = -10.f;                /* no band, no second band, no crease */
+    float vshift = 0.f, track = 0.f, crease = 0.f, clog = 0.f;
+    if (ph[VE_JUMP] >= 0.f) {                                   /* e.x a jump: there at once, settles back */
+        const float *r = s_ve[VE_JUMP].r, p = ph[VE_JUMP];
+        const float j = k * (2.f + 8.f * r[0]) * (r[1] < 0.5f ? -1.f : 1.f);
+        vshift += p < 0.75f ? j : j * 0.35f;
+    }
+    if (ph[VE_ROLL] >= 0.f) {                                   /* e.x a roll: once through the frame and its blanking */
+        const float *r = s_ve[VE_ROLL].r, p = ph[VE_ROLL];
+        vshift += 480.f * 1.045f * p * p * (3.f - 2.f * p) * (r[0] < 0.7f ? 1.f : -1.f);
+    }
+    o[8] = vshift;
+    if (ph[VE_TRACK] >= 0.f) {                                  /* e.z, e.w, f.x, f.y the tracking error */
+        const float *r = s_ve[VE_TRACK].r, p = ph[VE_TRACK];
+        const float env = vsmooth(0.f, 0.08f, p) * (1.f - vsmooth(0.85f, 1.f, p));
+        float pos;
+        if (r[0] < 0.4f) pos = vmixf(-0.12f, 1.12f, p);                                    /* rolls down */
+        else if (r[0] < 0.65f) pos = vmixf(1.12f, -0.12f, p);                              /* rolls up */
+        else if (r[0] < 0.85f) pos = 0.15f + 0.7f * r[4] + ((float)vr01() - 0.5f) * 0.008f;   /* stands and trembles */
+        else { const float a = 0.1f + 0.8f * r[4], b = 0.1f + 0.8f * r[5], q = 1.f - std::min(p * 1.6f, 1.f);
+               pos = a + (b - a) * (1.f - q * q * q); }                                    /* slides and stops */
+        track = k * env * (0.7f + 0.6f * r[3]);
+        o[10] = pos; o[11] = 0.03f + 0.07f * r[1]; o[12] = track;
+        if (r[2] < 0.25f) o[13] = pos + 0.33f > 1.12f ? pos - 0.33f : pos + 0.33f;
+    }
+    if (ph[VE_CREASE] >= 0.f) {                                 /* f.z, f.w a crease runs through */
+        const float *r = s_ve[VE_CREASE].r, p = ph[VE_CREASE];
+        o[14] = r[0] < 0.7f ? vmixf(-0.05f, 1.05f, p) : vmixf(1.05f, -0.05f, p);
+        crease = k * (0.7f + 0.6f * r[1]) * vsmooth(0.f, 0.1f, p) * (1.f - vsmooth(0.9f, 1.f, p));
+        o[15] = crease;
+    }
+    if (ph[VE_CLOG] >= 0.f) {                                   /* g.x the head clogs */
+        const float *r = s_ve[VE_CLOG].r, p = ph[VE_CLOG];
+        clog = k * (0.6f + 0.4f * r[0]) * vsmooth(0.f, 0.15f, p) * (1.f - vsmooth(0.7f, 1.f, p));
+        o[16] = clog;
+    }
+    {   /* g.y the snow: the tape's own, a burst of it, and in a clog */
+        float snow = s_vtSnow[tape] * (0.5f + 0.5f * s_vdBreath.v);
+        if (ph[VE_SNOW] >= 0.f) {
+            const float *r = s_ve[VE_SNOW].r, p = ph[VE_SNOW];
+            snow += (0.004f + 0.026f * r[0] * r[0]) * vsmooth(0.f, 0.2f, p) * (1.f - vsmooth(0.6f, 1.f, p));
+        }
+        o[17] = k * snow + 0.03f * clog;
+    }
+    o[19] = 1.f;                                                /* g.w the saturation */
+    o[20] = k * s_vtHue[tape] * (0.04f + 0.12f * chaos);        /* h.x the hue flicker of the lines */
+    if (ph[VE_HUE] >= 0.f) {                                    /* g.z, g.w a turn of the hue */
+        const float *r = s_ve[VE_HUE].r, p = ph[VE_HUE];
+        const float env = vsmooth(0.f, 0.15f, p) * (1.f - vsmooth(0.7f, 1.f, p));
+        o[18] = k * env * (0.2f + 0.5f * r[0]) * (r[1] < 0.5f ? -1.f : 1.f);
+        o[19] = 1.f + k * env * (r[2] * 0.7f - 0.4f);
+        o[20] += k * env * 0.15f;
+    }
+    {   /* h.y the brightness: its own dips and the sag of every big glitch */
+        float dip = 0.f;
+        if (ph[VE_DIP] >= 0.f) dip = k * (0.08f + 0.12f * s_ve[VE_DIP].r[0]) * sinf(3.14159265f * ph[VE_DIP]);
+        dip = std::max(dip, std::max(0.12f * track, std::max(0.25f * clog, 0.1f * crease)));
+        o[21] = 1.f - dip;
+    }
+    o[22] = s_vtHs[tape];                                       /* h.z */
+}
+/* ===== 05.12.2026: WOUNDS ON THE SCREEN (player: "at low health - darker edges and a red mask that pulses at the edges; or as
+ * you see fit, in the style of the Resident Evil remakes") ================================================================
+ * hurt_direct turns her state into the levels of the frame once a frame, hurt_run draws them (dc_hurt.frag): after the colour
+ * (grade_run), before SSAO, the glow and the haze, from a copy of the frame (bg_copy), only on 3D - the interface, text and 2D
+ * screens stay as they are; only frames of the world, not in the original look (O), not in scenes (memory.c dc_hurt_state).
+ *  * the edges darken from 60 % of her HP down (hurt.from in dc_user.cfg), the most at 15 %;
+ *  * a red mask at the edges from 45 % down (hurt.red), the most at 10 %, swelling with each beat of her heart: lub-dub, 66
+ *    beats a minute where the wounds begin, up to 140 near death;
+ *  * a blow flashes red from the edges - lightly at full health, hard when she is weak; bleeding keeps a faint red beat at
+ *    the edges at any health, and her heart beats faster;
+ *  * Remake (gfx.hurt_style 1, the default): veins at the edges too, the colour draining from the picture, the edges
+ *    smearing towards the middle with their colours split on each beat. Classic (0): the darkness, the red and the flash.
+ * Healing takes it away within a second or two, a blow brings it at once. The game's own fades (full-screen veils,
+ * veil_collect) dim it as they dim the picture, so it never glows on a black screen.
+ * GRAPHICS > Experimental > Low Health: Low Health Effect (gfx.hurt 0..1, 1; DC_HURT wins), Low Health Style (gfx.hurt_style;
+ * DC_HURT_STYLE), Heartbeat Vibration (gfx.hurt_pad; DC_HURT_PAD): in danger the pad beats with her heart (main.cpp
+ * dc_rumble_frame asks dcvk_hurt_rumble; Vibration Strength scales it). Tests: DC_HURT_TEST=<0..1> - her share of HP,
+ * DC_HURT_TEST_BLOW=<s> - a blow every so many seconds */
+static VkPipeline s_bgHurtPipe = VK_NULL_HANDLE;
+static int        s_hurtOk = 0;                     /* 1 - built, -1 - not */
+static float hurt_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_HURT", "gfx.hurt", 1.f, 0.f, 1.f); }
+static int hurt_style(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_HURT_STYLE", "gfx.hurt_style", 1.f, 0.f, 1.f) + 0.5f); }
+static float hurt_pad(void) { static float env = -2.f; return env_or_cfg(&env, "DC_HURT_PAD", "gfx.hurt_pad", 1.f, 0.f, 1.f); }
+static int hurt_wanted(void) { return s_bgOk >= 0 && s_hurtOk >= 0 && hurt_strength() > 0.001f; }
+extern "C" int dc_hurt_state(int* hp, int* hpmax, unsigned* blows, int* blow, unsigned* ticks);   /* memory.c */
+static double hurt_now(void) {                      /* seconds of the performance counter; the pad's thread asks it too */
+    static LARGE_INTEGER qf = { 0 };
+    if (!qf.QuadPart) QueryPerformanceFrequency(&qf);
+    LARGE_INTEGER q; QueryPerformanceCounter(&q);
+    return (double)q.QuadPart / (double)qf.QuadPart;
+}
+static float hu_step(float a, float b, float x) {   /* smoothstep from a to b (a > b - it falls) */
+    float t = (x - a) / (b - a);
+    t = t < 0.f ? 0.f : t > 1.f ? 1.f : t;
+    return t * t * (3.f - 2.f * t);
+}
+static float hu_ease(float cur, float to, float dt, float up, float down) {   /* towards `to` with the time constant up / down */
+    return cur + (to - cur) * (1.f - expf(-dt / (to > cur ? up : down)));
+}
+/* one beat, t seconds after its lub: the lub and a softer dub after it, each rising in about 70 ms and dying away (x e^(1-x)),
+ * so the red swells and fades as a pulse does, not as a lamp blinks; the last beat's tail goes on into the next one */
+static float hurt_beat_shape(float t, float period) {
+    const float gap = std::min(0.27f, 0.42f * period);
+    auto bump = [](float x) { return x > 0.f ? x * expf(1.f - x) : 0.f; };
+    auto one = [&](float u) { return bump(u / 0.07f) + 0.55f * bump((u - gap) / 0.06f); };
+    return std::min(1.f, one(t) + one(t + period));
+}
+struct HurtOut { float pc[12]; int on; };          /* dc_hurt.frag's b, c, d (d.w - hurt_run); on - something to draw */
+static struct {
+    double t = -1.0, beat = 0.0;                    /* the last update (s); the heart's phase (beats) */
+    float vis = 0.f, dark = 0.f, red = 0.f, dng = 0.f, bleed = 0.f;
+    unsigned blows = 0, ticks = 0;
+    int seen = 0;
+    double blowT = -100.0, tickT = -100.0, testT = -100.0;
+    float blowK = 0.f;
+} s_hu;
+static std::atomic<double> s_huPadBeat{ -100.0 }, s_huPadPub{ -100.0 };   /* the beat for the pad (dcvk_hurt_rumble) */
+static std::atomic<float>  s_huPadPeriod{ 1.f }, s_huPadAmp{ 0.f };
+/* once a frame of the world (A and B, under the raster's lock): the levels of the wounds, and the beat for the pad */
+static HurtOut hurt_direct(double now) {
+    HurtOut o{};
+    int hp = 0, hpmax = 0, blow = 0;
+    unsigned blows = 0, ticks = 0;
+    const int world = dc_hurt_state(&hp, &hpmax, &blows, &blow, &ticks);
+    static float tf = -2.f, tb = -2.f;
+    const float testF = env_num(&tf, "DC_HURT_TEST", -1.f), testB = env_num(&tb, "DC_HURT_TEST_BLOW", 0.f);
+    float f = hpmax > 0 ? (float)hp / (float)hpmax : 1.f;
+    if (testF >= 0.f) f = testF;
+    f = f < 0.f ? 0.f : f > 1.f ? 1.f : f;
+    float dt = s_hu.t < 0.0 ? 0.f : (float)(now - s_hu.t);
+    dt = dt < 0.f ? 0.f : dt > 0.25f ? 0.25f : dt;
+    s_hu.t = now;
+    if (!s_hu.seen) { s_hu.seen = 1; s_hu.blows = blows; s_hu.ticks = ticks; }
+    const float from = dc_cfg_extra("hurt.from", 0.6f), redFrom = dc_cfg_extra("hurt.red", 0.45f);
+    const float darkT = hu_step(from, 0.15f, f), redT = hu_step(redFrom, 0.10f, f), dngT = hu_step(from, 0.05f, f);
+    if (blows != s_hu.blows) {                      /* a blow: the flash - by its size, and harder the weaker she is now */
+        s_hu.blows = blows;
+        if (world) {
+            const float share = hpmax > 0 ? (float)blow / (float)hpmax : 0.1f;
+            s_hu.blowK = (0.35f + 0.65f * dngT) * std::min(1.f, 0.55f + 5.f * share);
+            s_hu.blowT = now;
+        }
+    }
+    if (ticks != s_hu.ticks) { s_hu.ticks = ticks; s_hu.tickT = now; }
+    if (testB > 0.f && now - s_hu.testT >= (double)testB) { s_hu.testT = now; s_hu.blowK = 0.35f + 0.65f * dngT; s_hu.blowT = now; }
+    s_hu.vis   = hu_ease(s_hu.vis,   world ? 1.f : 0.f, dt, 0.25f, 0.20f);
+    s_hu.dark  = hu_ease(s_hu.dark,  darkT, dt, 0.15f, 1.2f);
+    s_hu.red   = hu_ease(s_hu.red,   redT,  dt, 0.15f, 1.2f);
+    s_hu.dng   = hu_ease(s_hu.dng,   dngT,  dt, 0.40f, 2.0f);
+    s_hu.bleed = hu_ease(s_hu.bleed, now - s_hu.tickT < 1.4 ? 1.f : 0.f, dt, 0.3f, 0.8f);
+    /* the heart: 66 beats a minute where the wounds begin, 140 near death; bleeding hurries it */
+    const float period = 60.f / (66.f + 74.f * s_hu.dng + 12.f * s_hu.bleed);
+    s_hu.beat += (double)(dt / period);
+    if (s_hu.beat > 1e6) s_hu.beat -= floor(s_hu.beat);
+    const float since = (float)(s_hu.beat - floor(s_hu.beat)) * period;   /* seconds after the last lub */
+    const float beat = hurt_beat_shape(since, period);
+    const float tb2 = (float)(now - s_hu.blowT);    /* the flash: up in 40 ms, gone within half a second */
+    const float flash = tb2 < 0.f ? 0.f : s_hu.blowK * (tb2 < 0.04f ? tb2 / 0.04f : expf(-(tb2 - 0.04f) / 0.30f));
+    /* the pad: only in danger, while she is in the world */
+    s_huPadAmp = world ? hurt_pad() * hu_step(0.25f, 0.7f, s_hu.red) : 0.f;
+    s_huPadPeriod = period; s_huPadBeat = now - (double)since; s_huPadPub = now;
+    const float v = s_hu.vis * hurt_strength();
+    if (v <= 0.002f) return o;
+    const float danger = std::max(s_hu.red, 0.5f * s_hu.bleed);
+    o.pc[0] = v * s_hu.dark;                                                       /* b.x: the darkness */
+    o.pc[1] = v * (s_hu.red * (0.55f + 0.45f * beat) + 0.22f * s_hu.bleed * (0.4f + 0.6f * beat));   /* b.y: the red */
+    o.pc[2] = beat * danger;                                                       /* b.z: the beat */
+    o.pc[3] = v * flash;                                                           /* b.w: the flash */
+    if (hurt_style() > 0) {                                                        /* Remake */
+        o.pc[4] = v * 0.65f * s_hu.red;                                            /* c.x: the colour drained */
+        o.pc[5] = v * std::min(1.f, 0.8f * s_hu.red + 0.4f * flash);               /* c.y: the veins */
+        o.pc[6] = v * 9.f * beat * s_hu.red;                                       /* c.z: the smear (px at 1080 lines) */
+        o.pc[7] = v * (3.f * beat * s_hu.red + 4.f * flash);                       /* c.w: the split of the colours */
+    }
+    o.pc[8] = 0.18f + 0.12f * s_hu.dark;                                           /* d.x: the darkness's reach */
+    o.pc[9] = 0.08f + 0.07f * s_hu.red + 0.09f * beat * s_hu.red + 0.04f * s_hu.bleed;   /* d.y: the red's reach */
+    o.pc[10] = (float)fmod(now, 3600.0);                                           /* d.z: time */
+    o.on = o.pc[0] > 0.004f || o.pc[1] > 0.004f || o.pc[3] > 0.004f;
+    return o;
+}
+/* main.cpp dc_rumble_frame (the game's thread): her heart for the pad's large motor, 0..1 - a lub of 100 ms, a softer dub
+ * after it; only in danger, and only while frames of the world are drawn (none for 0.25 s: pause, menus, scenes - 0) */
+extern "C" float dcvk_hurt_rumble(void) {
+    const double now = hurt_now(), pub = s_huPadPub.load(), beat = s_huPadBeat.load();
+    const float amp = s_huPadAmp.load(), per = s_huPadPeriod.load();
+    if (amp <= 0.f || now - pub > 0.25 || per <= 0.f) return 0.f;
+    const float t = (float)fmod(std::max(0.0, now - beat), (double)per);
+    const float gap = std::min(0.27f, 0.42f * per);
+    if (t < 0.10f) return amp;
+    if (t >= gap && t < gap + 0.08f) return amp * 0.6f;
+    return 0.f;
+}
 /* the pipelines (built ahead by the shader preparation screen, dcvk_prepare_all). 1 - built */
 static int bgObjects(void) {
     if (s_bgOk) return s_bgOk > 0;
@@ -3927,6 +4236,12 @@ static int bgObjects(void) {
                  && fx_mkPost(pvs, "shaders\\dc_bloom.frag.spv", 3, s_rpGB, &s_bgBloomAddPipe)
                  && fx_mkPost(pvs, "shaders\\dc_grade.frag.spv", 0, s_rpGC, &s_bgGradePipe)
                  && fx_mkPost(pvs, "shaders\\dc_glow_comp.frag.spv", 4, s_rpGC, &s_bgCompA1Pipe);
+    if (ok) {                                       /* 06.12.2026: the VHS - apart: without it the halo and the colour still work */
+        s_vhsOk = fx_mkPost(pvs, "shaders\\dc_vhs.frag.spv", 0, s_rpGC, &s_bgVhsPipe) ? 1 : -1;
+        if (s_vhsOk < 0) std::fprintf(stderr, "vhs: no shaders\\dc_vhs.frag.spv or its pipeline failed - no VHS filter%c", 10);
+        s_hurtOk = fx_mkPost(pvs, "shaders\\dc_hurt.frag.spv", 0, s_rpGC, &s_bgHurtPipe) ? 1 : -1;   /* 05.12.2026: the wounds */
+        if (s_hurtOk < 0) std::fprintf(stderr, "hurt: no shaders\\dc_hurt.frag.spv or its pipeline failed - no wounds on the screen%c", 10);
+    }
     if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
     if (!ok) { std::fprintf(stderr, "bloom/grade: no shaders\\dc_bloom.frag.spv / dc_grade.frag.spv or a pipeline failed - no halo and no colour presets%c", 10); return 0; }
     s_bgOk = 1;
@@ -4056,6 +4371,84 @@ static void grade_run(int w, int h, int keepMask) {
     p[27] = (float)h > 720.f ? (float)h / 720.f : 1.f;      /* its cell: as on a 720p picture */
     p[28] = keepMask ? 1.f : 0.f;
     bg_pass(s_rpGC, s_fbGC, w, h, s_bgGradePipe, p, sizeof p);
+}
+/* 15.09: this frame is "the previous one" for the next frame's copy (see s_prevImg). 06.12.2026: a function of its own - with
+ * the VHS it is taken before the VHS pass (vhs_frame): the briefing's afterglow and the pause screen copy the frame again and
+ * again, a VHS in the copy would pile up from frame to frame (the colour sliding to the right, the noise growing) */
+static void prev_copy(int w, int h) {
+    if (!s_prevImg || !s_prevOnGpu) return;
+    VkImageMemoryBarrier pb{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+    pb.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    pb.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    pb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT; pb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    pb.image = s_prevImg;
+    pb.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    pb.srcQueueFamilyIndex = pb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &pb);
+    VkImageCopy ic{};
+    ic.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    ic.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    ic.extent = { (uint32_t)w, (uint32_t)h, 1 };
+    vkCmdCopyImage(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   s_prevImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
+    VkImageMemoryBarrier pr = pb;
+    pr.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    pr.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    pr.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; pr.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &pr);
+}
+/* 06.12.2026: THE VHS - after every other pass (the frame's target in TRANSFER_SRC): its copy -> the target, the whole picture,
+ * alpha 1 (the screen). prev - frame A: the copy for the next frame (prev_copy) is taken first, without the VHS */
+static void vhs_run(int w, int h, int prev) {
+    bg_copy(w, h);
+    if (prev) prev_copy(w, h);
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copies have read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    /* the time: the fields of a tape (60 a second, at any frame rate) and seconds, wrapping every hour. 03.12.2026: from the
+     * performance counter - GetTickCount64 moves by 16 ms, and the director's bands moved in steps at 120 Hz. The director
+     * (vhs_direct) - what happens by chance in this frame: the push constants c..h */
+    static LARGE_INTEGER qf = { 0 }, q0 = { 0 };
+    LARGE_INTEGER qn; QueryPerformanceCounter(&qn);
+    if (!qf.QuadPart) { QueryPerformanceFrequency(&qf); q0 = qn; }
+    const double sec = (double)(qn.QuadPart - q0.QuadPart) / (double)qf.QuadPart;
+    const float k = vhs_strength();
+    float p[32] = { (float)w, (float)h, 1.f / (float)(s_bgW > 0 ? s_bgW : w), 1.f / (float)(s_bgH > 0 ? s_bgH : h),
+                    k, (float)h / 480.f, (float)((unsigned long long)(sec * 60.0) % 65536ull), (float)fmod(sec, 3600.0) };
+    vhs_direct(sec, k, vhs_chaos(), vhs_tape(), p + 8);
+    bg_pass(s_rpGC, s_fbGC, w, h, s_bgVhsPipe, p, sizeof p);
+}
+/* 05.12.2026: THE WOUNDS ON THE SCREEN - after the colour (grade_run) or the main pass, before SSAO (the frame's target in
+ * TRANSFER_SRC): the copy -> the target, only on 3D. keepMask - as grade_run's; copy - 0 when the copy already holds this frame
+ * (the halo alone took it and nothing has changed the target since); veil - the game's fade over the world (hurt_veil) */
+static float hurt_veil(int h) {
+    float f = 1.f;
+    for (int q = 0; q < s_veilN; q++)
+        if (s_veil[q].y1 - s_veil[q].y0 >= 0.9f * (float)h) f *= s_veil[q].mul * (1.f - s_veil[q].sub);
+    return f;
+}
+static void hurt_run(int w, int h, int keepMask, int copy, const HurtOut& u, float veil) {
+    if (copy) bg_copy(w, h);
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copy has read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    float p[16] = { (float)w, (float)h, 1.f / (float)(s_bgW > 0 ? s_bgW : w), 1.f / (float)(s_bgH > 0 ? s_bgH : h) };
+    for (int i = 0; i < 12; i++) p[4 + i] = u.pc[i];
+    for (int i : { 4, 5, 7, 8, 9, 10, 11 }) p[i] *= veil;   /* the levels (b.xyw, c) dim with the fade; the beat and reaches stay */
+    p[15] = keepMask ? 1.f : 0.f;
+    bg_pass(s_rpGC, s_fbGC, w, h, s_bgHurtPipe, p, sizeof p);
 }
 
 /* ===== ОБЪЁМНЫЙ СВЕТ У ЛАМП (27.09.2026) =================================================================================
@@ -8341,6 +8734,34 @@ static int dc_copyflat_now(void) {
     int scr = ram ? ram[0xB7878] : 3;
     return (scr != 3 && scr != 8) ? 1 : 0;
 }
+/* 06.12.2026 (player: "the first cutscene at the start of the game - where Regina reads the message - flickers all the time"):
+ * THE FRAME COPY HOLDS. The terminal of the briefing (screen byte 1) lays a half-transparent copy of the last frame over each
+ * new one (the screen's afterglow, s_prevImg), and that copy is what makes its frames "a screen with a 3D bust" (copyflat: 4:3
+ * whole, the bust stretched back, no effects, no frames between the ticks) rather than "the world" (16:9, the halo,
+ * sharpening, colour, frames B). A frame with the bust and without the copy flipped all of it for one frame and back - the
+ * picture jumped between the two looks. 07.12.2026 (player: "the briefing still twitches"): 6 frames were not enough - a
+ * copy seen on a screen outside the world (byte not 3/8) now holds for the whole stay on that screen; another screen or the
+ * world ends it at once. DC_COPY_HOLD=0 - as before the hold, DC_COPY_HOLD=<n> - n frames after the last copy.
+ * 1 - this frame is a copy frame only by the hold */
+static int s_copyHoldN = 0, s_copyHoldScr = -1;
+static int s_scrRender = 3;                         /* the game's screen byte at this render (copy_hold_apply) */
+static int copy_hold_apply(void) {
+    static int on = -1;                             /* 0 - off, 1 - the whole stay on the screen, > 1 - so many frames */
+    if (on < 0) { const char* e = ::getenv("DC_COPY_HOLD"); on = (e && *e) ? (*e == '0' ? 0 : (atoi(e) > 1 ? atoi(e) : 1)) : 1; }
+    const uint8_t* ram = memory_get_ram_ptr();
+    const int scr = ram ? ram[0xB7878] : 3;
+    s_scrRender = scr;
+    if (!on || scr == 3 || scr == 8) { s_copyHoldN = 0; return 0; }
+    if (s_frameCopy) { s_copyHoldN = (on > 1) ? on : 0x7fffffff; s_copyHoldScr = scr; return 0; }
+    if (s_copyHoldN <= 0 || scr != s_copyHoldScr) { s_copyHoldN = 0; return 0; }
+    if (on > 1) s_copyHoldN--;
+    s_frameCopy = 1;
+    static long n = 0;
+    if (++n <= 20 || (n & 1023) == 0)
+        std::fprintf(stderr, "raster: a frame without the frame copy on screen %d counted as one (the copy held, #%ld) - DC_COPY_HOLD=0 off%c",
+                     scr, n, 10);
+    return 1;
+}
 static int dc_flat_screen_hint(void) {
     /* 21.09: DC_SQZ_FORCE_HINT=0/1 — проверка отложенного сжатия: догадка заведомо неверна на каждом кадре, картинка
      * обязана выйти той же (решает dcvk_render); только для замера */
@@ -10020,6 +10441,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         const int sq_en = sq_env && dc_ui43_squeeze();   /* 15.09: только режим 1 соотношения (меню SCREEN) */
         /* content only - see dc_flat_screen_hint (the title menu carries the
          * world's screen byte) */
+        const int copyHeld = copy_hold_apply();                           /* 06.12.2026: before everything that reads s_frameCopy */
         const int copyflat = dc_copyflat_now();                           /* 14.09: копия кадра вне мира */
         int flat = sq_en && (!had3d || copyflat) && dispW >= 64 && dc_game_loaded();   /* BIOS: frame is 4:3 already */
         /* полосы — только на прежнем пути сжатия; с пилларбоксом кадра бока
@@ -10127,6 +10549,20 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                              had3d, copyflat, flat, (s_prev_copyflat || s_prev_no3d) ? 1 : 0, s_pb_frame, pb_run, scrpb,
                              ncand, flipped, (int)s_draws.size(), 10);
         }
+        {   /* 06.12.2026: how frames outside the world are taken - each change into the log (the first 120): a screen that
+             * flickers shows here as a row of changes frame after frame */
+            static int lastK = -1; static long nK = 0;
+            const int scrk = s_scrRender;
+            const int kind = (scrk == 3) ? -1 : (had3d | (s_frameCopy << 1) | (copyHeld << 2) | (flat << 3) | (s_pb_frame << 4) | (scrk << 8));
+            if (kind != lastK) {
+                if (kind >= 0 && nK < 120) {
+                    nK++;
+                    std::fprintf(stderr, "raster: screen %d frame: 3D %d copy %d%s flat %d whole-4:3 %d draws %d%c", scrk, had3d,
+                                 s_frameCopy, copyHeld ? " (held)" : "", flat, s_pb_frame, (int)s_draws.size(), 10);
+                }
+                lastK = kind;
+            }
+        }
         s_prev_no3d = !had3d; s_prev_no3d_pub = s_prev_no3d;
         s_prev_copyflat = copyflat;
         s_flat_frame = flat;
@@ -10191,6 +10627,11 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 02.12.2026: the halo around bright lights and the colour of the picture - frames of the world, as the glow (bg_*) */
     const int bloomFrame = fxWorld && bloom_wanted() && fxEnsure() && bgEnsure();
     const int gradeFrame = fxWorld && grade_wanted() && fxEnsure() && bgEnsure();
+    /* 06.12.2026: the VHS - every frame (the world, the menus, the 2D screens), not in the original look (O) */
+    const int vhsFrame = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();
+    /* 05.12.2026: the wounds on the screen - frames of the world, as the colour; the director in each of them (the pad's beat) */
+    const HurtOut hurtA = fxWorld ? hurt_direct(hurt_now()) : HurtOut{};
+    const int hurtFrame = fxWorld && hurtA.on && hurt_wanted() && fxEnsure() && bgEnsure() && s_hurtOk > 0;
     s_haloA.ok = 0;                                  /* 04.12.2026: this frame's halo - after its blur (fx_glow_post) */
     /* 25.09 ночь: блики материалов — кадр мира, материалы включены (dc_raster.frag «БЛИКИ МАТЕРИАЛОВ») */
     const int specFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_SP_ON] > 0.5f;
@@ -10201,7 +10642,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int aaMode = aa_frame(msN, ppWorld, w, h);
     s_ppAAFrame = aaMode != 0;
     const int casFrame = cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too */
-    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame;   /* 02.12.2026: they read it too */
+    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame || hurtFrame;   /* 02.12.2026: they read it too */
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
         /* 29.09 поздно: rfc.x/.y (были не заняты) — время и сила мигания текстуры, выделенной в приложении («Найти в игре»,
@@ -11294,16 +11735,18 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: цвет - TRANSFER_SRC, глубина - DEPTH_STENCIL_ATTACHMENT */
     pp_ts(1);
-    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
+    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame || hurtFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame || hurtFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
     if (bloomFrame || gradeFrame) {                  /* 02.12.2026: halo and colour - from a copy of the frame, while the mask is there */
         bg_copy(w, h);
         if (bloomFrame) bloom_run(w, h, glowFrame);
-        if (gradeFrame) grade_run(w, h, aoFrame || volFrame);
+        if (gradeFrame) grade_run(w, h, aoFrame || volFrame || hurtFrame);   /* 05.12.2026: the wounds read the mask too */
     }
     pp_ts(13);
-    if (glowFrame || volFrame || bloomFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
+    if (glowFrame || volFrame || bloomFrame || hurtFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
     else s_veilN = 0;
+    /* 05.12.2026: the wounds on the screen - after the colour, under the game's fade; the copy is fresh if the halo alone took it */
+    if (hurtFrame) hurt_run(w, h, aoFrame || volFrame, !bloomFrame || gradeFrame, hurtA, hurt_veil(h));
     if (!aoFrame) { pp_ts(10); pp_ts(11); pp_ts(12); }   /* 09.10 (2): метки SSAO есть в каждом кадре (DC_VK_STAGES) */
     if (aoFrame) {                                   /* 25.09: затенение углов — по готовому кадру */
         int doxa = 0, doya = 0; gpu_get_draw_offset(&doxa, &doya);
@@ -11320,7 +11763,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     }
     if (glowFrame || bloomFrame || (reflFrame && fxDbg == 2))                    /* 25.09 вечер: свечение — после SSAO */
         fx_glow_post(w, h, glowFrame, bloomFrame, fxDbg, bloomFrame && !aoFrame && !volFrame);   /* 02.12.2026: the mask - to 1 */
-    if (bloomFrame && !glowFrame && !fxDbg) s_haloA = { 1, w, h, s_fxView[FXI_G1] };   /* 04.12.2026: for the frames B */
+    if (bloomFrame && !glowFrame && !fxDbg) s_haloA = { 1, w, h, s_fxGen };   /* 04.12.2026: for the frames B */
     if (volFrame) {                                  /* 27.09: объёмный свет у ламп и пыль — после SSAO и свечения */
         int doxv = 0, doyv = 0; gpu_get_draw_offset(&doxv, &doyv);
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
@@ -11328,6 +11771,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                                g_pt_proj_h * dc_ws_sq() };
         vol_run(w, h, viewV, wpV, warpA ? wpcA : nullptr);   /* 10.10: DC_HZ - точки ламп в вид кадра с поправкой */
     }
+    if (vhsFrame) vhs_run(w, h, 1);                  /* 06.12.2026: the VHS - the last; the copy for the next frame before it */
     pp_ts(2);
 
     /* 09.10: в общую с D3D11 текстуру (+ строки яркости) или, как было, кадр целиком в память процессора */
@@ -11340,30 +11784,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                                s_rbBuf, 1, &out);
     }
     pp_ts(6);                                               /* 09.10: после чтения кадра в память (DC_VK_STAGES) */
-    /* 15.09: этот кадр — «прошлый» для копии кадра следующего (см. s_prevImg) */
-    if (s_prevImg && s_prevOnGpu) {
-        VkImageMemoryBarrier pb{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-        pb.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        pb.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        pb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT; pb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        pb.image = s_prevImg;
-        pb.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        pb.srcQueueFamilyIndex = pb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &pb);
-        VkImageCopy ic{};
-        ic.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        ic.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        ic.extent = { (uint32_t)w, (uint32_t)h, 1 };
-        vkCmdCopyImage(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       s_prevImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
-        VkImageMemoryBarrier pr = pb;
-        pr.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        pr.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        pr.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; pr.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &pr);
-    }
+    /* 15.09: этот кадр — «прошлый» для копии кадра следующего (см. s_prevImg). 06.12.2026: with the VHS - before it (vhs_run) */
+    if (!vhsFrame) prev_copy(w, h);
     int vcopy = 0;                                          /* 25.10: вершины кадра - в копию для потока показа */
     if (s_wsCopyOn && s_nverts > 0 && ws_copy_ready()) {
         const VkBufferCopy cv{ 0, 0, (VkDeviceSize)s_nverts * VERT_FLOATS * sizeof(float) };
@@ -12690,7 +13112,10 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int casB = cas_frame(ppWorldB, w, h);   /* 30.11.2026: sharpening (CAS) - as in frame A */
     const int bloomB = !dc_orig_nogfx() && bloom_wanted() && fxEnsure() && bgEnsure();   /* 02.12.2026: as in frame A */
     const int gradeB = !dc_orig_nogfx() && grade_wanted() && fxEnsure() && bgEnsure();
-    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB;
+    const int vhsB = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();   /* 06.12.2026: as in frame A */
+    const HurtOut hurtBu = !dc_orig_nogfx() ? hurt_direct(hurt_now()) : HurtOut{};   /* 05.12.2026: the wounds, as in frame A */
+    const int hurtB = hurtBu.on && hurt_wanted() && fxEnsure() && bgEnsure() && s_hurtOk > 0;
+    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB || hurtB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
     VkPipeline* const P  = (msN > 1) ? s_pipesMS : raster_pipes_1x();   /* 30.10.2026: без вспышки - набор без её рельефа */
@@ -12795,18 +13220,19 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: как в кадре A */
     pp_ts(1);
-    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB);   /* 30.11.2026: sharpening (CAS), as in frame A */
+    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB || hurtB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB || hurtB);   /* 30.11.2026: sharpening (CAS), as in frame A */
     /* 04.12.2026: the halo alone - frame A's (s_haloA), no copy, bright pass and blur of its own */
     const int haloB = bloomB && !glowB && !fxDbgB && halo_reuse_on() && s_haloA.ok && s_haloA.w == w && s_haloA.h == h &&
-                      s_haloA.g1 == s_fxView[FXI_G1];
+                      s_haloA.gen == s_fxGen;
     if ((bloomB && !haloB) || gradeB) {              /* 02.12.2026: halo and colour, as in frame A */
         bg_copy(w, h);
         if (bloomB && !haloB) bloom_run(w, h, glowB);
-        if (gradeB) grade_run(w, h, aoFrameB || volB);
+        if (gradeB) grade_run(w, h, aoFrameB || volB || hurtB);
     }
     pp_ts(13);
     if (glowB || volB || bloomB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
+    if (hurtB) hurt_run(w, h, aoFrameB || volB, !(bloomB && !haloB) || gradeB, hurtBu, hurt_veil(h));   /* 05.12.2026: as in frame A */
     if (aoFrameB) {                                  /* 25.09: затенение углов кадра B — проекция снимка */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
@@ -12822,6 +13248,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         const float wpV[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         vol_run(w, h, viewV, wpV, wpc);
     }
+    if (vhsB) vhs_run(w, h, 0);                      /* 06.12.2026: the VHS - the last, as in frame A */
     pp_ts(2);
     const bool shFrameB = dx_record(w, h);                  /* 09.10: кадр B — тоже в общую с D3D11 текстуру */
     if (!shFrameB) {

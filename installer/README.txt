@@ -69,6 +69,20 @@ PROBLEMS
 
 Quicksave: F10 save, F9 or Del load, PageUp / PageDown slot (50 slots,
 data\quicksaves). To change the keys: MODERN OPTIONS > CONTROLS.
+Hard Mode: MODERN OPTIONS > GAME > Hard Mode. Regina takes more damage
+and bleeds faster, the dinosaurs need more hits, Med Paks heal less, and
+there are no quicksaves - only the save rooms of the game. How much, in
+data\dc_user.cfg (1 - that rule off): hard.taken (1.5), hard.bleed (2),
+hard.dinohp (1.6 times the hits), hard.heal (0.7 of a Med Pak),
+hard.haste (4 - a raptor stamping before a strike decides 4x faster).
+What the dinosaurs and the game do, for a report: put
+DinoCrisisME_aitrace.bat (Releases) next to DinoCrisisME.exe, fight a
+few raptors, pick up some rounds, let a raptor chase Regina through a
+door, and send the log (what to do is written in the bat).
+For a mode of chance (random creatures, rounds and Med Paks) that is
+being prepared: DinoCrisisME_randtrace.bat (Releases) next to
+DinoCrisisME.exe, walk through some rooms, pick up a few things, use a
+Med Pak, and send the log (what to do is written in the bat).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).
@@ -92,6 +106,19 @@ and flashes (Halo Around Bright Lights, 0% - off), the colour of the
 3D picture as the game has it or as a film (Colour Preset: Cinematic,
 Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
 interface and text stay as they are.
+VHS Filter (there too): the whole picture as a videotape on an old TV -
+colour that bleeds, tape noise, lines that waver in irregular waves
+(0% - off). At random moments: tracking bands, jumps and rolls of the
+picture, snow, a clogged head, a crease, a turn of the hue, a dip of the
+brightness. VHS Chaos - how often and how wildly (0% - never); VHS Tape -
+Fresh Tape, Rental Copy, Worn Tape, Copy of a Copy.
+Low Health (there too): as Regina weakens, the edges of the picture
+darken and a red mask at the edges beats with her heart - faster as she
+nears death; a blow flashes red. Low Health Effect (100%, 0% - off),
+Low Health Style - Remake (veins, colour draining away, the edges
+smearing on each beat) or Classic (the darkness and the red pulse);
+Heartbeat Vibration - in danger the pad beats with her heart. The
+interface and text stay as they are; nothing in scenes and menus.
 Close up (there too): Smooth Outlines - slanted lines, letters and
 outlines of the textures and screens become slopes, not steps;
 Close-Up Detail - a fine grain of the material on surfaces near the

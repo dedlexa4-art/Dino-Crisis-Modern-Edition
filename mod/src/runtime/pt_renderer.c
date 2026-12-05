@@ -20322,6 +20322,165 @@ static void ig_build_begin(void) {
     for (int i = 0; i < s_ig_n; i++) { s_ig[i].live = 0; s_ig[i].nvis = 0; s_ig[i].cams = 0; s_ig[i].counted = 1; }
     s_ig_sig = 0;
 }
+/* ===== 03.12.2026, THE TRACE FOR A MODE OF CHANCE (player: "a mode of chance: random enemies, rounds and Med Paks; put into
+ * the log what it takes"). DC_RAND_TRACE=1 (DinoCrisisME_randtrace.bat), lines "randtrace:"; nothing of the game is changed.
+ * This is the side of the script; memory.c (rand_trace_tick) has the side of the living game. While a room is assembled
+ * (dc_room_script_build walks its initialization and the routines of its shots with the flags as they are):
+ *  (1) every command "create an item" (0x28 of kind 4, 44 bytes, the same one ig_note keeps) is kept: where it lies in the
+ *      script, in which routine, the item's kind (+28), the number of its flag of "taken" (bank 7, +32), the slot (+34), the
+ *      model (+36), its zone (+4..+19), the word "in a cabinet" (+40) and all its 44 bytes - the bytes +20..+27, +30, +31,
+ *      +35 are not known yet (the amount of rounds may be there). The set of the room goes to the log after a build
+ *      that found it, once for each state of its flags;
+ *  (2) the place of every command the walk went through (up to 4096) is kept: when a creature appears, memory.c asks which
+ *      of them hold its position (dc_rt_where) - that command is the one that puts it there; and the first build of each room
+ *      writes the walk itself (op and its two next bytes, "@" place), the routine of each shot after its "|". */
+#define RT_ITEMS 48
+#define RT_OPS   4096
+static int      s_rt_rec = 0;
+static uint32_t s_rt_item_pc[RT_ITEMS]; static int8_t s_rt_item_shot[RT_ITEMS]; static int s_rt_nitem = 0;
+static uint32_t s_rt_op_pc[RT_OPS];     static int8_t s_rt_op_shot[RT_OPS];     static int s_rt_nop = 0;
+static uint32_t s_rt_sig = 0;                       /* ss_room_sig of the build the sets are of */
+static int rt_env(void) { static int v = -1; if (v < 0) { const char *e = getenv("DC_RAND_TRACE"); v = (e && *e == '1') ? 1 : 0; } return v; }
+static void rt_build_begin(void) {
+    if (!rt_env()) return;
+    s_rt_rec = 1; s_rt_nitem = 0; s_rt_nop = 0; s_rt_sig = 0;
+}
+static void rt_op(uint32_t pc) {
+    if (!s_rt_rec || s_rt_nop >= RT_OPS) return;
+    s_rt_op_pc[s_rt_nop] = pc; s_rt_op_shot[s_rt_nop] = (int8_t)(s_ig_cam < 0 ? -1 : s_ig_cam > 126 ? 126 : s_ig_cam); s_rt_nop++;
+}
+static void rt_item(uint32_t pc) {
+    if (!s_rt_rec || pc + 44u > 0x200000u) return;
+    for (int i = 0; i < s_rt_nitem; i++) if (s_rt_item_pc[i] == pc) return;
+    if (s_rt_nitem >= RT_ITEMS) return;
+    s_rt_item_pc[s_rt_nitem] = pc; s_rt_item_shot[s_rt_nitem] = (int8_t)(s_ig_cam < 0 ? -1 : s_ig_cam > 126 ? 126 : s_ig_cam);
+    s_rt_nitem++;
+}
+static const char *rt_shot(int8_t s, char *b, size_t n) { if (s < 0) snprintf(b, n, "init"); else snprintf(b, n, "shot %d", s); return b; }
+static int rt_item_line(const uint8_t *ram, int i, char *o, int cap) {
+    const uint32_t pc = s_rt_item_pc[i];
+    char sh[16]; int n = 0;
+    const int flag = rrm_u16(ram, pc + 32u);
+    const int16_t x0 = rrm_s16(ram, pc + 4u), z0 = rrm_s16(ram, pc + 6u), x2 = rrm_s16(ram, pc + 12u), z2 = rrm_s16(ram, pc + 14u);
+    n += snprintf(o + n, (size_t)(cap - n), "script %06X (%s): kind %02X, flag 7/%d %s, slot %d, model %06X, at (%d,%d), cabinet %u; "
+                  "bytes", pc, rt_shot(s_rt_item_shot[i], sh, sizeof sh), rrm_u16(ram, pc + 28u), flag,
+                  flag ? (rb_flag(ram, 7, flag) ? "UP (taken)" : "down (here)") : "none", ram[pc + 34u],
+                  rrm_u32(ram, pc + 36u) & 0x1FFFFFu, x2 + (x0 - x2) / 2, z2 + (z0 - z2) / 2, rrm_u32(ram, pc + 40u));
+    for (uint32_t b = 0; b < 44u && n < cap - 4; b++) n += snprintf(o + n, (size_t)(cap - n), "%s%02X", (b & 3) ? "" : " ", ram[pc + b]);
+    return n;
+}
+static void rt_build_end(const uint8_t *ram) {
+    extern const char *dc_room_name(int room);
+    if (!s_rt_rec) return;
+    s_rt_rec = 0;
+    s_rt_sig = ss_room_sig(ram);
+    const int room = dc_room_current();
+    const char *rn = room >= 0 ? dc_room_name(room) : "-";
+    {   /* the items: once for each state of the room's flags of "taken" */
+        static uint32_t said[256]; static int nsaid = 0;
+        uint32_t h = 2166136261u ^ (uint32_t)(room + 7);
+        for (int i = 0; i < s_rt_nitem; i++) {
+            const int flag = rrm_u16(ram, s_rt_item_pc[i] + 32u);
+            h = (h ^ s_rt_item_pc[i]) * 16777619u;
+            h = (h ^ (uint32_t)(flag ? rb_flag(ram, 7, flag) : 2)) * 16777619u;
+        }
+        int had = 0;
+        for (int i = 0; i < nsaid; i++) if (said[i] == h) had = 1;
+        if (!had) {
+            if (nsaid < 256) said[nsaid++] = h;
+            fprintf(stderr, "randtrace: room %s - the script creates %d item(s)%s%c", rn, s_rt_nitem,
+                    s_rt_nitem ? ":" : " (none on the walk with the flags as they are)", 10);
+            for (int i = 0; i < s_rt_nitem; i++) {
+                char line[600];
+                rt_item_line(ram, i, line, (int)sizeof line);
+                fprintf(stderr, "randtrace:   item %d: %s%c", i, line, 10);
+            }
+        }
+    }
+    {   /* the walk itself, the first build of each room */
+        static int done[512];
+        if (room >= 0 && room < 512 && !done[room]) {
+            done[room] = 1;
+            char line[1000]; int n = 0, part = 1, shot = -2;
+            for (int i = 0; i < s_rt_nop; i++) {
+                const uint32_t pc = s_rt_op_pc[i];
+                if (s_rt_op_shot[i] != shot) {
+                    shot = s_rt_op_shot[i];
+                    char sh[16];
+                    n += snprintf(line + n, sizeof line - (size_t)n, " |%s:", rt_shot((int8_t)shot, sh, sizeof sh));
+                }
+                n += snprintf(line + n, sizeof line - (size_t)n, " %02X.%02X.%02X@%06X", ram[pc], ram[pc + 1u], ram[pc + 2u], pc);
+                if (n > 880 || i == s_rt_nop - 1) {
+                    fprintf(stderr, "randtrace: walk of %s [%d]:%s%c", rn, part++, line, 10);
+                    n = 0; line[0] = 0;
+                }
+            }
+            if (!s_rt_nop) fprintf(stderr, "randtrace: walk of %s - no command walked%c", rn, 10);
+        }
+    }
+}
+/* a flag of the game, read without the walk noting it (memory.c) */
+int dc_rt_flag(int bank, int bit) {
+    const uint8_t *ram = memory_get_ram_ptr();
+    if (!ram) return 0;
+    const int rec = s_flagq_rec;
+    s_flagq_rec = 0;
+    const int v = rb_flag(ram, bank, bit);
+    s_flagq_rec = rec;
+    return v;
+}
+/* the item of the room whose flag of "taken" is 7/flag, as a line; 0 - none */
+int dc_rt_item_of_flag(int flag, char *o, int cap) {
+    const uint8_t *ram = memory_get_ram_ptr();
+    if (!ram || !flag || !s_rt_sig || ss_room_sig(ram) != s_rt_sig) return 0;
+    for (int i = 0; i < s_rt_nitem; i++)
+        if (rrm_u16(ram, s_rt_item_pc[i] + 32u) == flag) { rt_item_line(ram, i, o, cap); return 1; }
+    return 0;
+}
+/* which of the commands of the last walk hold (x, z) - each with its bytes, " || " between them; then, if none does, the
+ * room block (0x100000..) is searched for x and z as neighbours (x,z or x,y,z), up to 4 places with their bytes */
+int dc_rt_where(int x, int y, int z, char *o, int cap) {
+    const uint8_t *ram = memory_get_ram_ptr();
+    int n = 0, hits = 0;
+    o[0] = 0;
+    if (!ram) return 0;
+    const int fresh = s_rt_sig && ss_room_sig(ram) == s_rt_sig;
+    for (int i = 0; fresh && i < s_rt_nop && n < cap - 200; i++) {
+        const uint32_t pc = s_rt_op_pc[i];
+        uint32_t end = pc + 64u;
+        for (int j = 0; j < s_rt_nop; j++) if (s_rt_op_pc[j] > pc && s_rt_op_pc[j] < end) end = s_rt_op_pc[j];
+        if (end > 0x200000u) continue;
+        int ox = -1, oz = -1, oy = -1;
+        for (uint32_t a = pc + 2u; a + 2u <= end; a += 2u) {
+            const int v = rrm_s16(ram, a);
+            if (ox < 0 && v == x) ox = (int)(a - pc);
+            else if (oz < 0 && v == z) oz = (int)(a - pc);
+        }
+        if (ox < 0 || oz < 0) continue;
+        for (uint32_t a = pc + 2u; a + 2u <= end; a += 2u)
+            if (rrm_s16(ram, a) == y && (int)(a - pc) != ox && (int)(a - pc) != oz) { oy = (int)(a - pc); break; }
+        char sh[16];
+        n += snprintf(o + n, (size_t)(cap - n), "%sscript %06X (%s) op %02X, x at +%d, z at +%d, y %s%d:", hits ? " || " : "", pc,
+                      rt_shot(s_rt_op_shot[i], sh, sizeof sh), ram[pc], ox, oz, oy >= 0 ? "at +" : "not in it ", oy >= 0 ? oy : y);
+        for (uint32_t a = pc; a < end && n < cap - 4; a++) n += snprintf(o + n, (size_t)(cap - n), "%s%02X", ((a - pc) & 3) ? "" : " ", ram[a]);
+        hits++;
+    }
+    if (hits) return hits;
+    if (!fresh) n += snprintf(o + n, (size_t)(cap - n), "(no walk of this room's script kept) ");
+    n += snprintf(o + n, (size_t)(cap - n), "no command of the walk holds it; in the room block:");
+    for (uint32_t a = 0x100000u; a + 8u < 0x1F0000u && hits < 4 && n < cap - 160; a += 2u) {
+        if (rrm_s16(ram, a) != x) continue;
+        int k;
+        if (rrm_s16(ram, a + 2u) == z) k = 2; else if (rrm_s16(ram, a + 4u) == z) k = 4; else continue;
+        const uint32_t from = a >= 0x100010u ? a - 16u : 0x100000u;
+        n += snprintf(o + n, (size_t)(cap - n), " [%06X x,%sz from %06X:", a, k == 4 ? "y," : "", from);
+        for (uint32_t b = from; b < a + 24u && n < cap - 4; b++) n += snprintf(o + n, (size_t)(cap - n), "%s%02X", ((b - from) & 3) ? "" : " ", ram[b]);
+        n += snprintf(o + n, (size_t)(cap - n), "]");
+        hits++;
+    }
+    if (!hits) snprintf(o + n, (size_t)(cap - n), " nowhere");
+    return 0;
+}
 /* конец проигрыша одной подпрограммы: предмет, созданный в ней и не спрятанный ею же после создания, - виден */
 static void ig_run_end(void) {
     for (int i = 0; i < s_ig_n; i++)
@@ -20336,6 +20495,7 @@ static void ig_slot_cmd(int slot, int on) {
 /* команда 0x28 вида 4 по адресу pc (44 б): A = pc + 4 - зона: четырёхугольник +0..15, +24 вид предмета, +28 номер флага взятия,
  * +30 слот таблицы, +32 модель, +36 не 0 - предмет в шкафу (hidden); место - середина p2..p0, y 0 (func_800574E0) */
 static void ig_note(const uint8_t *ram, uint32_t pc) {
+    rt_item(pc);                                  /* 03.12.2026: the trace for a mode of chance (rt_*) */
     if (pc + 44u > 0x200000u) return;
     const uint32_t A = pc + 4u;
     const uint16_t kind = rrm_u16(ram, A + 24u), flag = rrm_u16(ram, A + 28u);
@@ -20473,6 +20633,7 @@ static void rb_run(const uint8_t *ram, uint32_t base, int idx, int depth)
     int cond = 0, steps = 0;
     while (pc + 4u < 0x200000u && steps++ < 8000) {
         if (rb_seen(pc)) return;
+        rt_op(pc);                                         /* 03.12.2026: the trace for a mode of chance (rt_*) */
         uint8_t op = ram[pc];
         if (op == 0x04 || op == 0x10) return;                 /* return / end */
         if (op == 0x0F || op == 0x01) {                        /* call / fork */
@@ -21418,6 +21579,7 @@ void dc_room_script_build(void)
     char ph_act[256], ph_alt[256], ph_nav[256];
     rp_classify(ram, cams, ncam, phase, ph_act, ph_alt, ph_nav, (int)sizeof ph_act);
     s_ig_rec = 1; ig_run_next(-1);                /* 19.10: команды «создать предмет» этого прохода (ig_note) */
+    rt_build_begin();                             /* 03.12.2026: the trace for a mode of chance (rt_*) */
     rb_run(ram, scr, 0, 0);                       /* room init */
     for (uint32_t c = 0; c < ncam; c++) {
         uint32_t rec = cams + 4u + c * 68u;
@@ -21431,6 +21593,7 @@ void dc_room_script_build(void)
     }
     s_flagq_rec = 0;
     s_ig_rec = 0; ig_build_end(ram);
+    rt_build_end(ram);
     s_build_flagsig = rp_statesig(ram);
     for (int i = 0; i < s_flagq_n; i++) s_flagq_val[i] = (uint8_t)rb_flag(ram, (s_flagq[i] >> 8) & 0xFF, s_flagq[i] & 0xFF);   /* 21.09: для замера */
     s_build_phase_was = rp_phase(ram);
