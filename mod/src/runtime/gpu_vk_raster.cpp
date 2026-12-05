@@ -4094,6 +4094,138 @@ static void vhs_direct(double now, float k, float chaos, int tape, float *o) {
     }
     o[22] = s_vtHs[tape];                                       /* h.z */
 }
+/* ===== 05.12.2026: WOUNDS ON THE SCREEN (player: "at low health - darker edges and a red mask that pulses at the edges; or as
+ * you see fit, in the style of the Resident Evil remakes") ================================================================
+ * hurt_direct turns her state into the levels of the frame once a frame, hurt_run draws them (dc_hurt.frag): after the colour
+ * (grade_run), before SSAO, the glow and the haze, from a copy of the frame (bg_copy), only on 3D - the interface, text and 2D
+ * screens stay as they are; only frames of the world, not in the original look (O), not in scenes (memory.c dc_hurt_state).
+ *  * the edges darken from 60 % of her HP down (hurt.from in dc_user.cfg), the most at 15 %;
+ *  * a red mask at the edges from 45 % down (hurt.red), the most at 10 %, swelling with each beat of her heart: lub-dub, 66
+ *    beats a minute where the wounds begin, up to 140 near death;
+ *  * a blow flashes red from the edges - lightly at full health, hard when she is weak; bleeding keeps a faint red beat at
+ *    the edges at any health, and her heart beats faster;
+ *  * Remake (gfx.hurt_style 1, the default): veins at the edges too, the colour draining from the picture, the edges
+ *    smearing towards the middle with their colours split on each beat. Classic (0): the darkness, the red and the flash.
+ * Healing takes it away within a second or two, a blow brings it at once. The game's own fades (full-screen veils,
+ * veil_collect) dim it as they dim the picture, so it never glows on a black screen.
+ * GRAPHICS > Experimental > Low Health: Low Health Effect (gfx.hurt 0..1, 1; DC_HURT wins), Low Health Style (gfx.hurt_style;
+ * DC_HURT_STYLE), Heartbeat Vibration (gfx.hurt_pad; DC_HURT_PAD): in danger the pad beats with her heart (main.cpp
+ * dc_rumble_frame asks dcvk_hurt_rumble; Vibration Strength scales it). Tests: DC_HURT_TEST=<0..1> - her share of HP,
+ * DC_HURT_TEST_BLOW=<s> - a blow every so many seconds */
+static VkPipeline s_bgHurtPipe = VK_NULL_HANDLE;
+static int        s_hurtOk = 0;                     /* 1 - built, -1 - not */
+static float hurt_strength(void) { static float env = -2.f; return env_or_cfg(&env, "DC_HURT", "gfx.hurt", 1.f, 0.f, 1.f); }
+static int hurt_style(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_HURT_STYLE", "gfx.hurt_style", 1.f, 0.f, 1.f) + 0.5f); }
+static float hurt_pad(void) { static float env = -2.f; return env_or_cfg(&env, "DC_HURT_PAD", "gfx.hurt_pad", 1.f, 0.f, 1.f); }
+static int hurt_wanted(void) { return s_bgOk >= 0 && s_hurtOk >= 0 && hurt_strength() > 0.001f; }
+extern "C" int dc_hurt_state(int* hp, int* hpmax, unsigned* blows, int* blow, unsigned* ticks);   /* memory.c */
+static double hurt_now(void) {                      /* seconds of the performance counter; the pad's thread asks it too */
+    static LARGE_INTEGER qf = { 0 };
+    if (!qf.QuadPart) QueryPerformanceFrequency(&qf);
+    LARGE_INTEGER q; QueryPerformanceCounter(&q);
+    return (double)q.QuadPart / (double)qf.QuadPart;
+}
+static float hu_step(float a, float b, float x) {   /* smoothstep from a to b (a > b - it falls) */
+    float t = (x - a) / (b - a);
+    t = t < 0.f ? 0.f : t > 1.f ? 1.f : t;
+    return t * t * (3.f - 2.f * t);
+}
+static float hu_ease(float cur, float to, float dt, float up, float down) {   /* towards `to` with the time constant up / down */
+    return cur + (to - cur) * (1.f - expf(-dt / (to > cur ? up : down)));
+}
+/* one beat, t seconds after its lub: the lub and a softer dub after it, each rising in about 70 ms and dying away (x e^(1-x)),
+ * so the red swells and fades as a pulse does, not as a lamp blinks; the last beat's tail goes on into the next one */
+static float hurt_beat_shape(float t, float period) {
+    const float gap = std::min(0.27f, 0.42f * period);
+    auto bump = [](float x) { return x > 0.f ? x * expf(1.f - x) : 0.f; };
+    auto one = [&](float u) { return bump(u / 0.07f) + 0.55f * bump((u - gap) / 0.06f); };
+    return std::min(1.f, one(t) + one(t + period));
+}
+struct HurtOut { float pc[12]; int on; };          /* dc_hurt.frag's b, c, d (d.w - hurt_run); on - something to draw */
+static struct {
+    double t = -1.0, beat = 0.0;                    /* the last update (s); the heart's phase (beats) */
+    float vis = 0.f, dark = 0.f, red = 0.f, dng = 0.f, bleed = 0.f;
+    unsigned blows = 0, ticks = 0;
+    int seen = 0;
+    double blowT = -100.0, tickT = -100.0, testT = -100.0;
+    float blowK = 0.f;
+} s_hu;
+static std::atomic<double> s_huPadBeat{ -100.0 }, s_huPadPub{ -100.0 };   /* the beat for the pad (dcvk_hurt_rumble) */
+static std::atomic<float>  s_huPadPeriod{ 1.f }, s_huPadAmp{ 0.f };
+/* once a frame of the world (A and B, under the raster's lock): the levels of the wounds, and the beat for the pad */
+static HurtOut hurt_direct(double now) {
+    HurtOut o{};
+    int hp = 0, hpmax = 0, blow = 0;
+    unsigned blows = 0, ticks = 0;
+    const int world = dc_hurt_state(&hp, &hpmax, &blows, &blow, &ticks);
+    static float tf = -2.f, tb = -2.f;
+    const float testF = env_num(&tf, "DC_HURT_TEST", -1.f), testB = env_num(&tb, "DC_HURT_TEST_BLOW", 0.f);
+    float f = hpmax > 0 ? (float)hp / (float)hpmax : 1.f;
+    if (testF >= 0.f) f = testF;
+    f = f < 0.f ? 0.f : f > 1.f ? 1.f : f;
+    float dt = s_hu.t < 0.0 ? 0.f : (float)(now - s_hu.t);
+    dt = dt < 0.f ? 0.f : dt > 0.25f ? 0.25f : dt;
+    s_hu.t = now;
+    if (!s_hu.seen) { s_hu.seen = 1; s_hu.blows = blows; s_hu.ticks = ticks; }
+    const float from = dc_cfg_extra("hurt.from", 0.6f), redFrom = dc_cfg_extra("hurt.red", 0.45f);
+    const float darkT = hu_step(from, 0.15f, f), redT = hu_step(redFrom, 0.10f, f), dngT = hu_step(from, 0.05f, f);
+    if (blows != s_hu.blows) {                      /* a blow: the flash - by its size, and harder the weaker she is now */
+        s_hu.blows = blows;
+        if (world) {
+            const float share = hpmax > 0 ? (float)blow / (float)hpmax : 0.1f;
+            s_hu.blowK = (0.35f + 0.65f * dngT) * std::min(1.f, 0.55f + 5.f * share);
+            s_hu.blowT = now;
+        }
+    }
+    if (ticks != s_hu.ticks) { s_hu.ticks = ticks; s_hu.tickT = now; }
+    if (testB > 0.f && now - s_hu.testT >= (double)testB) { s_hu.testT = now; s_hu.blowK = 0.35f + 0.65f * dngT; s_hu.blowT = now; }
+    s_hu.vis   = hu_ease(s_hu.vis,   world ? 1.f : 0.f, dt, 0.25f, 0.20f);
+    s_hu.dark  = hu_ease(s_hu.dark,  darkT, dt, 0.15f, 1.2f);
+    s_hu.red   = hu_ease(s_hu.red,   redT,  dt, 0.15f, 1.2f);
+    s_hu.dng   = hu_ease(s_hu.dng,   dngT,  dt, 0.40f, 2.0f);
+    s_hu.bleed = hu_ease(s_hu.bleed, now - s_hu.tickT < 1.4 ? 1.f : 0.f, dt, 0.3f, 0.8f);
+    /* the heart: 66 beats a minute where the wounds begin, 140 near death; bleeding hurries it */
+    const float period = 60.f / (66.f + 74.f * s_hu.dng + 12.f * s_hu.bleed);
+    s_hu.beat += (double)(dt / period);
+    if (s_hu.beat > 1e6) s_hu.beat -= floor(s_hu.beat);
+    const float since = (float)(s_hu.beat - floor(s_hu.beat)) * period;   /* seconds after the last lub */
+    const float beat = hurt_beat_shape(since, period);
+    const float tb2 = (float)(now - s_hu.blowT);    /* the flash: up in 40 ms, gone within half a second */
+    const float flash = tb2 < 0.f ? 0.f : s_hu.blowK * (tb2 < 0.04f ? tb2 / 0.04f : expf(-(tb2 - 0.04f) / 0.30f));
+    /* the pad: only in danger, while she is in the world */
+    s_huPadAmp = world ? hurt_pad() * hu_step(0.25f, 0.7f, s_hu.red) : 0.f;
+    s_huPadPeriod = period; s_huPadBeat = now - (double)since; s_huPadPub = now;
+    const float v = s_hu.vis * hurt_strength();
+    if (v <= 0.002f) return o;
+    const float danger = std::max(s_hu.red, 0.5f * s_hu.bleed);
+    o.pc[0] = v * s_hu.dark;                                                       /* b.x: the darkness */
+    o.pc[1] = v * (s_hu.red * (0.55f + 0.45f * beat) + 0.22f * s_hu.bleed * (0.4f + 0.6f * beat));   /* b.y: the red */
+    o.pc[2] = beat * danger;                                                       /* b.z: the beat */
+    o.pc[3] = v * flash;                                                           /* b.w: the flash */
+    if (hurt_style() > 0) {                                                        /* Remake */
+        o.pc[4] = v * 0.65f * s_hu.red;                                            /* c.x: the colour drained */
+        o.pc[5] = v * std::min(1.f, 0.8f * s_hu.red + 0.4f * flash);               /* c.y: the veins */
+        o.pc[6] = v * 9.f * beat * s_hu.red;                                       /* c.z: the smear (px at 1080 lines) */
+        o.pc[7] = v * (3.f * beat * s_hu.red + 4.f * flash);                       /* c.w: the split of the colours */
+    }
+    o.pc[8] = 0.18f + 0.12f * s_hu.dark;                                           /* d.x: the darkness's reach */
+    o.pc[9] = 0.08f + 0.07f * s_hu.red + 0.09f * beat * s_hu.red + 0.04f * s_hu.bleed;   /* d.y: the red's reach */
+    o.pc[10] = (float)fmod(now, 3600.0);                                           /* d.z: time */
+    o.on = o.pc[0] > 0.004f || o.pc[1] > 0.004f || o.pc[3] > 0.004f;
+    return o;
+}
+/* main.cpp dc_rumble_frame (the game's thread): her heart for the pad's large motor, 0..1 - a lub of 100 ms, a softer dub
+ * after it; only in danger, and only while frames of the world are drawn (none for 0.25 s: pause, menus, scenes - 0) */
+extern "C" float dcvk_hurt_rumble(void) {
+    const double now = hurt_now(), pub = s_huPadPub.load(), beat = s_huPadBeat.load();
+    const float amp = s_huPadAmp.load(), per = s_huPadPeriod.load();
+    if (amp <= 0.f || now - pub > 0.25 || per <= 0.f) return 0.f;
+    const float t = (float)fmod(std::max(0.0, now - beat), (double)per);
+    const float gap = std::min(0.27f, 0.42f * per);
+    if (t < 0.10f) return amp;
+    if (t >= gap && t < gap + 0.08f) return amp * 0.6f;
+    return 0.f;
+}
 /* the pipelines (built ahead by the shader preparation screen, dcvk_prepare_all). 1 - built */
 static int bgObjects(void) {
     if (s_bgOk) return s_bgOk > 0;
@@ -4107,6 +4239,8 @@ static int bgObjects(void) {
     if (ok) {                                       /* 06.12.2026: the VHS - apart: without it the halo and the colour still work */
         s_vhsOk = fx_mkPost(pvs, "shaders\\dc_vhs.frag.spv", 0, s_rpGC, &s_bgVhsPipe) ? 1 : -1;
         if (s_vhsOk < 0) std::fprintf(stderr, "vhs: no shaders\\dc_vhs.frag.spv or its pipeline failed - no VHS filter%c", 10);
+        s_hurtOk = fx_mkPost(pvs, "shaders\\dc_hurt.frag.spv", 0, s_rpGC, &s_bgHurtPipe) ? 1 : -1;   /* 05.12.2026: the wounds */
+        if (s_hurtOk < 0) std::fprintf(stderr, "hurt: no shaders\\dc_hurt.frag.spv or its pipeline failed - no wounds on the screen%c", 10);
     }
     if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
     if (!ok) { std::fprintf(stderr, "bloom/grade: no shaders\\dc_bloom.frag.spv / dc_grade.frag.spv or a pipeline failed - no halo and no colour presets%c", 10); return 0; }
@@ -4290,6 +4424,31 @@ static void vhs_run(int w, int h, int prev) {
                     k, (float)h / 480.f, (float)((unsigned long long)(sec * 60.0) % 65536ull), (float)fmod(sec, 3600.0) };
     vhs_direct(sec, k, vhs_chaos(), vhs_tape(), p + 8);
     bg_pass(s_rpGC, s_fbGC, w, h, s_bgVhsPipe, p, sizeof p);
+}
+/* 05.12.2026: THE WOUNDS ON THE SCREEN - after the colour (grade_run) or the main pass, before SSAO (the frame's target in
+ * TRANSFER_SRC): the copy -> the target, only on 3D. keepMask - as grade_run's; copy - 0 when the copy already holds this frame
+ * (the halo alone took it and nothing has changed the target since); veil - the game's fade over the world (hurt_veil) */
+static float hurt_veil(int h) {
+    float f = 1.f;
+    for (int q = 0; q < s_veilN; q++)
+        if (s_veil[q].y1 - s_veil[q].y0 >= 0.9f * (float)h) f *= s_veil[q].mul * (1.f - s_veil[q].sub);
+    return f;
+}
+static void hurt_run(int w, int h, int keepMask, int copy, const HurtOut& u, float veil) {
+    if (copy) bg_copy(w, h);
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copy has read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    float p[16] = { (float)w, (float)h, 1.f / (float)(s_bgW > 0 ? s_bgW : w), 1.f / (float)(s_bgH > 0 ? s_bgH : h) };
+    for (int i = 0; i < 12; i++) p[4 + i] = u.pc[i];
+    for (int i : { 4, 5, 7, 8, 9, 10, 11 }) p[i] *= veil;   /* the levels (b.xyw, c) dim with the fade; the beat and reaches stay */
+    p[15] = keepMask ? 1.f : 0.f;
+    bg_pass(s_rpGC, s_fbGC, w, h, s_bgHurtPipe, p, sizeof p);
 }
 
 /* ===== ОБЪЁМНЫЙ СВЕТ У ЛАМП (27.09.2026) =================================================================================
@@ -10470,6 +10629,9 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int gradeFrame = fxWorld && grade_wanted() && fxEnsure() && bgEnsure();
     /* 06.12.2026: the VHS - every frame (the world, the menus, the 2D screens), not in the original look (O) */
     const int vhsFrame = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();
+    /* 05.12.2026: the wounds on the screen - frames of the world, as the colour; the director in each of them (the pad's beat) */
+    const HurtOut hurtA = fxWorld ? hurt_direct(hurt_now()) : HurtOut{};
+    const int hurtFrame = fxWorld && hurtA.on && hurt_wanted() && fxEnsure() && bgEnsure() && s_hurtOk > 0;
     s_haloA.ok = 0;                                  /* 04.12.2026: this frame's halo - after its blur (fx_glow_post) */
     /* 25.09 ночь: блики материалов — кадр мира, материалы включены (dc_raster.frag «БЛИКИ МАТЕРИАЛОВ») */
     const int specFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_SP_ON] > 0.5f;
@@ -10480,7 +10642,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int aaMode = aa_frame(msN, ppWorld, w, h);
     s_ppAAFrame = aaMode != 0;
     const int casFrame = cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too */
-    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame;   /* 02.12.2026: they read it too */
+    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame || hurtFrame;   /* 02.12.2026: they read it too */
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
         /* 29.09 поздно: rfc.x/.y (были не заняты) — время и сила мигания текстуры, выделенной в приложении («Найти в игре»,
@@ -11573,16 +11735,18 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: цвет - TRANSFER_SRC, глубина - DEPTH_STENCIL_ATTACHMENT */
     pp_ts(1);
-    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
+    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame || hurtFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame || hurtFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
     if (bloomFrame || gradeFrame) {                  /* 02.12.2026: halo and colour - from a copy of the frame, while the mask is there */
         bg_copy(w, h);
         if (bloomFrame) bloom_run(w, h, glowFrame);
-        if (gradeFrame) grade_run(w, h, aoFrame || volFrame);
+        if (gradeFrame) grade_run(w, h, aoFrame || volFrame || hurtFrame);   /* 05.12.2026: the wounds read the mask too */
     }
     pp_ts(13);
-    if (glowFrame || volFrame || bloomFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
+    if (glowFrame || volFrame || bloomFrame || hurtFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
     else s_veilN = 0;
+    /* 05.12.2026: the wounds on the screen - after the colour, under the game's fade; the copy is fresh if the halo alone took it */
+    if (hurtFrame) hurt_run(w, h, aoFrame || volFrame, !bloomFrame || gradeFrame, hurtA, hurt_veil(h));
     if (!aoFrame) { pp_ts(10); pp_ts(11); pp_ts(12); }   /* 09.10 (2): метки SSAO есть в каждом кадре (DC_VK_STAGES) */
     if (aoFrame) {                                   /* 25.09: затенение углов — по готовому кадру */
         int doxa = 0, doya = 0; gpu_get_draw_offset(&doxa, &doya);
@@ -12949,7 +13113,9 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int bloomB = !dc_orig_nogfx() && bloom_wanted() && fxEnsure() && bgEnsure();   /* 02.12.2026: as in frame A */
     const int gradeB = !dc_orig_nogfx() && grade_wanted() && fxEnsure() && bgEnsure();
     const int vhsB = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();   /* 06.12.2026: as in frame A */
-    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB;
+    const HurtOut hurtBu = !dc_orig_nogfx() ? hurt_direct(hurt_now()) : HurtOut{};   /* 05.12.2026: the wounds, as in frame A */
+    const int hurtB = hurtBu.on && hurt_wanted() && fxEnsure() && bgEnsure() && s_hurtOk > 0;
+    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB || hurtB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
     VkPipeline* const P  = (msN > 1) ? s_pipesMS : raster_pipes_1x();   /* 30.10.2026: без вспышки - набор без её рельефа */
@@ -13054,18 +13220,19 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: как в кадре A */
     pp_ts(1);
-    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB);   /* 30.11.2026: sharpening (CAS), as in frame A */
+    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB || hurtB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB || hurtB);   /* 30.11.2026: sharpening (CAS), as in frame A */
     /* 04.12.2026: the halo alone - frame A's (s_haloA), no copy, bright pass and blur of its own */
     const int haloB = bloomB && !glowB && !fxDbgB && halo_reuse_on() && s_haloA.ok && s_haloA.w == w && s_haloA.h == h &&
                       s_haloA.gen == s_fxGen;
     if ((bloomB && !haloB) || gradeB) {              /* 02.12.2026: halo and colour, as in frame A */
         bg_copy(w, h);
         if (bloomB && !haloB) bloom_run(w, h, glowB);
-        if (gradeB) grade_run(w, h, aoFrameB || volB);
+        if (gradeB) grade_run(w, h, aoFrameB || volB || hurtB);
     }
     pp_ts(13);
     if (glowB || volB || bloomB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
+    if (hurtB) hurt_run(w, h, aoFrameB || volB, !(bloomB && !haloB) || gradeB, hurtBu, hurt_veil(h));   /* 05.12.2026: as in frame A */
     if (aoFrameB) {                                  /* 25.09: затенение углов кадра B — проекция снимка */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };

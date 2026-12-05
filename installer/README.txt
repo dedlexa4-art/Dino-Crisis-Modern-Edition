@@ -112,6 +112,13 @@ colour that bleeds, tape noise, lines that waver in irregular waves
 picture, snow, a clogged head, a crease, a turn of the hue, a dip of the
 brightness. VHS Chaos - how often and how wildly (0% - never); VHS Tape -
 Fresh Tape, Rental Copy, Worn Tape, Copy of a Copy.
+Low Health (there too): as Regina weakens, the edges of the picture
+darken and a red mask at the edges beats with her heart - faster as she
+nears death; a blow flashes red. Low Health Effect (100%, 0% - off),
+Low Health Style - Remake (veins, colour draining away, the edges
+smearing on each beat) or Classic (the darkness and the red pulse);
+Heartbeat Vibration - in danger the pad beats with her heart. The
+interface and text stay as they are; nothing in scenes and menus.
 Close up (there too): Smooth Outlines - slanted lines, letters and
 outlines of the textures and screens become slopes, not steps;
 Close-Up Detail - a fine grain of the material on surfaces near the

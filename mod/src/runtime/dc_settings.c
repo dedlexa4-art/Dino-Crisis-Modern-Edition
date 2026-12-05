@@ -1636,6 +1636,52 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Copie de copie", "Cópia de cópia",
       "コピーのコピー", "翻录的翻录",
       "Copia di copia", "نسخة عن نسخة" },
+    /* 05.12.2026: GRAPHICS > Experimental > Low Health (gpu_vk_raster.cpp hurt_direct, dc_hurt.frag) */
+    { "Low Health", "Низкое здоровье",
+      "Wenig Gesundheit", "Salud baja",
+      "Santé faible", "Saúde baixa",
+      "体力低下", "低生命值",
+      "Salute bassa", "صحة منخفضة" },
+    { "Low Health Effect", "Эффект ранения",
+      "Effekt bei Verletzung", "Efecto de heridas",
+      "Effet de blessure", "Efeito de ferimento",
+      "負傷の演出", "受伤效果",
+      "Effetto ferite", "تأثير الإصابة" },
+    { "As Regina weakens the edges darken and a red mask beats with her heart; a blow flashes red. 0%: off", "Когда Регина слабеет, края темнеют, а красная маска бьётся в такт её сердцу; удар вспыхивает красным. 0% - выкл.",
+      "Wird Regina schwächer, dunkeln die Ränder ab und eine rote Maske schlägt mit ihrem Herzen; ein Treffer blitzt rot. 0%: aus", "Cuando Regina se debilita, los bordes se oscurecen y una máscara roja late con su corazón; un golpe destella en rojo. 0%: desactivado",
+      "Quand Regina faiblit, les bords s'assombrissent et un masque rouge bat avec son cœur ; un coup jette un éclair rouge. 0% : désactivé", "Quando Regina enfraquece, as bordas escurecem e uma máscara vermelha pulsa com o coração dela; um golpe pisca em vermelho. 0%: desligado",
+      "レジーナが弱るほど画面の端が暗くなり、赤いマスクが鼓動に合わせて脈打ちます。攻撃を受けると赤く光ります。0%:オフ", "蕾吉娜越虚弱，画面边缘越暗，红色遮罩随她的心跳搏动；受到攻击时边缘闪红。0%：关闭",
+      "Quando Regina si indebolisce, i bordi si scuriscono e una maschera rossa pulsa col suo cuore; un colpo lampeggia di rosso. 0%: disattivato", "كلما ضعفت ريجينا أظلمت الحواف ونبض قناع أحمر مع قلبها؛ والضربة تومض بالأحمر. 0%: إيقاف" },
+    { "Low Health Style", "Стиль ранения",
+      "Verletzungsstil", "Estilo de heridas",
+      "Style de blessure", "Estilo de ferimento",
+      "負傷の演出スタイル", "受伤效果风格",
+      "Stile ferite", "نمط الإصابة" },
+    { "Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat", "Классика: тёмные края и красный пульс. Ремейк: ещё прожилки, блёкнущий цвет и края, смазанные на каждом ударе сердца",
+      "Klassisch: dunkle Ränder und ein roter Puls. Remake: dazu Adern, verblassende Farben und Ränder, die bei jedem Schlag verwischen", "Clásico: bordes oscuros y un pulso rojo. Remake: además venas, color que se apaga y bordes que se emborronan con cada latido",
+      "Classique : bords sombres et pouls rouge. Remake : en plus des veines, des couleurs qui pâlissent et des bords flous à chaque battement", "Clássico: bordas escuras e um pulso vermelho. Remake: também veias, cores desbotando e bordas que borram a cada batida",
+      "クラシック:暗い縁と赤い脈動。リメイク:さらに血管、色あせ、鼓動ごとににじむ縁", "经典：边缘变暗并有红色脉动。重制版：另有血管纹路、褪色，以及每次心跳时变模糊的边缘",
+      "Classico: bordi scuri e un battito rosso. Remake: anche vene, colori che sbiadiscono e bordi che sfocano a ogni battito", "كلاسيكي: حواف داكنة ونبض أحمر. ريميك: وأيضاً عروق وألوان تبهت وحواف تتشوش مع كل نبضة" },
+    { "Classic", "Классика",
+      "Klassisch", "Clásico",
+      "Classique", "Clássico",
+      "クラシック", "经典",
+      "Classico", "كلاسيكي" },
+    { "Remake", "Ремейк",
+      "Remake", "Remake",
+      "Remake", "Remake",
+      "リメイク", "重制版",
+      "Remake", "ريميك" },
+    { "Heartbeat Vibration", "Вибрация сердцебиения",
+      "Herzschlag-Vibration", "Vibración del latido",
+      "Vibration du cœur", "Vibração dos batimentos",
+      "鼓動の振動", "心跳振动",
+      "Vibrazione del battito", "اهتزاز نبض القلب" },
+    { "In danger the pad beats with Regina's heart, as strongly as its vibration is set", "В опасности геймпад бьётся в такт сердцу Регины - с той силой, что задана для вибрации",
+      "In Gefahr schlägt das Gamepad mit Reginas Herz, so stark wie seine Vibration eingestellt ist", "En peligro el mando late con el corazón de Regina, con la fuerza de vibración ajustada",
+      "En danger, la manette bat avec le cœur de Regina, aussi fort que sa vibration est réglée", "Em perigo o controle pulsa com o coração de Regina, com a força de vibração definida",
+      "危険な状態では、コントローラーがレジーナの鼓動に合わせて振動します(強さは振動の設定どおり)", "危险状态下，手柄会随蕾吉娜的心跳振动，强度取决于振动设置",
+      "In pericolo il controller pulsa col cuore di Regina, con la forza di vibrazione impostata", "في الخطر تنبض يد التحكم مع قلب ريجينا بقوة الاهتزاز المضبوطة" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1937,6 +1983,11 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.vhs",       0.0f,  0.f, 1.f, 0.0f },    /* 06.12.2026: the VHS filter over the whole picture, 0 - off (DC_VHS wins) */
     { "gfx.vhs_chaos", 0.5f,  0.f, 1.f, 0.5f },    /* 03.12.2026: how often and how wildly the tape plays up, 0 - never (DC_VHS_CHAOS) */
     { "gfx.vhs_tape",  1.0f,  0.f, 3.f, 1.0f },    /* the tape: 0 fresh, 1 a rental copy, 2 worn, 3 a copy of a copy (DC_VHS_TAPE) */
+    { "gfx.hurt",      1.0f,  0.f, 1.f, 1.0f },    /* 05.12.2026: the wounds on the screen at low health, 0 - off (DC_HURT wins) */
+    { "gfx.hurt_style", 1.0f, 0.f, 1.f, 1.0f },    /* 0 classic (the darkness, the red pulse), 1 as the remakes (DC_HURT_STYLE) */
+    { "gfx.hurt_pad",  1.0f,  0.f, 1.f, 1.0f },    /* in danger the pad beats with her heart (DC_HURT_PAD wins) */
+    { "hurt.from",     0.6f, 0.2f, 1.f, 0.6f },    /* her share of HP where the edges begin to darken (no menu row) */
+    { "hurt.red",      0.45f, 0.15f, 1.f, 0.45f }, /* and where the red begins */
     { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
     { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
@@ -1993,6 +2044,10 @@ MINE_ROW(mine_vhs, "gfx.vhs")
 MINE_ROW(mine_vhschaos, "gfx.vhs_chaos")
 MINE_ROW(mine_vhstape, "gfx.vhs_tape")
 static const char *s_ch_vhstape[] = { "Fresh Tape", "Rental Copy", "Worn Tape", "Copy of a Copy", NULL };
+MINE_ROW(mine_hurt, "gfx.hurt")                      /* 05.12.2026: the wounds on the screen */
+MINE_ROW(mine_hurtstyle, "gfx.hurt_style")
+MINE_ROW(mine_hurtpad, "gfx.hurt_pad")
+static const char *s_ch_hurtstyle[] = { "Classic", "Remake", NULL };
 MINE_ROW(mine_texedge, "gfx.texedge")
 MINE_ROW(mine_detail, "gfx.detail")
 MINE_ROW(mine_contact, "gfx.contact")
@@ -2063,6 +2118,15 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_vhschaos_get, mine_vhschaos_set, 100.0f, NULL },
     { NULL, "VHS Tape", "The tape the picture plays from: a fresh one, a rental copy, a worn one, or a copy made from a copy",
       0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 3, 1, 1, s_ch_vhstape, mine_vhstape_get, mine_vhstape_set, 0, NULL },
+    /* 05.12.2026 (player: "at low health - darker edges and a red mask that pulses at the edges"): gpu_vk_raster.cpp hurt_* */
+    { NULL, "Low Health", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Low Health Effect", "As Regina weakens the edges darken and a red mask beats with her heart; a blow flashes red. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 1.0f, NULL, mine_hurt_get, mine_hurt_set, 100.0f, NULL },
+    { NULL, "Low Health Style",
+      "Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_hurtstyle, mine_hurtstyle_get, mine_hurtstyle_set, 0, NULL },
+    { NULL, "Heartbeat Vibration", "In danger the pad beats with Regina's heart, as strongly as its vibration is set",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hurtpad_get, mine_hurtpad_set, 0, NULL },
     { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
