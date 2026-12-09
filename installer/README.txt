@@ -83,6 +83,12 @@ For a mode of chance (random creatures, rounds and Med Paks) that is
 being prepared: DinoCrisisME_randtrace.bat (Releases) next to
 DinoCrisisME.exe, walk through some rooms, pick up a few things, use a
 Med Pak, and send the log (what to do is written in the bat).
+One more raptor, the first step of that mode: DC_EXTRA_RAPTOR=1 (in
+Steam's launch options: DC_EXTRA_RAPTOR=1 %command%) - one more raptor
+comes into the first room with raptors after a load (a save, a new
+game, a quicksave, Continue); all - into every room with raptors;
+ST30C,ST112 - into those rooms. It is the room's own raptor, made by
+the game; the log says where it came or why not (extraraptor:).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).

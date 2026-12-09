@@ -18,7 +18,11 @@ rem  - reach a room with the blue raptors and stay there until they show themsel
 rem  - after each pickup open the items screen and say in your word the name the game gives the thing,
 rem    in the order you picked them up (the names tell which kind is a Med Pak and which is rounds);
 rem  - put one thing into an emergency box and take it out again.
+rem One more raptor (09.12.2026): take "rem " away from the line "rem set DC_EXTRA_RAPTOR=1" below, and one more
+rem raptor comes into the first room with raptors after a load (all - every room with raptors; ST30C,ST112 - those
+rem rooms); the lines "extraraptor:" of the log say where it came or why not.
 cd /d "%~dp0"
 set DC_LOG_DIAG=1
 set DC_RAND_TRACE=1
+rem set DC_EXTRA_RAPTOR=1
 start "" "%~dp0DinoCrisisME.exe"

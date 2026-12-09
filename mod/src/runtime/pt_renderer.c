@@ -18885,6 +18885,11 @@ static uint32_t ss_cmd_len(const uint8_t *ram, uint32_t pc) {
         return (t == 0x80057464u) ? 48u : (t == 0x80057470u) ? 40u : (t == 0x8005747Cu) ? 36u : (t == 0x80057488u) ? 44u : (t == 0x800574B0u) ? 52u : 32u; }
     return s_op_size[op & 127];
 }
+/* 09.12.2026: the same length for memory.c (the extra raptor walks the room's script by it); 0 - an unknown command */
+int dc_script_cmd_len(const uint8_t *ram, uint32_t pc) {
+    if (!ram || pc + 64u > 0x200000u) return 0;
+    return (int)ss_cmd_len(ram, pc);
+}
 /* 28.09 (3): в коде подпрограммы sub ДО адреса pc_end (линейно, по всем веткам) есть команда SHOW слоту slot с видимостью want */
 static int ss_sub_had_show(const uint8_t *ram, int sub, uint32_t pc_end, int slot, int want) {
     if (sub < 0 || sub >= s_ss_nsub) return 0;
