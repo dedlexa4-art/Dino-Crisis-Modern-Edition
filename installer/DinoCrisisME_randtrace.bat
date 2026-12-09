@@ -12,6 +12,12 @@ rem  - in the items screen use one Med Pak and load a weapon once (each on its o
 rem  - go back into a room where you took something; without Hard Mode, save and load a quicksave once;
 rem  - if a save of yours is near other kinds of dinosaurs (the blue raptors, pteranodons), enter a room with them;
 rem then quit the game and send DinoCrisisME_log.txt with a word on what you picked up where.
+rem Second form (09.12.2026): the log also watches the block where the game keeps Regina's items and the
+rem emergency boxes, and writes each creature that appears whole. So this time, if you can:
+rem  - reach a room with the blue raptors and stay there until they show themselves;
+rem  - after each pickup open the items screen and say in your word the name the game gives the thing,
+rem    in the order you picked them up (the names tell which kind is a Med Pak and which is rounds);
+rem  - put one thing into an emergency box and take it out again.
 cd /d "%~dp0"
 set DC_LOG_DIAG=1
 set DC_RAND_TRACE=1
