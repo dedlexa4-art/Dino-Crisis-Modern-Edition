@@ -119,6 +119,12 @@ Low Health Style - Remake (veins, colour draining away, the edges
 smearing on each beat) or Classic (the darkness and the red pulse);
 Heartbeat Vibration - in danger the pad beats with her heart. The
 interface and text stay as they are; nothing in scenes and menus.
+Upscaling (there too): when the screen is bigger than the picture the
+game renders (Render Resolution), AMD FSR 1.0 enlarges it instead of a
+smooth stretch - crisp edges, fine detail, each pixel on a pixel of the
+screen. Upscaling Filter - FSR 1.0 or Bilinear; FSR Sharpness (80%,
+0% - none) takes the place of Sharpening. On a docked Steam Deck a
+lower Render Resolution with FSR gives more frames for little loss.
 Close up (there too): Smooth Outlines - slanted lines, letters and
 outlines of the textures and screens become slopes, not steps;
 Close-Up Detail - a fine grain of the material on surfaces near the

@@ -1080,15 +1080,26 @@ static int            s_dxUse = 0;        /* main.cpp: этот кадр — в 
 static int            s_kmPending = 0;    /* в буфере команд есть запись в общую текстуру — отправка с её мьютексом */
 static int            s_lastShared = 0;   /* последний кадр ушёл в общую текстуру: в s_rbMap только строки яркости */
 static int            s_dxMutex = 0;      /* у общей текстуры есть мьютекс (иначе порядок держит main.cpp: забор + метка D3D11) */
+/* 09.12.2026: FSR 1.0 (fsr_* below). main.cpp dcvk_fsr_target: the frame's place on the screen in pixels; 0 - FSR off, the shared
+ * texture is the frame's own size, as before. With FSR the texture is the size of the output, and the frame - or its upscale to
+ * that place - lies in its top-left: s_dxCW x s_dxCH (main.cpp dcvk_shared_size draws only that) */
+static int            s_fsrTW = 0, s_fsrTH = 0;
+static int            s_dxCW = 0, s_dxCH = 0;
+static VkImage fsr_record(int w, int h, int tw, int th, int rcas);   /* the upscaled picture (in TRANSFER_SRC), below */
 
 static void dx_release(void) {
     if (s_dxImg) { vkDestroyImage(C->device, s_dxImg, nullptr); s_dxImg = VK_NULL_HANDLE; }
     if (s_dxMem) { vkFreeMemory(C->device, s_dxMem, nullptr); s_dxMem = VK_NULL_HANDLE; }
     s_dxW = s_dxH = 0;
 }
-/* кадр w x h из s_colImg (в TRANSFER_SRC_OPTIMAL): блит в общую текстуру + строки яркости в s_rbBuf */
-static bool dx_record(int w, int h) {
-    if (!s_dxUse || !s_dxImg || w != s_dxW || h != s_dxH) return false;
+/* кадр w x h из s_colImg (в TRANSFER_SRC_OPTIMAL): блит в общую текстуру + строки яркости в s_rbBuf.
+ * 09.12.2026: fsr (fsr_frame, before the frame's commands) - 1: upscaled by FSR's EASU to s_fsrTW x s_fsrTH, 2: and RCAS */
+static bool dx_record(int w, int h, int fsr) {
+    if (!s_dxUse || !s_dxImg) return false;
+    if (s_fsrTW > 0 ? (w > s_dxW || h > s_dxH) : (w != s_dxW || h != s_dxH)) return false;
+    if (fsr && (s_fsrTW > s_dxW || s_fsrTH > s_dxH || s_fsrTW < w || s_fsrTH < h)) fsr = 0;
+    const int cw = fsr ? s_fsrTW : w, ch = fsr ? s_fsrTH : h;   /* what lies in the texture's top-left */
+    const VkImage src = fsr ? fsr_record(w, h, cw, ch, fsr > 1) : s_colImg;
     VkImageMemoryBarrier b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
     b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;                    /* кадр перезаписывается целиком */
     b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -1097,13 +1108,23 @@ static bool dx_record(int w, int h) {
     b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-    VkImageBlit bl{};
-    bl.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-    bl.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-    bl.srcOffsets[1] = { w, h, 1 };
-    bl.dstOffsets[1] = { w, h, 1 };
-    vkCmdBlitImage(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s_dxImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl,
+    VkImageBlit bl[4]{};
+    auto reg = [&](int i, int sx0, int sy0, int sx1, int sy1, int dx0, int dy0, int dx1, int dy1) {
+        bl[i].srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        bl[i].dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        bl[i].srcOffsets[0] = { sx0, sy0, 0 }; bl[i].srcOffsets[1] = { sx1, sy1, 1 };
+        bl[i].dstOffsets[0] = { dx0, dy0, 0 }; bl[i].dstOffsets[1] = { dx1, dy1, 1 };
+    };
+    uint32_t nb = 0;
+    reg(nb++, 0, 0, cw, ch, 0, 0, cw, ch);
+    /* 09.12.2026: a bigger texture (FSR) - its last column and row once more next to it: SDL's bilinear filter reaches half a
+     * texel past the edge of what it draws, it must find the edge there, not whatever was left in the texture */
+    if (cw < s_dxW) reg(nb++, cw - 1, 0, cw, ch, cw, 0, cw + 1, ch);
+    if (ch < s_dxH) reg(nb++, 0, ch - 1, cw, ch, 0, ch, cw, ch + 1);
+    if (cw < s_dxW && ch < s_dxH) reg(nb++, cw - 1, ch - 1, cw, ch, cw, ch, cw + 1, ch + 1);
+    vkCmdBlitImage(s_cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s_dxImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, nb, bl,
                    VK_FILTER_NEAREST);
+    s_dxCW = cw; s_dxCH = ch;
     VkImageMemoryBarrier r = b;
     r.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; r.newLayout = VK_IMAGE_LAYOUT_GENERAL;
     r.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; r.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
@@ -3356,7 +3377,8 @@ static bool fx_mkGeomPipe(VkShaderModule vs, VkShaderModule fs, int additive, Vk
 }
 /* полноэкранный проход свечения: blend 0 — без смешения, 2 — сложение (альфа цели не трогается); 02.12.2026: 3 - сложение,
  * альфа - большая из двух (ореол поверх свечения в E, bloom_run); 4 - сложение, альфа цели = 1 (выход dc_glow_comp.frag) */
-static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRenderPass rp, VkPipeline* out) {
+/* 09.12.2026: lay - the pipeline's layout (fx_mkPost: s_gplLay; FSR: its own) */
+static bool fx_mkPostL(VkShaderModule vsm, const char* fsPath, int blend, VkRenderPass rp, VkPipelineLayout lay, VkPipeline* out) {
     VkShaderModule fsm = loadSpv(fsPath);
     if (!fsm) return false;
     VkPipelineShaderStageCreateInfo st[2]{};
@@ -3394,11 +3416,14 @@ static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRende
     gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia; gp.pViewportState = &vp;
     gp.pRasterizationState = &rs; gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds;
     gp.pColorBlendState = &cb; gp.pDynamicState = &dst;
-    gp.layout = s_gplLay; gp.renderPass = rp; gp.subpass = 0;
+    gp.layout = lay; gp.renderPass = rp; gp.subpass = 0;
     const bool ok = vkp_create(&gp, out, "post") == VK_SUCCESS;
     vkDestroyShaderModule(C->device, fsm, nullptr);
     if (!ok) rlog("[VKR] fx post pipeline %s FAILED\n", fsPath);
     return ok;
+}
+static bool fx_mkPost(VkShaderModule vsm, const char* fsPath, int blend, VkRenderPass rp, VkPipeline* out) {
+    return fx_mkPostL(vsm, fsPath, blend, rp, s_gplLay, out);
 }
 static void fx_freeTargets(void) {
     VkFramebuffer* fbs[8] = { &s_fbFXe, &s_fbFXr, &s_fbT, &s_fbG1, &s_fbQ, &s_fbG2, &s_fbGC, &s_fbBE };
@@ -4450,6 +4475,203 @@ static void hurt_run(int w, int h, int keepMask, int copy, const HurtOut& u, flo
     p[15] = keepMask ? 1.f : 0.f;
     bg_pass(s_rpGC, s_fbGC, w, h, s_bgHurtPipe, p, sizeof p);
 }
+
+/* ===== FSR 1.0 - THE FRAME UPSCALED TO ITS PLACE ON THE SCREEN (09.12.2026) ==============================================
+ * Player: a monitor, a keyboard and a mouse now - "do 1": the frame of the raster (720p on the Deck, up to 1200p with Auto) was
+ * stretched over the monitor by the bilinear filter of SDL. Now AMD FidelityFX Super Resolution 1.0 does it (MIT,
+ * THIRD-PARTY.txt): main.cpp remembers the frame's place on the screen in pixels at each showing and makes the shared D3D11
+ * texture as big as the output (dsh_frame_begin -> dcvk_fsr_target); here, at the end of the frame (dx_record):
+ *  1) EASU (dc_fsr_easu.frag): the finished frame (w x h of s_colImg, texelFetch, its edge clamped by hand) -> s_fsrImg[0] at
+ *     the place's size: the edges found from the luma, a lanczos-like kernel turned along them, no rings;
+ *  2) RCAS (dc_fsr_rcas.frag): s_fsrImg[0] -> s_fsrImg[1], the sharpening FSR is made with, with its noise detection (the
+ *     dither of the PS1's textures is not made louder);
+ *  3) the blit into the top-left of the shared texture; main.cpp draws it 1:1, pixel to pixel - SDL filters nothing more.
+ * Every picture: frames A and B, the world, the menus, the 2D screens, the text. Only an upscale: a place smaller than the
+ * frame (a big raster scale in a small window) or the frame through memory (no shared texture) - as before, bilinear. In its
+ * frames RCAS takes the place of Sharpening (CAS) - not twice.
+ * GRAPHICS > Experimental: Upscaling (gfx.upscale: 0 - Bilinear, 1 - FSR 1.0, the default; DC_FSR=0/1 wins), FSR Sharpness
+ * (gfx.fsr_sharp 0..1, 0.8: 0.4 stops below AMD's most, exp2(-2 * (1 - x)); 0 - EASU alone; DC_FSR_SHARP wins). */
+static int            s_fsrOk = 0;                   /* the objects: 1 - built, -1 - not */
+static VkDescriptorSetLayout s_fsrDsl = VK_NULL_HANDLE;
+static VkPipelineLayout s_fsrLay = VK_NULL_HANDLE;
+static VkDescriptorPool s_fsrPool = VK_NULL_HANDLE;
+static VkDescriptorSet s_fsrSet[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };   /* EASU reads the frame, RCAS - EASU's picture */
+static VkSampler      s_fsrSamp = VK_NULL_HANDLE;
+static VkRenderPass   s_fsrRpS = VK_NULL_HANDLE, s_fsrRpT = VK_NULL_HANDLE;   /* -> SHADER_READ_ONLY (RCAS next) / -> TRANSFER_SRC (the blit) */
+static VkPipeline     s_fsrEasuPipe = VK_NULL_HANDLE, s_fsrRcasPipe = VK_NULL_HANDLE;
+static VkImage        s_fsrImg[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
+static VkDeviceMemory s_fsrMem[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
+static VkImageView    s_fsrView[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
+static VkFramebuffer  s_fsrFb[2] = { VK_NULL_HANDLE, VK_NULL_HANDLE };
+static int            s_fsrW = 0, s_fsrH = 0;        /* the targets: the shared texture's size (a smaller place - their top-left) */
+static int            s_fsrFailW = 0, s_fsrFailH = 0;   /* targets of this size were not made - not tried again each frame */
+static VkImageView    s_fsrColOf = VK_NULL_HANDLE;   /* set [0] reads this frame target (and its generation, s_colGen) */
+static unsigned       s_fsrColGen = 0;
+static int fsr_mode(void) { static float env = -2.f; return env_or_cfg(&env, "DC_FSR", "gfx.upscale", 1.f, 0.f, 1.f) > 0.5f; }
+static float fsr_sharp(void) { static float env = -2.f; return env_or_cfg(&env, "DC_FSR_SHARP", "gfx.fsr_sharp", 0.8f, 0.f, 1.f); }
+static void fsr_freeTargets(void) {
+    for (int i = 0; i < 2; i++) {
+        if (s_fsrFb[i]) { vkDestroyFramebuffer(C->device, s_fsrFb[i], nullptr); s_fsrFb[i] = VK_NULL_HANDLE; }
+        pp_freeImage(&s_fsrImg[i], &s_fsrMem[i], &s_fsrView[i]);
+    }
+    s_fsrW = s_fsrH = 0;
+    s_fsrColOf = VK_NULL_HANDLE;
+}
+/* the passes, the layout, the sampler and the two pipelines (built ahead by the shader preparation screen, dcvk_prepare_all,
+ * while FSR is on). 1 - built */
+static int fsrObjects(void) {
+    if (s_fsrOk) return s_fsrOk > 0;
+    s_fsrOk = -1;
+    const VkFormat F = VK_FORMAT_R8G8B8A8_UNORM;
+    const VkPipelineStageFlags in = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;   /* the last reads: RCAS, the blit */
+    if (!pp_mkPass(F, 0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, in,
+                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, &s_fsrRpS) ||
+        !pp_mkPass(F, 0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, in,
+                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, &s_fsrRpT)) {
+        std::fprintf(stderr, "fsr: its passes failed - the frame is stretched as before%c", 10);
+        return 0;
+    }
+    VkDescriptorSetLayoutBinding b{};
+    b.binding = 0; b.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; b.descriptorCount = 1;
+    b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo dci{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+    dci.bindingCount = 1; dci.pBindings = &b;
+    const VkPushConstantRange pr{ VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32 };
+    VkPipelineLayoutCreateInfo plci{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+    plci.setLayoutCount = 1; plci.pSetLayouts = &s_fsrDsl; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pr;
+    VkDescriptorPoolSize psz{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 };
+    VkDescriptorPoolCreateInfo dpci{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+    dpci.maxSets = 2; dpci.poolSizeCount = 1; dpci.pPoolSizes = &psz;
+    VkSamplerCreateInfo sci{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };   /* texelFetch: its filter is never used */
+    sci.magFilter = VK_FILTER_NEAREST; sci.minFilter = VK_FILTER_NEAREST; sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.maxLod = 0.f;
+    if (vkCreateDescriptorSetLayout(C->device, &dci, nullptr, &s_fsrDsl) != VK_SUCCESS ||
+        vkCreatePipelineLayout(C->device, &plci, nullptr, &s_fsrLay) != VK_SUCCESS ||
+        vkCreateDescriptorPool(C->device, &dpci, nullptr, &s_fsrPool) != VK_SUCCESS ||
+        vkCreateSampler(C->device, &sci, nullptr, &s_fsrSamp) != VK_SUCCESS) {
+        std::fprintf(stderr, "fsr: its layout failed - the frame is stretched as before%c", 10);
+        return 0;
+    }
+    const VkDescriptorSetLayout ls[2] = { s_fsrDsl, s_fsrDsl };
+    VkDescriptorSetAllocateInfo dsa{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+    dsa.descriptorPool = s_fsrPool; dsa.descriptorSetCount = 2; dsa.pSetLayouts = ls;
+    if (vkAllocateDescriptorSets(C->device, &dsa, s_fsrSet) != VK_SUCCESS) return 0;
+    VkShaderModule pvs = loadSpv("dc_post.vert.spv");
+    const bool ok = pvs && fx_mkPostL(pvs, "shaders\\dc_fsr_easu.frag.spv", 0, s_fsrRpS, s_fsrLay, &s_fsrEasuPipe)
+                        && fx_mkPostL(pvs, "shaders\\dc_fsr_rcas.frag.spv", 0, s_fsrRpT, s_fsrLay, &s_fsrRcasPipe);
+    if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
+    if (!ok) {
+        std::fprintf(stderr, "fsr: no shaders\\dc_fsr_easu.frag.spv / dc_fsr_rcas.frag.spv or a pipeline failed - the frame is stretched as before%c", 10);
+        return 0;
+    }
+    s_fsrOk = 1;
+    rlog("[VKR] FSR 1.0 (EASU + RCAS) ready\n");
+    return 1;
+}
+/* 1 - the targets are there for the shared texture's size, set [0] reads this frame target. Before the frame's commands (new
+ * targets or a new frame target wait for the GPU to be idle) */
+static int fsrEnsure(void) {
+    if (s_fsrOk < 0) return 0;
+    if (!s_fsrOk && !fsrObjects()) return 0;
+    if (!s_colView || s_dxW <= 0 || s_dxH <= 0) return 0;
+    const int newT = s_fsrW != s_dxW || s_fsrH != s_dxH;
+    if (!newT && s_fsrColOf == s_colView && !(vk_viewgen_on() && s_fsrColGen != s_colGen)) return 1;
+    if (newT && s_fsrFailW == s_dxW && s_fsrFailH == s_dxH) return 0;
+    vkDeviceWaitIdle(C->device);
+    if (newT) {
+        fsr_freeTargets();
+        bool ok = true;
+        for (int i = 0; i < 2 && ok; i++) {
+            ok = pp_mkImage(VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+                            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                            VK_IMAGE_ASPECT_COLOR_BIT, s_dxW, s_dxH, &s_fsrImg[i], &s_fsrMem[i], &s_fsrView[i]);
+            if (ok) {
+                VkFramebufferCreateInfo fci{ VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO };
+                fci.renderPass = s_fsrRpS; fci.attachmentCount = 1; fci.pAttachments = &s_fsrView[i];   /* s_fsrRpT is compatible */
+                fci.width = (uint32_t)s_dxW; fci.height = (uint32_t)s_dxH; fci.layers = 1;
+                ok = vkCreateFramebuffer(C->device, &fci, nullptr, &s_fsrFb[i]) == VK_SUCCESS;
+            }
+        }
+        if (!ok) {
+            fsr_freeTargets();
+            s_fsrFailW = s_dxW; s_fsrFailH = s_dxH;
+            std::fprintf(stderr, "fsr: its %dx%d targets were not made - the frame is stretched as before%c", s_dxW, s_dxH, 10);
+            return 0;
+        }
+        s_fsrW = s_dxW; s_fsrH = s_dxH;
+        { char wn[48]; std::snprintf(wn, sizeof wn, "FSR 1.0 at %dx%d", s_dxW, s_dxH); vram_note(wn); }
+        std::fprintf(stderr, "fsr: targets %dx%d%c", s_dxW, s_dxH, 10);
+    }
+    const VkDescriptorImageInfo ii[2] = { { s_fsrSamp, s_colView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                                          { s_fsrSamp, s_fsrView[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+    VkWriteDescriptorSet wd[2]{};
+    for (int i = 0; i < 2; i++) {
+        wd[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wd[i].dstSet = s_fsrSet[i]; wd[i].dstBinding = 0;
+        wd[i].descriptorCount = 1; wd[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wd[i].pImageInfo = &ii[i];
+    }
+    vkUpdateDescriptorSets(C->device, 2, wd, 0, nullptr);
+    s_fsrColOf = s_colView; s_fsrColGen = s_colGen;
+    return 1;
+}
+/* before the frame's commands (frames A and B): 2 - FSR (EASU and RCAS) at the end of this frame, 1 - EASU alone, 0 - the frame
+ * goes as before. FSR off (main.cpp: 0) - its targets are freed */
+static int fsr_frame(int w, int h) {
+    const int tw = s_fsrTW, th = s_fsrTH;
+    if (tw <= 0 || th <= 0) {
+        if (s_fsrW) { vkDeviceWaitIdle(C->device); fsr_freeTargets(); }
+        return 0;
+    }
+    if (!s_dxUse || !s_dxImg || tw < w || th < h || (tw == w && th == h) || tw > s_dxW || th > s_dxH) return 0;
+    if (!fsrEnsure()) return 0;
+    return fsr_sharp() > 0.001f ? 2 : 1;
+}
+static void fsr_pass(VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, VkDescriptorSet set, const float* pcs) {
+    const VkViewport vpt{ 0.f, 0.f, (float)pw, (float)ph, 0.f, 1.f };
+    const VkRect2D sc{ { 0, 0 }, { (uint32_t)pw, (uint32_t)ph } };
+    VkRenderPassBeginInfo rb{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
+    rb.renderPass = rp; rb.framebuffer = fb; rb.renderArea = sc;
+    vkCmdBeginRenderPass(s_cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdSetViewport(s_cmd, 0, 1, &vpt); vkCmdSetScissor(s_cmd, 0, 1, &sc);
+    vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    vkCmdBindDescriptorSets(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_fsrLay, 0, 1, &set, 0, nullptr);
+    vkCmdPushConstants(s_cmd, s_fsrLay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32, pcs);
+    vkCmdDraw(s_cmd, 3, 1, 0, 0);
+    vkCmdEndRenderPass(s_cmd);
+}
+/* dx_record: the frame (s_colImg in TRANSFER_SRC, w x h) upscaled to tw x th - EASU, then RCAS (rcas). The frame's target goes
+ * back to TRANSFER_SRC (the rows of brightness and the copy for the next frame read it after). The picture - in TRANSFER_SRC */
+static VkImage fsr_record(int w, int h, int tw, int th, int rcas) {
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the frame's target: read by EASU, after all its writes */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    c.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    c.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &c);
+    const float sx = (float)w / (float)tw, sy = (float)h / (float)th;   /* FsrEasuCon: con0 */
+    const float pe[8] = { sx, sy, 0.5f * sx - 0.5f, 0.5f * sy - 0.5f, (float)(w - 1), (float)(h - 1), 0.f, 0.f };
+    fsr_pass(rcas ? s_fsrRpS : s_fsrRpT, s_fsrFb[0], tw, th, s_fsrEasuPipe, s_fsrSet[0], pe);
+    if (rcas) {                                     /* FsrRcasCon: exp2(-stops), 2 stops at the least sharpness */
+        const float pr[8] = { 0.f, 0.f, 0.f, 0.f, (float)(tw - 1), (float)(th - 1), exp2f(-2.f * (1.f - fsr_sharp())), 1.f };
+        fsr_pass(s_fsrRpT, s_fsrFb[1], tw, th, s_fsrRcasPipe, s_fsrSet[1], pr);
+    }
+    c.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    c.srcAccessMask = 0; c.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &c);
+    return s_fsrImg[rcas ? 1 : 0];
+}
+/* main.cpp dsh_frame_begin, before the frame: its place on the screen in pixels (FSR on: the shared texture is the output's
+ * size) or 0 (FSR off: the texture is the frame's own size, as before) */
+extern "C" void dcvk_fsr_target(int tw, int th) {
+    const int on = tw > 0 && th > 0;
+    s_fsrTW = on ? tw : 0; s_fsrTH = on ? th : 0;
+}
+/* main.cpp, after the copy of the shared texture: what lies in its top-left (the frame or its upscale) */
+extern "C" void dcvk_shared_size(int* w, int* h) { if (w) *w = s_dxCW; if (h) *h = s_dxCH; }
+/* main.cpp: GRAPHICS > Experimental > Upscaling - FSR 1.0 */
+extern "C" int dcvk_fsr_mode(void) { return fsr_mode(); }
 
 /* ===== ОБЪЁМНЫЙ СВЕТ У ЛАМП (27.09.2026) =================================================================================
  * Игрок: «Попробуй объемный свет у ламп сделать (дымка и пыль в лучах)» (№4 списка улучшений от 24.09). После SSAO и свечения:
@@ -8505,6 +8727,7 @@ extern "C" void dcvk_prepare_all(void) {
     if (pok && cas_strength() > 0.001f) aaObjects(4);          /* 30.11.2026: and the sharpening (CAS) */
     int lok = 0;
     const int bok = fxok ? bgObjects() : 0;                     /* 02.12.2026: the halo and the colour presets */
+    const int sok = fsr_mode() ? fsrObjects() : -1;             /* 09.12.2026: FSR 1.0, while it is on */
     if (fxok) {                                                 /* гладкая луна (mpfEnsure) и тени без зерна (spfEnsure) */
         VkShaderModule pvs = loadSpv("dc_post.vert.spv");
         if (pvs) {
@@ -8527,10 +8750,10 @@ extern "C" void dcvk_prepare_all(void) {
     QueryPerformanceCounter(&t2);
     ptvk_gpu_unlock();
     if (s_pcNew) { s_pcNew = 0; pc_write_now(); }               /* не ждать первых кадров: кэш на диске сразу */
-    std::fprintf(stderr, "shaders: prepared - MSAA %dx%s, glow and reflections %s, halo and colour %s, SSAO %s, haze %s, AA filter %s,"
+    std::fprintf(stderr, "shaders: prepared - MSAA %dx%s, glow and reflections %s, halo and colour %s, FSR %s, SSAO %s, haze %s, AA filter %s,"
                          " moon and shadows %d of 4; %d pipelines, %.0f ms (MSAA and glow %.0f ms)%c",
                  want, (want > 1 && s_msPrewarm.load() == 2) ? " into the cache" : (want > 1 ? " (no cache - at its first frame)" : " (off)"),
-                 fxok ? "ok" : "FAILED", bok ? "ok" : "FAILED", pok ? "ok" : "FAILED", vok ? "ok" : "FAILED",
+                 fxok ? "ok" : "FAILED", bok ? "ok" : "FAILED", sok < 0 ? "off" : sok ? "ok" : "FAILED", pok ? "ok" : "FAILED", vok ? "ok" : "FAILED",
                  !s_ppAA ? "off" : aok ? PP_AA_NAME[s_ppAA] : "FAILED", lok, s_vkpN - n0,
                  (double)(t2.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart,
                  (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)fq.QuadPart, 10);
@@ -10641,7 +10864,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 25.10.2026: FXAA / SMAA / CMAA2 - кадр мира без MSAA; маска в альфе бережёт от них интерфейс и текст */
     const int aaMode = aa_frame(msN, ppWorld, w, h);
     s_ppAAFrame = aaMode != 0;
-    const int casFrame = cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too */
+    const int fsrFrame = fsr_frame(w, h);            /* 09.12.2026: FSR 1.0 - the frame upscaled to its place on the screen (dx_record) */
+    const int casFrame = fsrFrame < 2 && cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too; 09.12.2026: not with RCAS */
     const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame || hurtFrame;   /* 02.12.2026: they read it too */
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
@@ -11775,7 +11999,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     pp_ts(2);
 
     /* 09.10: в общую с D3D11 текстуру (+ строки яркости) или, как было, кадр целиком в память процессора */
-    const bool shFrame = dx_record(w, h);
+    const bool shFrame = dx_record(w, h, fsrFrame);
     if (!shFrame) {
         VkBufferImageCopy out{};
         out.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
@@ -13109,7 +13333,8 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int volB = ppWorldB && !dc_orig_nogfx() && s_pp[PP_VL_ON] > 0.5f && postEnsure() && volEnsure();   /* 27.09: объёмный свет */
     const int aaModeB = aa_frame(msN, ppWorldB, w, h);   /* 25.10.2026: FXAA / SMAA / CMAA2 - как в кадре A */
     s_ppAAFrame = aaModeB != 0;
-    const int casB = cas_frame(ppWorldB, w, h);   /* 30.11.2026: sharpening (CAS) - as in frame A */
+    const int fsrB = fsr_frame(w, h);             /* 09.12.2026: FSR 1.0 - as in frame A */
+    const int casB = fsrB < 2 && cas_frame(ppWorldB, w, h);   /* 30.11.2026: sharpening (CAS) - as in frame A */
     const int bloomB = !dc_orig_nogfx() && bloom_wanted() && fxEnsure() && bgEnsure();   /* 02.12.2026: as in frame A */
     const int gradeB = !dc_orig_nogfx() && grade_wanted() && fxEnsure() && bgEnsure();
     const int vhsB = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();   /* 06.12.2026: as in frame A */
@@ -13250,7 +13475,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     }
     if (vhsB) vhs_run(w, h, 0);                      /* 06.12.2026: the VHS - the last, as in frame A */
     pp_ts(2);
-    const bool shFrameB = dx_record(w, h);                  /* 09.10: кадр B — тоже в общую с D3D11 текстуру */
+    const bool shFrameB = dx_record(w, h, fsrB);            /* 09.10: кадр B — тоже в общую с D3D11 текстуру */
     if (!shFrameB) {
         VkBufferImageCopy out{};
         out.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };

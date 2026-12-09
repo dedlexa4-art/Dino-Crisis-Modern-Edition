@@ -1682,6 +1682,47 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "En danger, la manette bat avec le cœur de Regina, aussi fort que sa vibration est réglée", "Em perigo o controle pulsa com o coração de Regina, com a força de vibração definida",
       "危険な状態では、コントローラーがレジーナの鼓動に合わせて振動します(強さは振動の設定どおり)", "危险状态下，手柄会随蕾吉娜的心跳振动，强度取决于振动设置",
       "In pericolo il controller pulsa col cuore di Regina, con la forza di vibrazione impostata", "في الخطر تنبض يد التحكم مع قلب ريجينا بقوة الاهتزاز المضبوطة" },
+    /* 09.12.2026: GRAPHICS > Experimental > Upscaling (gpu_vk_raster.cpp fsr_*, main.cpp dc_raster_copy) */
+    { "Upscaling", "Масштабирование",
+      "Hochskalierung", "Escalado",
+      "Mise à l'échelle", "Ampliação",
+      "アップスケーリング", "画面放大",
+      "Ridimensionamento", "تكبير الصورة" },
+    { "Upscaling Filter", "Фильтр масштабирования",
+      "Skalierungsfilter", "Filtro de escalado",
+      "Filtre de mise à l'échelle", "Filtro de ampliação",
+      "アップスケーリング方式", "放大方式",
+      "Filtro di ridimensionamento", "مرشح التكبير" },
+    { "How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture",
+      "Как картинка увеличивается до экрана: плавное растяжение или AMD FSR 1.0 - чёткие края и мелкие детали. Только когда экран больше картинки",
+      "Wie das Bild auf den Bildschirm vergrößert wird: weiches Strecken oder AMD FSR 1.0 - scharfe Kanten und feine Details. Nur wenn der Bildschirm größer als das Bild ist",
+      "Cómo se amplía la imagen a la pantalla: un estirado suave o AMD FSR 1.0, con bordes nítidos y detalles finos. Solo cuando la pantalla es mayor que la imagen",
+      "Comment l'image est agrandie à l'écran : un étirement doux, ou AMD FSR 1.0 - des bords nets et des détails fins. Seulement si l'écran est plus grand que l'image",
+      "Como a imagem é ampliada para a tela: um esticamento suave ou AMD FSR 1.0 - bordas nítidas e detalhes finos. Só quando a tela é maior que a imagem",
+      "映像を画面まで拡大する方法:なめらかな引き伸ばし、またはAMD FSR 1.0(くっきりした輪郭と細部)。画面が映像より大きいときのみ",
+      "画面放大到屏幕的方式：平滑拉伸，或 AMD FSR 1.0——边缘清晰、细节丰富。仅在屏幕大于画面时生效",
+      "Come l'immagine viene ingrandita sullo schermo: uno stiramento morbido o AMD FSR 1.0, con bordi nitidi e dettagli fini. Solo se lo schermo è più grande dell'immagine",
+      "طريقة تكبير الصورة إلى الشاشة: تمديد ناعم، أو AMD FSR 1.0 بحواف حادة وتفاصيل دقيقة. فقط عندما تكون الشاشة أكبر من الصورة" },
+    { "Bilinear", "Билинейный",
+      "Bilinear", "Bilineal",
+      "Bilinéaire", "Bilinear",
+      "バイリニア", "双线性",
+      "Bilineare", "ثنائي الخطية" },
+    { "FSR Sharpness", "Резкость FSR",
+      "FSR-Schärfe", "Nitidez de FSR",
+      "Netteté FSR", "Nitidez do FSR",
+      "FSRのシャープネス", "FSR 锐化",
+      "Nitidezza FSR", "حدة FSR" },
+    { "How sharp FSR makes the enlarged picture; with FSR it takes the place of Sharpening. 0%: none",
+      "Насколько резкой FSR делает увеличенную картинку; с FSR она заменяет «Резкость». 0% - без неё",
+      "Wie scharf FSR das vergrößerte Bild macht; mit FSR ersetzt sie das Nachschärfen. 0%: keine",
+      "Qué tan nítida deja FSR la imagen ampliada; con FSR sustituye al Enfoque. 0%: ninguna",
+      "La netteté que FSR donne à l'image agrandie ; avec FSR, elle remplace l'Accentuation. 0% : aucune",
+      "Quão nítida o FSR deixa a imagem ampliada; com FSR substitui a Nitidez. 0%: nenhuma",
+      "FSRで拡大した映像のシャープさ。FSR使用時は「シャープネス」の代わりになります。0%:なし",
+      "FSR 放大后画面的锐利程度；启用 FSR 时取代“锐化”。0%：无",
+      "Quanto FSR rende nitida l'immagine ingrandita; con FSR sostituisce la Nitidezza. 0%: nessuna",
+      "مدى حدة الصورة المكبرة بواسطة FSR؛ ومع FSR تحل محل زيادة الحدة. 0%: بلا حدة" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1988,6 +2029,8 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.hurt_pad",  1.0f,  0.f, 1.f, 1.0f },    /* in danger the pad beats with her heart (DC_HURT_PAD wins) */
     { "hurt.from",     0.6f, 0.2f, 1.f, 0.6f },    /* her share of HP where the edges begin to darken (no menu row) */
     { "hurt.red",      0.45f, 0.15f, 1.f, 0.45f }, /* and where the red begins */
+    { "gfx.upscale",   1.0f,  0.f, 1.f, 1.0f },    /* 09.12.2026: the picture onto a bigger screen: 0 - bilinear, 1 - AMD FSR 1.0 (DC_FSR wins) */
+    { "gfx.fsr_sharp", 0.8f,  0.f, 1.f, 0.8f },    /* FSR's own sharpening (RCAS) in place of gfx.sharpen, 0 - none (DC_FSR_SHARP wins) */
     { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
     { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
@@ -2048,6 +2091,9 @@ MINE_ROW(mine_hurt, "gfx.hurt")                      /* 05.12.2026: the wounds o
 MINE_ROW(mine_hurtstyle, "gfx.hurt_style")
 MINE_ROW(mine_hurtpad, "gfx.hurt_pad")
 static const char *s_ch_hurtstyle[] = { "Classic", "Remake", NULL };
+MINE_ROW(mine_upscale, "gfx.upscale")                /* 09.12.2026: FSR 1.0 */
+MINE_ROW(mine_fsrsharp, "gfx.fsr_sharp")
+static const char *s_ch_upscale[] = { "Bilinear", "FSR 1.0", NULL };
 MINE_ROW(mine_texedge, "gfx.texedge")
 MINE_ROW(mine_detail, "gfx.detail")
 MINE_ROW(mine_contact, "gfx.contact")
@@ -2092,6 +2138,13 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_scrfilter_get, mine_scrfilter_set, 0, NULL },
     { NULL, "Screen Crispness", "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_scrsharp_get, mine_scrsharp_set, 100.0f, NULL },
+    /* 09.12.2026 (player: a monitor now - "do 1"): gpu_vk_raster.cpp fsr_*, main.cpp dc_raster_copy */
+    { NULL, "Upscaling", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Upscaling Filter",
+      "How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_upscale, mine_upscale_get, mine_upscale_set, 0, NULL },
+    { NULL, "FSR Sharpness", "How sharp FSR makes the enlarged picture; with FSR it takes the place of Sharpening. 0%: none",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.8f, NULL, mine_fsrsharp_get, mine_fsrsharp_set, 100.0f, NULL },
     { NULL, "Picture", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Sharpening", "Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_sharpen_get, mine_sharpen_set, 100.0f, NULL },

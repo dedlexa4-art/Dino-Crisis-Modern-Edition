@@ -4,6 +4,7 @@ THIRD-PARTY (what the setup carries)
   ufbx 0.23.1                           MIT licence
   stb_truetype 1.26                     public domain
   Hash without Sine (shaders)           MIT licence
+  AMD FidelityFX FSR 1.0 (shaders)      MIT licence
   toml11, {fmt} (come with psxrecomp)   MIT licence
   SDL2 2.30.3                           zlib licence
   Python 3.12.10 (setup only)           PSF License Agreement
@@ -26,6 +27,8 @@ libunwind, compiler-rt) and of the MinGW-w64 runtime under those licences.
 
 ufbx: Copyright (c) 2020 Samuli Raivio
 Hash without Sine: Copyright (c) 2014 David Hoskins
+FidelityFX Super Resolution 1.0 (EASU, RCAS): Copyright (c) 2021 Advanced Micro
+Devices, Inc.
 toml11: Copyright (c) 2017 Toru Niina
 {fmt}: Copyright (c) 2012 - present, Victor Zverovich
 Permission is hereby granted, free of charge, to any person obtaining a copy
