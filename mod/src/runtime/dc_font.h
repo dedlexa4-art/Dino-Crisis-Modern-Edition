@@ -66,6 +66,10 @@ int  dc_font_build_hires_strip(const char *utf8, int px, int style, int bold, in
                                unsigned char *out);
 
 const char *dc_font_family(void); /* имя семейства из таблицы name, если есть */
+/* 09.12.2026: a line in the face of the game's title strips (Times New Roman of the system) - its coverage into cov w x h,
+ * capitals cap_px high, the baseline on row baseline, the pen from x0; the right edge of the letters, or -1: no such face or
+ * a sign not in it (gpu.c, the new-game screen) */
+int  dc_font_serif_cov(const char *utf8, int cap_px, int bold, unsigned char *cov, int w, int h, int x0, int baseline);
 
 /* --- слой интерфейса поверх кадра ------------------------------------------
  * Буфер логического канваса (640x480), который present копирует последним.

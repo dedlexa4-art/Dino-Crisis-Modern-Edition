@@ -69,7 +69,8 @@ PROBLEMS
 
 Quicksave: F10 save, F9 or Del load, PageUp / PageDown slot (50 slots,
 data\quicksaves). To change the keys: MODERN OPTIONS > CONTROLS.
-Hard Mode: MODERN OPTIONS > GAME > Hard Mode. Regina takes more damage
+Hard Mode: MODERN OPTIONS > GAME > Hard Mode, or HARD on the difficulty
+screen of a new game (below). Regina takes more damage
 and bleeds faster, the dinosaurs need more hits, Med Paks heal less, and
 there are no quicksaves - only the save rooms of the game. How much, in
 data\dc_user.cfg (1 - that rule off): hard.taken (1.5), hard.bleed (2),
@@ -97,6 +98,16 @@ Keys, weapons, files, the .40 S&W, the grenades and the items with a
 model of their own stay; a taken item stays taken. DC_RAND_EMPTY=1 (a
 try) - half of the empty places of the scripts get an item too. The
 log says what was drawn where and what she took (randitems:).
+HARD and the randomizer on the difficulty screen of a new game (the
+one after NEW GAME): HARD after EASY (the game's NORMAL with Hard
+Mode) and under them RANDOMIZER ON / OFF (the items of chance). Right
+on EASY - HARD; Down - the randomizer's row: Left, Right or Cross turn
+it over, Up - back, Start - the game at once. The mouse chooses too.
+The choice is applied when the game begins and kept in
+data\dc_user.cfg: rand.items (1 - on), rand.seed (a new seed for
+every new game; LOAD GAME plays with the last choice). DC_RAND_ITEMS
+in the launch options wins over it; DC_NEWGAME=0 - the screen as the
+game has it. The log says what was chosen (newgame:).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).

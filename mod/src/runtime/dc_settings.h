@@ -64,6 +64,10 @@ void dc_menu_init(const DcOpt *opts, int count,
 #define DC_LANG_AR 9   /* 27.10.2026: арабский - справа налево (dc_font.c связывает буквы, dc_splash.cpp - плашка подсказки) */
 extern int g_dc_menu_lang;
 const char *dc_tr(const char *en);
+const char *dc_tr_lang(const char *en, int lang);   /* 09.12.2026: the same in the language given (gpu.c, the new-game screen) */
+/* 30.11.2026: the settings without a menu row (s_extra); 09.12.2026: and their setter (main.cpp, the new-game screen) */
+float dc_cfg_extra(const char *id, float def);
+int   dc_cfg_extra_set(const char *id, float v);    /* 1 - such a key is there */
 
 /* Файл настроек: dc_user.cfg рядом с exe. Загрузка применяет значения через
  * set() каждой опции; сохранение пишет текущие get(). */

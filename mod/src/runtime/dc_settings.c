@@ -1723,6 +1723,14 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "FSR 放大后画面的锐利程度；启用 FSR 时取代“锐化”。0%：无",
       "Quanto FSR rende nitida l'immagine ingrandita; con FSR sostituisce la Nitidezza. 0%: nessuna",
       "مدى حدة الصورة المكبرة بواسطة FSR؛ ومع FSR تحل محل زيادة الحدة. 0%: بلا حدة" },
+    /* 09.12.2026: the words of the new-game screen in the letters of the title strips (gpu.c ng_build) - capitals, as
+     * the strips have them; their language is that of the game's strips (dc_tr_lang), not of the menu. Spanish without
+     * the accent, as its FACIL has none */
+    { "HARD", "СЛОЖНО", "SCHWER", "DIFICIL", "DIFFICILE", "DIFÍCIL", "ハード", "困难", "DIFFICILE", "صعب" },
+    { "RANDOMIZER", "РАНДОМАЙЗЕР", "RANDOMIZER", "ALEATORIO", "ALÉATOIRE", "ALEATÓRIO", "ランダマイザー", "随机化",
+      "CASUALE", "عشوائي" },
+    { "ON", "ВКЛ", "AN", "SÍ", "OUI", "SIM", "オン", "开", "SÌ", "تشغيل" },
+    { "OFF", "ВЫКЛ", "AUS", "NO", "NON", "NÃO", "オフ", "关", "NO", "إيقاف" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1736,6 +1744,14 @@ const char *dc_tr(const char *en) {
         for (size_t i = 0; i < sizeof s_tr / sizeof s_tr[0]; i++)
             if (strcmp(s_tr[i][0], en) == 0) return s_tr[i][1];
     return en;   /* нет перевода — показываем как есть, а не пустоту */
+}
+/* 09.12.2026: a string of the table in the language given - the words of the new-game screen go in the language of the
+ * game's own strips, not of the menu (gpu.c ng_build) */
+const char *dc_tr_lang(const char *en, int lang) {
+    if (lang <= 0 || lang >= DC_LANG_COUNT || !en) return en;
+    for (size_t i = 0; i < sizeof s_tr8 / sizeof s_tr8[0]; i++)
+        if (strcmp(s_tr8[i][0], en) == 0) return s_tr8[i][lang] ? s_tr8[i][lang] : en;
+    return en;
 }
 
 static int s_open;
@@ -2042,6 +2058,9 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "hard.heal",     0.7f, 0.1f, 1.f, 0.7f },    /* stage 2: what a Med Pak heals is multiplied by this */
     { "hard.bleed",    2.0f,  1.f, 6.f, 2.0f },    /* stage 2: bleeding takes this many times as much */
     { "hard.haste",    4.0f,  1.f, 8.f, 4.0f },    /* stage 3: the raptor's clocks of stamping before a strike run this fast */
+    /* 09.12.2026: the new-game screen (main.cpp dc_newgame_apply) sets these; memory.c ri_cfg reads them (DC_RAND_ITEMS wins) */
+    { "rand.items",    0.0f,  0.f, 1.f, 0.0f },    /* the items of chance: 1 - the rounds and medicines of the rooms drawn anew */
+    { "rand.seed",     1.0f,  1.f, 9999999.f, 1.0f },  /* their seed - a new one at every NEW GAME with the randomizer on */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -2056,6 +2075,7 @@ float dc_cfg_extra(const char *id, float def) {
         if (strcmp(id, s_extra[i].id) == 0) return s_extra[i].v;
     return def;
 }
+int dc_cfg_extra_set(const char *id, float v) { return extra_set(id, v); }   /* 09.12.2026: main.cpp, the new-game screen */
 
 /* 01.12.2026 (player: "can you add all your settings to the menu? Let it be text and not so pretty"): THE SUBPAGE
  * GRAPHICS > Experimental. The table of the menu lives in main.cpp (a file of the framework); dc_menu_init puts these rows
@@ -2952,6 +2972,7 @@ static void mine_reset(float v) {
     int n = 0;
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
         float d = s_extra[i].d;
+        if (strncmp(s_extra[i].id, "rand.", 5) == 0) continue;   /* 09.12.2026: the new-game screen's choice, not a picture's */
         for (int k = 0; k < s_def_n; k++)
             if (strcmp(s_def_key[k], s_extra[i].id) == 0) d = s_def_val[k];
         if (fabsf(s_extra[i].v - d) > 1e-4f) { extra_set(s_extra[i].id, d); n++; }

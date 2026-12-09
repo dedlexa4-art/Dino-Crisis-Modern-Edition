@@ -1104,6 +1104,108 @@ int dc_font_fit_px(int cap_px, int style)
     return best;
 }
 
+/* ⭐ 09.12.2026 - THE WORDS OF THE NEW-GAME SCREEN IN THE LOOK OF THE GAME'S OWN TITLE STRIPS (player: "after New Game the
+ * game asks for the difficulty - here I want to see the randomizer and the difficulty Hard"). gpu.c draws HARD and the line
+ * RANDOMIZER OFF ON beside the game's NORMAL / EASY, which are 4-bit pictures set in Times New Roman: the X of the exit line
+ * (11.10) was drawn in it at the same height and met the strips' letters, the strips of FR and DE are its bold. Here: the
+ * mask of coverage of a line in that face from the system (%WINDIR%\Fonts\times.ttf, the bold timesbd.ttf; DC_NEWGAME_FONT -
+ * a file of one's own), its capitals cap_px high, the baseline on row baseline, the pen from x0 (>= 0). -1: no such face, or
+ * a sign of the line is not in it (Japanese, Chinese) - gpu.c takes our own font then (dc_font_render_cov). Else the right
+ * edge of the letters. */
+static stbtt_fontinfo s_sf_info[2];
+static unsigned char *s_sf_buf[2];               /* the file in memory: s_sf_info looks into it */
+static int s_sf_state[2];                        /* 0 - not looked for, 1 - loaded, -1 - none */
+static int sf_load(int b)
+{
+    if (s_sf_state[b]) return s_sf_state[b] > 0;
+    s_sf_state[b] = -1;
+    const char *own = getenv("DC_NEWGAME_FONT"), *win = getenv("WINDIR");
+    char cand[3][600];
+    int nc = 0;
+    if (own && *own) snprintf(cand[nc++], sizeof cand[0], "%s", own);
+    snprintf(cand[nc++], sizeof cand[0], "%s/Fonts/%s", (win && *win) ? win : "C:/Windows", b ? "timesbd.ttf" : "times.ttf");
+    snprintf(cand[nc++], sizeof cand[0], "/usr/share/fonts/truetype/liberation/%s",
+             b ? "LiberationSerif-Bold.ttf" : "LiberationSerif-Regular.ttf");   /* a build without Windows */
+    for (int i = 0; i < nc; i++) {
+        FILE *f = fopen(cand[i], "rb");
+        if (!f) continue;
+        fseek(f, 0, SEEK_END);
+        const long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (n <= 0 || n > (40 << 20)) { fclose(f); continue; }
+        unsigned char *buf = (unsigned char *)malloc((size_t)n);
+        if (!buf) { fclose(f); continue; }
+        const size_t rd = fread(buf, 1, (size_t)n, f);
+        fclose(f);
+        stbtt_fontinfo fi;
+        const int off = (rd == (size_t)n) ? stbtt_GetFontOffsetForIndex(buf, 0) : -1;
+        if (off < 0 || !stbtt_InitFont(&fi, buf, off)) { free(buf); continue; }
+        s_sf_info[b] = fi;
+        s_sf_buf[b] = buf;
+        s_sf_state[b] = 1;
+        fprintf(stderr, "newgame: the words of the new-game screen in %s - the face of the title strips\n", cand[i]);
+        return 1;
+    }
+    fprintf(stderr, "newgame: no %s in the system - the words of the new-game screen in our own font\n", b ? "timesbd.ttf" : "times.ttf");
+    return 0;
+}
+
+int dc_font_serif_cov(const char *utf8, int cap_px, int bold, unsigned char *cov, int w, int h, int x0, int baseline)
+{
+    if (!cov || w <= 0 || h <= 0) return -1;
+    memset(cov, 0, (size_t)w * (size_t)h);
+    const int b = bold ? 1 : 0;
+    if (!utf8 || cap_px <= 0 || x0 < 0 || !sf_load(b)) return -1;
+    char ab[AR_BUF]; utf8 = ar_vis(utf8, ab);    /* Arabic: its forms and its order, as dc_font_render_cov */
+    const stbtt_fontinfo *fi = &s_sf_info[b];
+    int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+    if (!stbtt_GetCodepointBox(fi, 'H', &bx0, &by0, &bx1, &by1) || by1 <= by0) return -1;
+    const float sc = (float)cap_px / (float)(by1 - by0);
+    for (const char *p = utf8; *p; ) {           /* every sign of the line must be in this face */
+        int cp;
+        p = utf8_next(p, &cp);
+        if (cp == '\n') break;
+        if (cp != ' ' && !stbtt_FindGlyphIndex(fi, cp)) return -1;
+    }
+    float pen = (float)x0;
+    int prev = 0, right = x0;
+    for (const char *p = utf8; *p; ) {
+        int cp;
+        p = utf8_next(p, &cp);
+        if (cp == '\n') break;
+        if (prev) pen += sc * (float)stbtt_GetCodepointKernAdvance(fi, prev, cp);
+        int adv = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(fi, cp, &adv, &lsb);
+        const int ipen = (int)pen;                   /* pen >= x0 >= 0: the cut is the floor */
+        const float fx = pen - (float)ipen;
+        int gx0 = 0, gy0 = 0, gx1 = 0, gy1 = 0;
+        stbtt_GetCodepointBitmapBoxSubpixel(fi, cp, sc, sc, fx, 0.0f, &gx0, &gy0, &gx1, &gy1);
+        const int gw = gx1 - gx0, gh = gy1 - gy0;
+        if (gw > 0 && gh > 0 && gw <= 512 && gh <= 512) {
+            unsigned char *bm = (unsigned char *)malloc((size_t)gw * (size_t)gh);
+            if (bm) {
+                stbtt_MakeCodepointBitmapSubpixel(fi, bm, gw, gh, gw, sc, sc, fx, 0.0f, cp);
+                const int ox = ipen + gx0, oy = baseline + gy0;
+                for (int y = 0; y < gh; y++) {
+                    const int ty = oy + y;
+                    if (ty < 0 || ty >= h) continue;
+                    for (int x = 0; x < gw; x++) {
+                        const int tx = ox + x;
+                        const unsigned char c = bm[y * gw + x];
+                        if (tx < 0 || tx >= w || !c) continue;
+                        if (c > cov[ty * w + tx]) cov[ty * w + tx] = c;
+                    }
+                }
+                if (ox + gw > right) right = ox + gw;
+                free(bm);
+            }
+        }
+        pen += sc * (float)adv;
+        prev = cp;
+    }
+    return right;
+}
+
 /* ---- атлас шрифта игры из TTF (2026-09-02) --------------------------------
  * Страница 4bpp 256×256 (32768 байт, младший полубайт — левый пиксель), ячейка
  * 16×16, 16 в ряд; cell_cp[i] — код символа ячейки i (0 — не трогать).

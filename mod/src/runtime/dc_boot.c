@@ -167,6 +167,7 @@ static const LogKeep s_keep[] = {
     { "splash: language selection*", 2 }, { "splash: about the mod*", 2 }, { "splash: controls layout*", 2 },
     { "splash: closed*", 4 }, { "quit: leaving the game*", 1 },
     { "titlequit: *", 4 },             /* 24.10.2026: the exit item of the main menu - which line of which version, or why none */
+    { "newgame: *", 40 },              /* 09.12.2026: HARD and the randomizer on the difficulty screen - the words, the choice, applied */
     { "talk2: speech *", 6 },          /* 24.10.2026: is the speech on the disc the recording the faces were made for */
     /* failures, wherever they come from */
     { "*FAILED*", 16 }, { "*failed*", 16 }, { "*VK_ERROR*", 8 }, { "*device lost*", 4 }, { "*not found*", 8 },
