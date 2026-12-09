@@ -2219,6 +2219,7 @@ const char* dc_room_name(int room) {
     return "?";
 }
 static int  s_room_by_lba = -1;
+static int  s_room_lba_i = -1;     /* 09.12.2026: the sector range the last read of a room fell into (dc_room_disc_block) */
 
 static void rlba_load(void) {
     if (s_rlba_loaded) return;
@@ -2249,10 +2250,12 @@ void dc_room_note_lba(int lba) {
     rlba_load();
     for (int i = 0; i < s_rlba_n; i++)
         if (lba >= s_rlba[i].lo && lba < s_rlba[i].hi) {
+            s_room_lba_i = i;
             if (s_room_by_lba != s_rlba[i].room) {
                 s_room_by_lba = s_rlba[i].room;
                 fprintf(stderr, "room id: now room %d (sector %d)%c", s_room_by_lba, lba, 10);
             }
+            { extern void dc_rand_items_sector(void); dc_rand_items_sector(); }   /* 09.12.2026: DC_RAND_ITEMS - the items of chance laid at once (memory.c) */
             return;
         }
 }
@@ -4786,6 +4789,40 @@ static int rsub_load(int src) {
     free(s_rsub_mem);
     s_rsub_mem = m; s_rsub_len = blen; s_rsub_src = src; s_rsub_dst = -1; s_rsub_sig = 0; s_rsub_n = 0; s_rsub_live = 0;
     fprintf(stderr, "room subst: %s room block %u bytes read from the disc image (sectors %d..%d)%c", dc_room_name(src), blen, lo, hi - 1, 10);
+    return 1;
+}
+/* 09.12.2026: the room block of a room as its file on the disc image holds it - the reading of rsub_load (the sectors of
+ * rooms_lba.txt, the entries of the container, LZSS type 7 or raw type 0 at 0x80100000; mods\ files are honoured by
+ * cdrom_image_read_sector), for memory.c: the mode of chance for the items (DC_RAND_ITEMS) has to know the room's script
+ * before the game has unpacked it. The range the game is reading now is taken when it is this room's. *out is malloc'd, the
+ * caller frees it; byte 0 is 0x80100000 in the game. 0 - no such room, a sector not read, or no room block in the file */
+int dc_room_disc_block(int room, uint8_t **out, uint32_t *outlen) {
+    *out = NULL; *outlen = 0;
+    rlba_load();
+    int lo = -1, hi = -1;
+    if (s_room_lba_i >= 0 && s_room_lba_i < s_rlba_n && s_rlba[s_room_lba_i].room == room) {
+        lo = s_rlba[s_room_lba_i].lo; hi = s_rlba[s_room_lba_i].hi;
+    } else {
+        for (int i = 0; i < s_rlba_n; i++) if (s_rlba[i].room == room) { lo = s_rlba[i].lo; hi = s_rlba[i].hi; break; }
+    }
+    if (room < 0 || lo < 0 || hi <= lo || hi - lo > 4096) return 0;
+    const size_t flen = (size_t)(hi - lo) * 2048u;
+    uint8_t *f = (uint8_t *)malloc(flen);
+    if (!f) return 0;
+    for (int sct = lo; sct < hi; sct++)
+        if (!cdrom_image_read_sector((uint32_t)sct, f + (size_t)(sct - lo) * 2048u)) { free(f); return 0; }
+    uint8_t *blk = NULL; uint32_t blen = 0;
+    size_t pos = 0x800;
+    for (uint32_t off = 0; off + 16u <= 0x800u; off += 16u) {
+        const uint32_t t = rrm_u32(f, off), sz = rrm_u32(f, off + 4u), dest = rrm_u32(f, off + 8u);
+        if (t > 20u || sz == 0u || sz > flen || pos + sz > flen) break;
+        if (!blk && t == 7u) blk = rsub_lzss(f + pos, sz, &blen);
+        else if (!blk && t == 0u && dest == 0x80100000u) { blk = (uint8_t *)malloc(sz); if (blk) { memcpy(blk, f + pos, sz); blen = sz; } }
+        pos += sz; pos = (pos + 2047u) & ~(size_t)2047u;
+    }
+    free(f);
+    if (!blk || blen < 0x2Cu || blen > 0x100000u || rrm_u32(blk, 7u * 4u) != 0x80100028u) { free(blk); return 0; }
+    *out = blk; *outlen = blen;
     return 1;
 }
 

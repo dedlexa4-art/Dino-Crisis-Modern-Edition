@@ -21,8 +21,13 @@ rem  - put one thing into an emergency box and take it out again.
 rem One more raptor (09.12.2026): take "rem " away from the line "rem set DC_EXTRA_RAPTOR=1" below, and one more
 rem raptor comes into the first room with raptors after a load (all - every room with raptors; ST30C,ST112 - those
 rem rooms); the lines "extraraptor:" of the log say where it came or why not.
+rem The items of chance (09.12.2026): take "rem " away from the line "rem set DC_RAND_ITEMS=1" below, and the rounds
+rem and the medicines the rooms give are drawn anew (another number - another set; keys and weapons stay); pick up
+rem a few of them and open the items screen after each; the lines "randitems:" say what was drawn where, when it
+rem was laid and what she took.
 cd /d "%~dp0"
 set DC_LOG_DIAG=1
 set DC_RAND_TRACE=1
 rem set DC_EXTRA_RAPTOR=1
+rem set DC_RAND_ITEMS=1
 start "" "%~dp0DinoCrisisME.exe"

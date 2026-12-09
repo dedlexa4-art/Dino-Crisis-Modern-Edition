@@ -89,6 +89,14 @@ comes into the first room with raptors after a load (a save, a new
 game, a quicksave, Continue); all - into every room with raptors;
 ST30C,ST112 - into those rooms. It is the room's own raptor, made by
 the game; the log says where it came or why not (extraraptor:).
+The items of chance: DC_RAND_ITEMS=1 (in Steam's launch options:
+DC_RAND_ITEMS=1 %command%) - the rounds and the medicines the rooms
+give are drawn anew from a seed: the same seed - the same items in the
+same places, every visit; another number (or a word) - another set.
+Keys, weapons, files, the .40 S&W, the grenades and the items with a
+model of their own stay; a taken item stays taken. DC_RAND_EMPTY=1 (a
+try) - half of the empty places of the scripts get an item too. The
+log says what was drawn where and what she took (randitems:).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).

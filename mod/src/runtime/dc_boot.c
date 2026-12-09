@@ -154,6 +154,7 @@ static const LogKeep s_keep[] = {
     { "dc_settings: dc_user.cfg - *", 1 }, { "psxrecomp: *", 6 },
     { "hard mode: *", 8 }, { "hard: *", 400 },   /* 03.12.2026: Hard Mode on/off and what it did to her HP (memory.c) */
     { "extraraptor: *", 300 },         /* 09.12.2026: one more raptor (DC_EXTRA_RAPTOR, memory.c) - where it came or why not */
+    { "randitems: *", 600 },           /* 09.12.2026: the items of chance (DC_RAND_ITEMS, memory.c) - what was drawn where, laid, taken */
     { "cdrom: subchannel*", 4 }, { "game: stopped for good*", 2 },   /* 23.10.2026: LibCrypt discs (cdrom.c, main.cpp) */
     /* 23.10.2026: does the machine keep up - frames per second, frames skipped to stay in real time, the sound running dry */
     { "perf: *", 30 }, { "audio: queue*", 12 }, { "preload: *", 1 },
