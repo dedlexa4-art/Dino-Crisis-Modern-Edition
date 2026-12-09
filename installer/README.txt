@@ -108,6 +108,18 @@ data\dc_user.cfg: rand.items (1 - on), rand.seed (a new seed for
 every new game; LOAD GAME plays with the last choice). DC_RAND_ITEMS
 in the launch options wins over it; DC_NEWGAME=0 - the screen as the
 game has it. The log says what was chosen (newgame:).
+More chance with the randomizer on: each raptor and pteranodon takes
+its own share of her hits (one in six a fifth more or fewer, the
+toughest about 1.5 times; in Hard on top of Hard's own, up to 1.9),
+and one more raptor comes by chance into a room with raptors (15% of
+the visits, 35% in Hard). Hard with the randomizer draws harder: each
+raptor its own haste before a strike, each blow she takes its own
+weight (never lighter than the game's), and leaner items - fewer
+medicines, smaller packs of rounds (9mm 6-12, shells 2-4, darts
+1-3). In data\dc_user.cfg (0 - that part off): rand.tough (0.2),
+rand.tough.hard (0.3), rand.raptor (0.15), rand.raptor.hard (0.35),
+rand.haste (0.35), rand.bite (0.25). DC_EXTRA_RAPTOR=0 - no extra
+raptor at all. The log says what each creature drew (randfoes:).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).

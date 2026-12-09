@@ -2061,6 +2061,13 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     /* 09.12.2026: the new-game screen (main.cpp dc_newgame_apply) sets these; memory.c ri_cfg reads them (DC_RAND_ITEMS wins) */
     { "rand.items",    0.0f,  0.f, 1.f, 0.0f },    /* the items of chance: 1 - the rounds and medicines of the rooms drawn anew */
     { "rand.seed",     1.0f,  1.f, 9999999.f, 1.0f },  /* their seed - a new one at every NEW GAME with the randomizer on */
+    /* 09.12.2026: the creatures of chance (memory.c), with the randomizer on; 0 - that part off */
+    { "rand.raptor",      0.15f, 0.f, 1.f,  0.15f },   /* one more raptor in a room with raptors: the share of the visits */
+    { "rand.raptor.hard", 0.35f, 0.f, 1.f,  0.35f },   /* the same in Hard */
+    { "rand.tough",       0.2f,  0.f, 0.6f, 0.2f },    /* each raptor and pteranodon its own share of her hits: the spread */
+    { "rand.tough.hard",  0.3f,  0.f, 0.6f, 0.3f },    /* the same in Hard, on top of hard.dinohp */
+    { "rand.haste",       0.35f, 0.f, 0.8f, 0.35f },   /* Hard: each raptor its own haste before a strike (times hard.haste) */
+    { "rand.bite",        0.25f, 0.f, 0.6f, 0.25f },   /* Hard: each blow she takes its own weight (times hard.taken) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
