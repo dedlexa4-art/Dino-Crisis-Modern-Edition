@@ -10,6 +10,7 @@
 // against 4x the minimum and 4x the maximum of the ring), at most FSR_RCAS_LIMIT, times the sharpness (exp2(-stops)). The
 // noise detection (a high-pass against the local contrast) halves it on what looks like grain or dither, not an edge.
 // The two limiters are kept from 0 / 0 where the ring is all black or all white (there is nothing to sharpen there).
+// The result is never darker than the darkest of the cross (end of main): no dark ring, the halo's light stays on dark texels.
 layout(binding = 0) uniform sampler2D src;
 layout(push_constant) uniform PC {
     vec4 con0;   // (EASU's; not read)
@@ -50,5 +51,13 @@ void main() {
     if (pc.lim.w > 0.5) lobe *= nz;
     float rcpL = rcpMed(4.0 * lobe + 1.0);
     vec3 c = (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcpL;
-    o = vec4(c, ee.a);
+    // 09.12.2026 (player: "on some halos black pixels show through at the edges"): NEVER DARKER THAN THE DARKEST OF ITS CROSS.
+    // RCAS is the last pass of the frame, after the halo (dc_glow_comp.frag), which only adds light. Its limiters keep the result
+    // within 0..1, not within the neighbours: a pixel darker than its cross went further down (a dark texel of a wall, a seam, a
+    // thin line among the halo's light: at the default sharpness 0.13 among four of 0.53 became 0.09), so the light the halo
+    // laid on it was taken back. Where the halo is bright, a channel of the cross is at 1 and the limiters stop RCAS on their
+    // own - so it showed only at the halo's soft edge, as black dots coming through it. CAS had the same fault (dc_cas.frag,
+    // 07.12; in FSR frames RCAS takes its place). Now the result is at least the darkest of the cross and the pixel itself:
+    // edges are made steeper and highlights lift as before, only the dark ring past the neighbours is gone.
+    o = vec4(max(c, min(mn4, e)), ee.a);
 }
