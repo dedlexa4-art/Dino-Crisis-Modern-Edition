@@ -4716,7 +4716,12 @@ static unsigned              s_vZGen = 0;                    /* 29.10.2026: Ð¸ Ð
  * particles a puff in the room, lit by the room's light, the game's lamps, the 'glows' lights, the flash and the moon. With the
  * mist or the smoke on and the Lamp Haze off the haze's half-size pass still runs (empty): the addition reads its target. Their data
  * - the air block (s_fxUbo, binding 4 of the set; air_fill in vol_run, frames A and B). GRAPHICS > Experimental: Room Mist
- * (gfx.mist), Gun Smoke (gfx.smoke); DC_MIST, DC_SMOKE win. */
+ * (gfx.mist), Gun Smoke (gfx.smoke); DC_MIST, DC_SMOKE win.
+ * 09.12.2026 (player: "do the combat and shooting first"): THE BLOOD MIST - the same puffs, kinds 5 and 6: where her round went
+ * into a creature (memory.c dc_blood_place, where the game's blood is moved to the point of the hit - the Modern type) a dark
+ * red burst, most of it on along the round's way and a little back at her, that stops at once, hangs, sinks and melts within a
+ * second; the shotgun's and the grenade's bigger (dcvk_blood_add). Its own strength (GRAPHICS > Experimental > Combat: Blood
+ * Mist, gfx.bloodmist; DC_BLOODMIST wins), in smk0.z of the air block; with the Gun Smoke at 0 it still comes. */
 enum { AIR_HAZE = 1, AIR_MIST = 2, AIR_SMOKE = 4 };
 #define SMOKE_MAX 24
 static_assert(20 + SMOKE_MAX * 8 <= FX_UBO_FLOATS, "the smoke's puffs must fit the air block");
@@ -4731,10 +4736,12 @@ static int        s_smkN = 0;
 static unsigned   s_smkSerial = 0;
 static std::mutex s_smkMx;      /* the puffs come from the emulation (a round written off, the game's fire); the frames between the
                                  * ticks read them on the present thread */
-static const float SMOKE_LIFE[5] = { 1.8f, 2.6f, 2.2f, 3.2f, 1.2f };   /* handgun, shotgun, launcher, blast, dart - K_LIFE of dc_smoke.vert */
+static const float SMOKE_LIFE[7] = { 1.8f, 2.6f, 2.2f, 3.2f, 1.2f, 0.9f, 1.3f };   /* handgun, shotgun, launcher, blast, dart, blood, blood
+                                                                                 * (the shotgun's, the grenade's) - K_LIFE of dc_smoke.vert */
 extern "C" int dc_orig_nogfx(void);
 static float mist_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_MIST", "gfx.mist", 0.5f, 0.f, 1.f); }
 static float smoke_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_SMOKE", "gfx.smoke", 0.7f, 0.f, 1.f); }
+static float blood_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_BLOODMIST", "gfx.bloodmist", 0.7f, 0.f, 1.f); }
 /* seconds since the first call: the haze's time, the drift of the mist, the age of a puff */
 static double vol_clock(void) {
     static const double qf = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (double)f.QuadPart; }();
@@ -4752,10 +4759,9 @@ extern "C" void dcvk_mist_room(int ok, float floorY, int sky, const float* moon)
 }
 /* pt_renderer.c: whether a shot or a blast leaves smoke (asked before the flash is armed) */
 extern "C" int dcvk_smoke_on(void) { return !dc_orig_nogfx() && smoke_amount() > 0.f; }
-/* pt_renderer.c fl_shot_now / fl_blast: a puff at p (the room); dir - the shot's way (x and z of the room are taken; nullptr - a
- * blast). kind: 0 handgun, 1 shotgun, 2 grenade launcher, 3 a grenade's blast, 4 dart. The list full - the oldest goes */
-extern "C" void dcvk_smoke_add(int kind, const float* p, const float* dir) {
-    if (!p || kind < 0 || kind > 4 || !dcvk_smoke_on()) return;
+/* a puff at p (the room); dir - its way (x and z of the room are taken; nullptr - none). The list full - the oldest goes.
+ * Returns the puffs now */
+static int smoke_push(int kind, const float* p, const float* dir) {
     const double now = vol_clock();
     int n = 0;
     {
@@ -4769,11 +4775,27 @@ extern "C" void dcvk_smoke_add(int kind, const float* p, const float* dir) {
         s.kind = kind; s.t0 = now; s.seed = (s_smkSerial++ * 37u + 11u) & 1023u;
         n = s_smkN;
     }
+    return n;
+}
+/* pt_renderer.c fl_shot_now / fl_blast: a puff at p (the room); dir - the shot's way (nullptr - a blast). kind: 0 handgun,
+ * 1 shotgun, 2 grenade launcher, 3 a grenade's blast, 4 dart */
+extern "C" void dcvk_smoke_add(int kind, const float* p, const float* dir) {
+    if (!p || kind < 0 || kind > 4 || !dcvk_smoke_on()) return;
+    const int n = smoke_push(kind, p, dir);
     static long cnt = 0;
     if (++cnt <= 20) {
         static const char* const nm[5] = { "handgun", "shotgun", "grenade launcher", "grenade blast", "dart" };
         std::fprintf(stderr, "smoke: %s at %.0f,%.0f,%.0f (%d puffs)%c", nm[kind], p[0], p[1], p[2], n, 10);
     }
+}
+/* 09.12.2026: memory.c dc_blood_place - the blood mist at the point of a hit p; dir - the round's way from the camera; big - the
+ * shotgun's or the grenade's (kind 6, else 5) */
+extern "C" void dcvk_blood_add(const float* p, const float* dir, int big) {
+    if (!p || dc_orig_nogfx() || blood_amount() <= 0.f) return;
+    const int n = smoke_push(big ? 6 : 5, p, dir);
+    static long cnt = 0;
+    if (++cnt <= 20)
+        std::fprintf(stderr, "bloodmist: %s at %.0f,%.0f,%.0f (%d puffs)%c", big ? "big" : "small", p[0], p[1], p[2], n, 10);
 }
 /* pt_renderer.c dc_flash_frame: another room or a load - the old smoke goes */
 extern "C" void dcvk_smoke_clear(void) { std::lock_guard<std::mutex> lk(s_smkMx); s_smkN = 0; }
@@ -4782,7 +4804,7 @@ extern "C" void dcvk_smoke_clear(void) { std::lock_guard<std::mutex> lk(s_smkMx)
 static int air_wanted(void) {
     int a = s_pp[PP_VL_ON] > 0.5f ? AIR_HAZE : 0;
     if (s_mistOk && mist_amount() > 0.f) a |= AIR_MIST;
-    if (smoke_amount() > 0.f) {
+    if (smoke_amount() > 0.f || blood_amount() > 0.f) {     /* 09.12.2026: and the blood mist */
         const double now = vol_clock();
         std::lock_guard<std::mutex> lk(s_smkMx);
         int n = 0;
@@ -4828,7 +4850,7 @@ static int air_fill(int air) {
             q[4] = s.dir[0]; q[5] = s.dir[1]; q[6] = (float)s.kind; q[7] = (float)s.seed;
             n++;
         }
-        F[12] = (float)n; F[13] = smoke_amount();
+        F[12] = (float)n; F[13] = smoke_amount(); F[14] = blood_amount();
         for (int i = 0; i < 3; i++) { const float a = amb[i] * 2.4f; F[16 + i] = a > 0.5f ? 0.5f : a; }
     }
     return n;

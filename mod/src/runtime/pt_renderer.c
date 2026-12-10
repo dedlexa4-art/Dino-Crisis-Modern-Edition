@@ -1345,6 +1345,49 @@ float dc_damage_mult(int weapon, float dist) {
     return dc_focus_damage_scale();                     /* HANDGUN and the rest */
 }
 
+/* ===== 09.12.2026: THE CRITICAL SHOT (player: "do the combat and shooting first" - the remakes' critical hit) ==============
+ * Now and then a round of her handgun strikes three times as hard (crit.chance 0.10, crit.mult 3 in dc_user.cfg); the crosshair
+ * flashes gold and the pad gives a short buzz (main.cpp dc_hud_frame and dc_rumble_frame watch g_dc_crit_n). It makes the game
+ * easier, so it is off unless chosen (GRAPHICS > Experimental > Combat: Critical Shots, game.crit; DC_CRIT wins). In the Modern
+ * type with Focus Aim on only a round from a crosshair settled to the end and held may (the test of Focus Aim's x1.5 above:
+ * focus_curve(s_focus_shot) >= 0.985 and s_hold_shot >= focus_hold_time()), and the two multiply; with Focus Aim off and in the
+ * Original type any round of the handgun may. One roll a shot (g_real_shot_vb), within 30 frames of it, on the first hit of each
+ * creature; our own generator - the game's seed drives its damage rolls and behaviour. memory.c dc_focus_damage_half asks it for
+ * each hit of her handgun; the log says the rolls (crit:). */
+volatile unsigned g_dc_crit_n = 0;           /* critical shots so far */
+float dc_crit_mult(int wclass, int slot, int modern) {
+    extern float dc_cfg_extra(const char *id, float def);
+    extern uint64_t s_frame_count;
+    static uint64_t shot = 0;                /* the shot rolled for */
+    static int crit = 0, en = -2;
+    static unsigned done = 0;                /* the creatures it has already struck (a bit a slot) */
+    static uint32_t rs = 0;
+    if ((wclass & 0xF0) != 0x20 || slot < 0 || slot >= 10) return 1.f;
+    if (en == -2) { const char *e = getenv("DC_CRIT"); en = (e && *e) ? (*e != '0') : -1; }
+    if (!(en >= 0 ? en : dc_cfg_extra("game.crit", 0.f) >= 0.5f)) return 1.f;
+    if (!g_real_shot_vb || s_frame_count - g_real_shot_vb > 30) return 1.f;   /* no round of hers has just left the gun */
+    if (g_real_shot_vb != shot) {
+        shot = g_real_shot_vb; done = 0;
+        const int settled = focus_curve(s_focus_shot) >= 0.985f && s_hold_shot >= focus_hold_time();
+        const int may = (modern && g_opt_focus_mode >= 1) ? settled : 1;
+        if (!rs) { rs = 0x9E3779B9u ^ (uint32_t)(s_frame_count * 2654435761u); if (!rs) rs = 1u; }
+        rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5;
+        const float roll = (float)(rs >> 8) / 16777216.f;
+        const float chance = dc_cfg_extra("crit.chance", 0.10f);
+        crit = may && roll < chance;
+        if (crit) g_dc_crit_n++;
+        static long n = 0, nc = 0;
+        if (crit ? ++nc <= 200 : ++n <= 60)
+            fprintf(stderr, "crit: slot %d - %s (roll %.2f, chance %.2f; %s)%c", slot,
+                    crit ? "CRITICAL" : "no", (double)roll, (double)chance,
+                    !(modern && g_opt_focus_mode >= 1) ? "any round may in this mode"
+                        : settled ? "the crosshair settled and held" : "the crosshair was not settled and held - it may not", 10);
+    }
+    if (!crit || ((done >> slot) & 1u)) return 1.f;
+    done |= 1u << slot;
+    return dc_cfg_extra("crit.mult", 3.f);
+}
+
 /* ===== DAMAGE READOUT (2026-09-04, player: "можешь выводить в углу сколько
  * урона я наношу... как дебаг чисто"). A small ring of the last hits, filled
  * from the HP-write hook in memory.c and drawn by the HUD as plain text in a

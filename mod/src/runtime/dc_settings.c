@@ -1598,6 +1598,56 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "每次射击都会在枪口留下一团烟雾，霰弹枪的更浓；手榴弹会留下一团慢慢沉降、逐渐消散的烟云。0%：关闭",
       "Ogni sparo lascia uno sbuffo di fumo alla bocca dell'arma, il fucile a pompa uno più denso; una granata lascia una nuvola che si posa e svanisce. 0%: disattivato",
       "كل طلقة تترك نفخة دخان عند فوهة السلاح، وبندقية الصيد أكثف؛ والقنبلة تترك سحابة تهبط ثم تذوب. 0%: إيقاف" },
+    /* 09.12.2026: GRAPHICS > Experimental > Combat - the ammo counter, the health ring, the critical shot, the blood mist
+     * (the header "Combat" is translated above, for the GAME tab) */
+    { "Ammo Counter", "Счётчик патронов", "Munitionsanzeige", "Contador de munición", "Compteur de munitions", "Contador de munição",
+      "残弾表示", "弹药计数", "Contatore munizioni", "عداد الذخيرة" },
+    { "While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty",
+      "Пока Регина целится, у прицела видно, сколько патронов в оружии, а у дробовика - и чем он заряжен; мало - янтарный, пусто - красный",
+      "Solange Regina zielt, steht neben dem Fadenkreuz, wie viele Patronen in der Waffe sind, bei der Schrotflinte auch die Ladung; wenige: bernsteinfarben, leer: rot",
+      "Mientras Regina apunta, junto a la retícula se ven las balas del arma y la carga de la escopeta; ámbar si quedan pocas, rojo si está vacía",
+      "Quand Regina vise, les balles de son arme s'affichent près du réticule, avec la charge du fusil à pompe ; ambre s'il en reste peu, rouge si l'arme est vide",
+      "Enquanto Regina mira, as balas da arma aparecem junto à retícula, com a carga da espingarda; âmbar quando são poucas, vermelho quando vazia",
+      "レジーナが構えている間、照準の横に装填数を表示します(ショットガンは弾の種類も)。残り少ないと琥珀色、空になると赤",
+      "蕾吉娜瞄准时，准星旁显示枪内的子弹数，霰弹枪还会显示装填的弹种；子弹不多时为琥珀色，打空时为红色",
+      "Mentre Regina mira, accanto al mirino compaiono i colpi nell'arma, con la carica del fucile a pompa; ambra se sono pochi, rosso se è scarica",
+      "أثناء تصويب ريجينا يظهر بجانب علامة التصويب عدد الطلقات في سلاحها مع نوع حشوة بندقية الصيد؛ كهرماني عند قلتها وأحمر عند نفادها" },
+    { "Health Ring", "Кольцо здоровья", "Lebensring", "Anillo de salud", "Anneau de santé", "Anel de saúde", "体力リング", "生命环",
+      "Anello della salute", "حلقة الصحة" },
+    { "After a blow or healing, a ring of Regina's health shows for a moment in the bottom right corner",
+      "После удара или лечения в правом нижнем углу ненадолго появляется кольцо здоровья Регины",
+      "Nach einem Treffer oder einer Heilung erscheint unten rechts kurz ein Ring mit Reginas Gesundheit",
+      "Tras un golpe o una curación, un anillo con la salud de Regina aparece un momento en la esquina inferior derecha",
+      "Après un coup ou un soin, un anneau de la santé de Regina apparaît un instant en bas à droite",
+      "Depois de um golpe ou de uma cura, um anel com a saúde de Regina aparece por um momento no canto inferior direito",
+      "攻撃を受けたときや回復したとき、右下にレジーナの体力リングが少しのあいだ表示されます",
+      "受到攻击或治疗之后，右下角会短暂显示蕾吉娜的生命环",
+      "Dopo un colpo o una cura, un anello con la salute di Regina compare per un momento nell'angolo in basso a destra",
+      "بعد ضربة أو علاج تظهر لحظةً في الزاوية السفلية اليمنى حلقة صحة ريجينا" },
+    { "Critical Shots", "Критические выстрелы", "Kritische Treffer", "Disparos críticos", "Tirs critiques", "Tiros críticos",
+      "クリティカルショット", "暴击射击", "Colpi critici", "طلقات حاسمة" },
+    { "Now and then a handgun round strikes three times as hard (in Modern, only with the crosshair settled): a gold flash and a short buzz",
+      "Иногда пуля пистолета бьёт втрое сильнее (в современном типе - только при сведённом прицеле): золотая вспышка и короткая вибрация",
+      "Ab und zu trifft eine Pistolenkugel dreimal so hart (bei Modern nur mit ruhigem Fadenkreuz): ein goldener Blitz und ein kurzes Vibrieren",
+      "De vez en cuando una bala de pistola golpea el triple (en Moderno, solo con la retícula cerrada): un destello dorado y una vibración corta",
+      "De temps en temps, une balle de pistolet frappe trois fois plus fort (en Moderne, seulement réticule resserré) : un éclair doré et une brève vibration",
+      "De vez em quando uma bala de pistola atinge com o triplo da força (no Moderno, só com a retícula fechada): um brilho dourado e uma vibração curta",
+      "ハンドガンの弾がときどき3倍の威力で命中します(モダンでは照準を絞り切ったときのみ)。金色に光り、短く振動します",
+      "手枪子弹偶尔会造成三倍伤害(现代模式下仅限准星完全收拢时)：金色闪光并伴有短促振动",
+      "Ogni tanto un colpo di pistola colpisce tre volte più forte (in Moderno solo col mirino stretto): un lampo dorato e una breve vibrazione",
+      "أحياناً تضرب رصاصة المسدس بثلاثة أضعاف القوة (في النمط الحديث فقط مع علامة تصويب مستقرة): وميض ذهبي واهتزاز قصير" },
+    { "Blood Mist", "Кровавая дымка", "Blutnebel", "Niebla de sangre", "Brume de sang", "Névoa de sangue", "血煙", "血雾",
+      "Nebbia di sangue", "رذاذ الدم" },
+    { "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
+      "В современном типе там, где пуля входит в существо, вырывается тёмно-красная дымка, повисает и оседает; от дробовика и гранат - гуще. 0% - выкл.",
+      "Bei Modern bricht dort, wo ein Geschoss in eine Kreatur eindringt, ein dunkelroter Nebel hervor, schwebt und sinkt; bei Schrotflinte und Granaten dichter. 0%: aus",
+      "En Moderno, donde una bala entra en una criatura brota una niebla rojo oscuro que flota y se asienta; más densa con la escopeta y las granadas. 0%: desactivado",
+      "En Moderne, là où une balle entre dans une créature jaillit une brume rouge sombre qui flotte puis retombe ; plus dense au fusil à pompe et à la grenade. 0% : désactivé",
+      "No Moderno, onde uma bala entra numa criatura surge uma névoa vermelho-escura que paira e assenta; mais densa com a espingarda e as granadas. 0%: desligado",
+      "モダンでは、弾が生き物に当たった場所から暗赤色の血煙が噴き出し、漂って沈みます。ショットガンとグレネードではより濃くなります。0%:オフ",
+      "现代模式下，子弹打进生物的位置会喷出暗红色的血雾，悬停后慢慢沉降；霰弹枪和手榴弹的更浓。0%：关闭",
+      "In Moderno, dove un proiettile entra in una creatura esplode una nebbia rosso scuro che resta sospesa e si posa; più densa con il fucile a pompa e le granate. 0%: disattivato",
+      "في النمط الحديث، حيث تدخل الطلقة في مخلوق ينبثق رذاذ أحمر داكن يعلق في الهواء ثم يهبط؛ أكثف مع بندقية الصيد والقنابل. 0%: إيقاف" },
     /* 04.12.2026: Faster on Steam Deck */
     { "Performance", "Производительность", "Leistung", "Rendimiento", "Performances", "Desempenho", "パフォーマンス", "性能",
       "Prestazioni", "الأداء" },
@@ -2081,6 +2131,13 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
     { "gfx.mist",      0.5f,  0.f, 1.f, 0.5f },    /* 09.12.2026: a mist low over the floor in the room's light, 0 - off (DC_MIST wins) */
     { "gfx.smoke",     0.7f,  0.f, 1.f, 0.7f },    /* puffs of smoke after shots, a cloud after a grenade, 0 - off (DC_SMOKE wins) */
+    /* 09.12.2026: COMBAT (player: "do the combat and shooting first") - GRAPHICS > Experimental > Combat */
+    { "gfx.bloodmist", 0.7f,  0.f, 1.f, 0.7f },    /* a dark red mist where her round goes into a creature, 0 - off (DC_BLOODMIST wins) */
+    { "hud.ammo",      1.0f,  0.f, 1.f, 1.0f },    /* while she aims, the rounds in her gun by the crosshair (DC_HUD_AMMO wins) */
+    { "hud.health",    1.0f,  0.f, 1.f, 1.0f },    /* after a blow or healing, the ring of her health for a moment (DC_HUD_HEALTH) */
+    { "game.crit",     0.0f,  0.f, 1.f, 0.0f },    /* now and then a round of her handgun strikes crit.mult times as hard (DC_CRIT) */
+    { "crit.chance",   0.10f, 0.f, 1.f, 0.10f },   /* its chance a shot (no menu row) */
+    { "crit.mult",     3.0f,  1.f, 10.f, 3.0f },   /* how many times as hard (no menu row) */
     /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
     { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
     { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
@@ -2161,6 +2218,10 @@ MINE_ROW(mine_rim, "gfx.rim")
 MINE_ROW(mine_depthfog, "gfx.depthfog")
 MINE_ROW(mine_mist, "gfx.mist")                      /* 09.12.2026: the room mist and the gun smoke */
 MINE_ROW(mine_smoke, "gfx.smoke")
+MINE_ROW(mine_bloodmist, "gfx.bloodmist")            /* 09.12.2026: combat */
+MINE_ROW(mine_hudammo, "hud.ammo")
+MINE_ROW(mine_hudhealth, "hud.health")
+MINE_ROW(mine_crit, "game.crit")
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -2257,6 +2318,21 @@ static const DcOpt s_mine[] = {
     { NULL, "Gun Smoke",
       "Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_smoke_get, mine_smoke_set, 100.0f, NULL },
+    /* 09.12.2026 (player: "do the combat and shooting first"): main.cpp dc_hud_frame (the counter, the ring), pt_renderer.c
+     * dc_crit_mult (the critical shot), gpu_vk_raster.cpp dcvk_blood_add (the blood mist) */
+    { NULL, "Combat", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Ammo Counter",
+      "While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudammo_get, mine_hudammo_set, 0, NULL },
+    { NULL, "Health Ring",
+      "After a blow or healing, a ring of Regina's health shows for a moment in the bottom right corner",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudhealth_get, mine_hudhealth_set, 0, NULL },
+    { NULL, "Critical Shots",
+      "Now and then a handgun round strikes three times as hard (in Modern, only with the crosshair settled): a gold flash and a short buzz",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_crit_get, mine_crit_set, 0, NULL },
+    { NULL, "Blood Mist",
+      "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_bloodmist_get, mine_bloodmist_set, 100.0f, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },

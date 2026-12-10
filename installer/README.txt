@@ -178,6 +178,14 @@ the room's own light, barely there indoors, a night ground mist under
 the open sky; Gun Smoke - a puff at the muzzle after each shot (the
 shotgun a thicker one), a cloud after a grenade that settles and
 melts away (0% - off). Lamp Haze works with Materials off too.
+Combat (there too): Ammo Counter - while Regina aims, the rounds in
+her weapon beside the crosshair (the shotgun's load too), amber when
+few, red when empty; Health Ring - after a blow or healing, her health
+in the bottom right corner for a moment; Critical Shots (off unless
+chosen) - now and then a handgun round strikes three times as hard (in
+Modern only with the crosshair settled): a gold flash, a short buzz;
+Blood Mist - in Modern a dark red mist where a round goes into a
+creature, the shotgun's and the grenade's thicker (0% - off).
 Steam Deck: Faster on Steam Deck (there too) lowers the heavy settings
 in one press - Render Resolution 720p, FXAA, Ambient Occlusion Low;
 Shadows, Lamp Haze, Materials, Smooth Outlines, Surface Relief and

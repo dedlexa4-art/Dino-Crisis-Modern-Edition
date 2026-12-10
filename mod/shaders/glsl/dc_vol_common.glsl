@@ -52,7 +52,7 @@ layout(binding = 4, std140) uniform AirUBO {
                       // z - the wisps, w - the most optical depth a pixel takes
     vec4 mist2;       // xy - the drift (units a second along x and z of the room), z - the wisps' scale (1/units),
                       // w - the lamps' haze grows near the floor by 1 + w x the mist's share (the lamps glow through it)
-    vec4 smk0;        // x - puffs, y - the smoke's strength
+    vec4 smk0;        // x - puffs, y - the smoke's strength, z - the blood mist's (09.12.2026)
     vec4 smk1;        // rgb - the room's light on the smoke
     vec4 smk[48];     // two a puff: (the room's point, age in seconds), (the shot's way: x and z of the room, kind, seed)
 } air;
