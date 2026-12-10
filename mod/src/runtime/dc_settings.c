@@ -2117,6 +2117,10 @@ static const char *s_ch_vhstape[] = { "Fresh Tape", "Rental Copy", "Worn Tape", 
 MINE_ROW(mine_hurt, "gfx.hurt")                      /* 05.12.2026: the wounds on the screen */
 MINE_ROW(mine_hurtstyle, "gfx.hurt_style")
 MINE_ROW(mine_hurtpad, "gfx.hurt_pad")
+/* 09.12.2026 (player: "still no vibration on the Steam Deck"): turning Heartbeat Vibration on gives one short buzz of the
+ * pad (main.cpp dc_pad_test_buzz) - a test that its motors answer at all, also with the game paused */
+extern void dc_pad_test_buzz(void);
+static void mine_hurtpad_buzz_set(float v) { mine_hurtpad_set(v); if (v >= 0.5f) dc_pad_test_buzz(); }
 static const char *s_ch_hurtstyle[] = { "Classic", "Remake", NULL };
 MINE_ROW(mine_upscale, "gfx.upscale")                /* 09.12.2026: FSR 1.0 */
 MINE_ROW(mine_fsrsharp, "gfx.fsr_sharp")
@@ -2206,7 +2210,7 @@ static const DcOpt s_mine[] = {
       "Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat",
       0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_hurtstyle, mine_hurtstyle_get, mine_hurtstyle_set, 0, NULL },
     { NULL, "Heartbeat Vibration", "In danger the pad beats with Regina's heart, as strongly as its vibration is set",
-      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hurtpad_get, mine_hurtpad_set, 0, NULL },
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hurtpad_get, mine_hurtpad_buzz_set, 0, NULL },
     { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
