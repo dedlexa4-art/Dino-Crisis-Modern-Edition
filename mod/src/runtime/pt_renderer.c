@@ -17294,6 +17294,11 @@ void dc_shadow_draw(void) {
  * отнесённая от поверхности по нормали. Параметры — таблица «Картинки», группа 1 (dc_post_user.cfg, F8 «Вспышки…»);
  * DC_FLASH=0 — выключить; DC_FLASH_DBG=1 — строка на каждую вспышку и кадры её света. */
 static struct { int on, kind; double t0; float p[3], mul, radk; } s_fl;
+/* 09.12.2026: THE GUN SMOKE (gpu_vk_raster.cpp «THE ROOM MIST AND THE GUN SMOKE»): a puff at the muzzle after each shot (fl_shot_now),
+ * a cloud after a grenade's blast (fl_blast) - with the flash or without it (GRAPHICS > Experimental: Gun Smoke) */
+extern void dcvk_smoke_add(int kind, const float *p, const float *dir);
+extern int  dcvk_smoke_on(void);
+extern void dcvk_smoke_clear(void);
 static float s_fl_view[3];
 static int   s_fl_view_ok = 0;
 static double fl_now_ms(void) {
@@ -17313,7 +17318,10 @@ static int s_fi_on = -2, s_fi_sstr = -2, s_fi_srad = -2, s_fi_sms = -2, s_fi_bst
            s_fi_sync = -2;
 /* выстрел взведён: ждём спрайт вспышки игры (fl_sync), см. dc_flash_sprite_note */
 static struct { int on, kind; uint32_t cell; double t0; float p[3]; } s_fl_arm;   /* kind 0 выстрел, 1 взрыв (точка p) */
-int dc_flash_on(void) { return fl_par("fl_on", &s_fi_on) > 0.5f; }
+/* 09.12.2026: fl_light_on - the flash's own light (F8 "Flashes": fl_on); dc_flash_on - the shot's and the blast's hooks are wanted:
+ * for that light or for the gun smoke (gpu_vk_raster.cpp dcvk_smoke_on) - the smoke goes without the flash too */
+static int fl_light_on(void) { return fl_par("fl_on", &s_fi_on) > 0.5f; }
+int dc_flash_on(void) { return fl_light_on() || dcvk_smoke_on(); }
 
 /* огибающая 0..1: выстрел — ровная вершина четверть времени и быстрый спад; взрыв — короткий подъём, долгий спад и мерцание */
 static float fl_level(int kind, double t) {
@@ -17327,7 +17335,7 @@ static float fl_level(int kind, double t) {
     return rise * fall * flick;
 }
 static void fl_fire(int kind, const float p[3], float mul, float radk, const char *what) {
-    if (!dc_flash_on()) return;
+    if (!fl_light_on()) return;                                  /* 09.12.2026: the light's own switch */
     const double now = fl_now_ms();
     /* одна вспышка разом: новая сменяет прежнюю, но выстрел не гасит ещё яркий взрыв */
     if (s_fl.on && s_fl.kind == 1 && kind == 0 && fl_level(1, now - s_fl.t0) > 0.35f) return;
@@ -17356,6 +17364,16 @@ static void fl_shot_now(uint32_t cell) {
     const float h = (float)(rrm_s16(r, 0xB92B6u) & 0xFFF) * (6.2831853f / 4096.f);
     p[0] += sinf(h) * fwd; p[2] += cosf(h) * fwd;
     fl_fire(0, p, mul, radk, what);
+    {   /* 09.12.2026: and a puff of smoke at the muzzle along her heading: 0 handgun, 1 shotgun, 2 grenade launcher, 4 dart */
+        const int sk = radk > 2.f ? 2 : mul > 1.3f ? 1 : mul < 0.5f ? 4 : 0;
+        const float dir[3] = { sinf(h), 0.f, cosf(h) };
+        dcvk_smoke_add(sk, p, dir);
+    }
+}
+/* 09.12.2026: a grenade's blast at p of the room - the flash and the cloud of smoke */
+static void fl_blast(const float p[3], const char *what) {
+    fl_fire(1, p, 1.f, 1.f, what);
+    dcvk_smoke_add(3, p, NULL);
 }
 /* ⭐ 25.09: свет — ВМЕСТЕ со спрайтом вспышки игры. Патрон списывается в начале анимации выстрела, а звезда у ствола
  * появляется позже (пистолет: +6 показанных кадров, ~100 мс; замер DC_PRESDUMP, слот 1) — свет на списании опережал её.
@@ -17409,7 +17427,7 @@ void dc_flash_sprite_note(int tp, int u, int v, int w, int h, int semi) {
                           fresh ? "new" : "old", hit ? " -> LIGHT" : "", 10);
     if (!hit) return;
     s_fl_arm.on = 0;
-    if (s_fl_arm.kind == 1) fl_fire(1, s_fl_arm.p, 1.f, 1.f, "grenade explosion (with the game's fire)");
+    if (s_fl_arm.kind == 1) fl_blast(s_fl_arm.p, "grenade explosion (with the game's fire)");
     else fl_shot_now(s_fl_arm.cell);
 }
 /* взрыв гранаты в точке p комнаты: с fl_sync — ждём огонь взрыва игры (облако появляется на 3-4 кадра позже конца гранаты) */
@@ -17421,7 +17439,7 @@ void dc_flash_boom(const float p[3]) {
         if (fl_dbg()) fprintf(stderr, "flash: armed by the grenade's end at %.0f,%.0f,%.0f, waiting for the game's fire%c", p[0], p[1], p[2], 10);
         return;
     }
-    fl_fire(1, p, 1.f, 1.f, "grenade explosion");
+    fl_blast(p, "grenade explosion");
 }
 /* F8: пробная вспышка — выстрел у кисти или взрыв в 1800 ед. перед Региной */
 void dc_flash_test(int kind) {
@@ -17431,6 +17449,7 @@ void dc_flash_test(int kind) {
     const float p[3] = { (float)rrm_s16(r, 0xB92ACu) + sinf(h) * 1800.f, (float)rrm_s16(r, 0xB92AEu) - 400.f,
                          (float)rrm_s16(r, 0xB92B0u) + cosf(h) * 1800.f };
     fl_fire(1, p, 1.f, 1.f, "test explosion");
+    dcvk_smoke_add(3, p, NULL);                                  /* 09.12.2026: and its cloud of smoke, as fl_blast */
 }
 /* каждый показанный кадр: frameA = 1 перед dcvk_render (точка вспышки пересчитывается в вид этого кадра),
  * 0 перед кадром B (точка та же — её вершины и карта в пространстве кадра A, меняется только яркость) */
@@ -17438,17 +17457,17 @@ void dc_flash_frame(int frameA) {
     extern void dcvk_flash_set(const float *pos, float rad, const float *col, float wrap);
     static const float SHOT_COL[3] = { 1.00f, 0.80f, 0.52f }, BOOM_COL[3] = { 1.00f, 0.62f, 0.30f };
     { static int ep = -1; const int e = dc_light_epoch();          /* 19.10: вспышка прежней комнаты или мира до загрузки */
-      if (e != ep) { ep = e; s_fl.on = 0; s_fl_arm.on = 0; s_fl_view_ok = 0; } }
+      if (e != ep) { ep = e; s_fl.on = 0; s_fl_arm.on = 0; s_fl_view_ok = 0; dcvk_smoke_clear(); } }   /* 09.12.2026: and the smoke */
     if (s_fl_arm.on) {
         const double ta = fl_now_ms() - s_fl_arm.t0;
         if (s_fl_arm.kind == 1 && ta > 250.0) {                /* взрыв светит всегда: огня игры не видно — сами */
-            s_fl_arm.on = 0; fl_fire(1, s_fl_arm.p, 1.f, 1.f, "grenade explosion (no fire sprite seen)"); }
+            s_fl_arm.on = 0; fl_blast(s_fl_arm.p, "grenade explosion (no fire sprite seen)"); }
         else if (ta > 400.0) s_fl_arm.on = 0;                 /* выстрел взведён, а вспышки так и не было (дротик) */
     }
     if (!s_fl.on) { dcvk_flash_set(0, 0.f, 0, 0.f); return; }
     const double t = fl_now_ms() - s_fl.t0;
     const float lv = fl_level(s_fl.kind, t);
-    if (lv <= 0.002f || !dc_flash_on()) { s_fl.on = 0; s_fl_view_ok = 0; dcvk_flash_set(0, 0.f, 0, 0.f); return; }
+    if (lv <= 0.002f || !fl_light_on()) { s_fl.on = 0; s_fl_view_ok = 0; dcvk_flash_set(0, 0.f, 0, 0.f); return; }
     if (frameA || !s_fl_view_ok) {
         const uint8_t *ram = memory_get_ram_ptr();
         float D[9], T[3], R[9], TR[3];
@@ -17483,7 +17502,7 @@ void dc_flash_put(const double o[9]) {
     static const float SHOT_COL[3] = { 1.00f, 0.80f, 0.52f }, BOOM_COL[3] = { 1.00f, 0.62f, 0.30f };
     const int k = (int)o[1];
     const float lv = (o[0] != 0.0 && o[5] != 0.0) ? fl_level(k, fl_now_ms() - o[2]) : 0.f;
-    if (lv <= 0.002f || !dc_flash_on()) { dcvk_flash_set(0, 0.f, 0, 0.f); return; }
+    if (lv <= 0.002f || !fl_light_on()) { dcvk_flash_set(0, 0.f, 0, 0.f); return; }
     const float view[3] = { (float)o[6], (float)o[7], (float)o[8] };
     const float I = lv * (float)o[3] * (k ? fl_par("fl_boom_str", &s_fi_bstr) : fl_par("fl_shot_str", &s_fi_sstr));
     const float rad = (float)o[4] * (k ? fl_par("fl_boom_rad", &s_fi_brad) : fl_par("fl_shot_rad", &s_fi_srad));
@@ -17669,8 +17688,25 @@ void dc_vol_frame(void) {
  * ног: в игре — позиция игрока (0xB92AC..B0), в сцене на движке — ноги первой группы заслонивших (как у теней: там позиция
  * игрока — не нарисованная Регина). Нормаль — «вверх» комнаты (ось Y вниз), в видовое пространство кадра через ту же камеру,
  * что у теней и вспышек (sh_camera), и развёрнута к камере. Зовётся из main.cpp в кадре A. */
+/* 09.12.2026: THE ROOM MIST (gpu_vk_raster.cpp «THE ROOM MIST AND THE GUN SMOKE»): its floor - under her feet (fy of the floor's
+ * plane below), followed slowly (stairs) and taken at once in another room or after a load; under the open sky (the moon's rooms) a
+ * low ground mist with the moon's tint (the room's ambient light, as the moon's own light has it) */
+extern void dcvk_mist_room(int ok, float floorY, int sky, const float *moon);
+static void mist_note(float fy) {
+    static int lr = -2, le = -2; static float fl = 0.f;
+    const int room = dc_room_effective(), e = dc_light_epoch();
+    if (room != lr || e != le) { lr = room; le = e; fl = fy; }
+    else fl += (fy - fl) * 0.03f;
+    float mc[3] = { 0.75f, 0.85f, 1.0f };
+    if (s_gdir_on) {
+        float mx = s_gdircol[0]; if (s_gdircol[1] > mx) mx = s_gdircol[1]; if (s_gdircol[2] > mx) mx = s_gdircol[2];
+        if (mx > 8.f) { mc[0] = s_gdircol[0] / mx; mc[1] = s_gdircol[1] / mx; mc[2] = s_gdircol[2] / mx; }
+    }
+    dcvk_mist_room(1, fl, moon_light_room(room), mc);
+}
 void dc_refl_frame(void) {
     extern void dcvk_refl_plane(const float *n, float d, int ok);
+    dcvk_mist_room(0, 0.f, 0, 0);                                       /* 09.12.2026: the mist's floor - none until mist_note below */
     const uint8_t *ram = memory_get_ram_ptr();
     float D[9], T[3], R[9], TR[3]; int gc = 0;
     if (!ram || !dc_room_live_on() || !dcvk_enabled() || !sh_camera(ram, 0, D, T, R, TR, &gc)) { dcvk_refl_plane(0, 0.f, 0); return; }
@@ -17687,6 +17723,7 @@ void dc_refl_frame(void) {
     const int orig_world = orig_pl && g_dc_orig_mode && !(dc_scripted_now() || dc_scene_flag_on() || dc_cut_camera());
     const int grp = gc != 0 && s_ocl_cnt > 0 && !orig_world;
     if (grp) { fx = s_ocl_c[0][0]; fy = s_ocl_hi[0][1]; fz = s_ocl_c[0][2]; }
+    mist_note(fy);                                                       /* 09.12.2026: the room mist's floor */
     const float up[3] = { -R[1], -R[4], -R[7] };                         /* R·(0,-1,0): «вверх» комнаты */
     float n[3] = { D[0]*up[0] + D[1]*up[1] + D[2]*up[2], D[3]*up[0] + D[4]*up[1] + D[5]*up[2], D[6]*up[0] + D[7]*up[1] + D[8]*up[2] };
     const float nl = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);

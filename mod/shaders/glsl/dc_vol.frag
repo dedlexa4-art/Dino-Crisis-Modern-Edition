@@ -28,11 +28,18 @@ float vnoise(vec3 x) {
     return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
 }
 // плотность воздуха в точке S: 1 ± клубы (шум в комнате, плывёт медленно)
+// 09.12.2026: and near the floor the room mist thickens it (air.mist2.w; dc_mist.frag): the lamps glow through the mist
 float density(vec3 S) {
-    if (pc.par2.x <= 0.0 || sh.vcfg.w < 0.5) return 1.0;
-    vec3 r = roomOf(S) * (1.0 / 900.0) + vec3(pc.par2.y * 0.021, pc.par2.y * 0.013, -pc.par2.y * 0.017);
-    float n = vnoise(r) * 0.65 + vnoise(r * 2.3 + vec3(7.1, 3.7, 1.9)) * 0.35;
-    return max(0.0, 1.0 + pc.par2.x * (n * 2.0 - 1.0));
+    if (sh.vcfg.w < 0.5 || (pc.par2.x <= 0.0 && air.mist2.w <= 0.0)) return 1.0;
+    vec3 rS = roomOf(S);
+    float d = 1.0;
+    if (pc.par2.x > 0.0) {
+        vec3 r = rS * (1.0 / 900.0) + vec3(pc.par2.y * 0.021, pc.par2.y * 0.013, -pc.par2.y * 0.017);
+        float n = vnoise(r) * 0.65 + vnoise(r * 2.3 + vec3(7.1, 3.7, 1.9)) * 0.35;
+        d = max(0.0, 1.0 + pc.par2.x * (n * 2.0 - 1.0));
+    }
+    if (air.mist2.w > 0.0) d *= 1.0 + air.mist2.w * exp(-max(air.mist1.x - rS.y, 0.0) / max(air.mist1.y, 1.0));
+    return d;
 }
 // рассеяние по Хеньи — Гринстейну, 1 — равномерное
 float phaseHG(float c, float g) {
@@ -98,7 +105,7 @@ void main() {
         }
     }
     if (pc.par.y > 0.0) {
-        int ng = int(sh.spare.x + 0.5) + int(sh.spare.w + 0.5);       // 28.10: все места света (до 32), доля дымки - своя у каждого
+        int ng = int(sh.vspare.y + 0.5);       // 28.10: все места света (до 32), доля дымки - своя у каждого; 09.12.2026: и без Materials
         for (int i = 0; i < 32; i++) {
             if (i >= ng) break;
             const float hw = glHazeW(i);

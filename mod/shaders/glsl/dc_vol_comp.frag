@@ -21,7 +21,7 @@ void main() {
     ivec2 ip = ivec2(gl_FragCoord.xy);
     float zc = texelFetch(zTex, ip, 0).r;
     vec3 c = vec3(0.0);
-    if (zc >= 0.0) {
+    if (zc >= 0.0 && (pc.par.x > 0.0 || pc.par.y > 0.0)) {        /* 09.12.2026: the haze off (the mist or the smoke alone) - nothing */
         ivec2 hs = ivec2((pc.rt.xy + 1.0) * 0.5), hp = ip / 2;     /* активная область половинной сетки этого кадра */
         vec3 sum = vec3(0.0); float ws = 0.0;
         for (int y = -2; y <= 1; y++)
@@ -47,10 +47,10 @@ void main() {
     }
     if (pc.par3.x > 0.5) {
         vec2 fp = vec2(ip) + 0.5;
-        int nl = (pc.par.x > 0.0) ? int(sh.vcfg.x + 0.5) : 0, ng = int(sh.spare.x + 0.5);
-        for (int i = 0; i < 16; i++) {
+        int nl = (pc.par.x > 0.0) ? int(sh.vcfg.x + 0.5) : 0, ng = int(sh.vspare.y + 0.5);   /* 09.12.2026: all the places (up to 32) */
+        for (int i = 0; i < 40; i++) {
             if (i >= nl + ng) break;
-            vec3 L = (i < nl) ? sh.vlp[i].xyz : sh.glp[i - nl].xyz;
+            vec3 L = (i < nl) ? sh.vlp[min(i, 7)].xyz : glP(max(i - nl, 0)).xyz;
             vec3 q = toPix(L);
             float d = length(fp - q.xy);
             if (q.z > 0.0 && d < 7.0 && d > 3.5) c = (i < nl) ? vec3(1.0, 0.1, 1.0) : vec3(0.1, 1.0, 1.0);

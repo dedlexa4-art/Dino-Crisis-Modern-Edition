@@ -173,6 +173,11 @@ Characters and depth (there too): Contact Shadows under the feet of
 Regina and the creatures (also without the lamps' shadows), Rim Light
 along their edges in dark rooms, Depth Haze - far surfaces fade a
 little into the room's own light.
+Mist and smoke (there too): Room Mist - a mist low over the floor in
+the room's own light, barely there indoors, a night ground mist under
+the open sky; Gun Smoke - a puff at the muzzle after each shot (the
+shotgun a thicker one), a cloud after a grenade that settles and
+melts away (0% - off). Lamp Haze works with Materials off too.
 Steam Deck: Faster on Steam Deck (there too) lowers the heavy settings
 in one press - Render Resolution 720p, FXAA, Ambient Occlusion Low;
 Shadows, Lamp Haze, Materials, Smooth Outlines, Surface Relief and

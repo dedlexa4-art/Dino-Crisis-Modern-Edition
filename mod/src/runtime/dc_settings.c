@@ -1571,6 +1571,33 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "远处的表面会像隔着空气一样微微融入房间自身的光线，让房间更有纵深。0%：关闭",
       "Le superfici lontane sfumano un poco nella luce propria della stanza, come nell'aria: la stanza acquista profondità. 0%: disattivato",
       "تتلاشى الأسطح البعيدة قليلاً في ضوء الغرفة نفسه كما في الهواء، فتكتسب الغرفة عمقاً. 0%: إيقاف" },
+    /* 09.12.2026: the room mist and the gun smoke */
+    { "Mist and Smoke", "Туман и дым", "Nebel und Rauch", "Niebla y humo", "Brume et fumée", "Névoa e fumaça", "霧と煙", "雾与烟",
+      "Nebbia e fumo", "الضباب والدخان" },
+    { "Room Mist", "Туман в комнатах", "Raumnebel", "Niebla en las salas", "Brume des pièces", "Névoa nas salas", "部屋の霧", "房间雾气",
+      "Nebbia nelle stanze", "ضباب الغرف" },
+    { "A mist drifts low over the floor in the room's own light: barely there indoors, a night ground mist under the open sky. 0%: off",
+      "Над полом стелется туман в собственном свете комнаты: в помещениях едва заметный, под открытым небом - ночной приземный туман. 0% - выкл.",
+      "Ein Nebel zieht tief über den Boden, im eigenen Licht des Raums: drinnen kaum zu sehen, unter freiem Himmel ein nächtlicher Bodennebel. 0%: aus",
+      "Una niebla se desliza a ras del suelo con la luz de la propia sala: apenas visible en interiores, una niebla nocturna a ras de suelo bajo el cielo abierto. 0%: desactivado",
+      "Une brume glisse au ras du sol dans la lumière de la pièce : à peine visible à l'intérieur, une brume nocturne rasante sous le ciel ouvert. 0% : désactivé",
+      "Uma névoa desliza rente ao chão na luz da própria sala: quase invisível em ambientes fechados, uma névoa noturna rasteira sob o céu aberto. 0%: desligado",
+      "部屋自身の光の中、床の上を低く霧が流れます。屋内ではかすかに、空の下では夜の地霧になります。0%:オフ",
+      "雾气在房间自身的光线中贴着地面低低飘动：室内几乎看不见，露天下则是夜晚的地面雾。0%：关闭",
+      "Una nebbia scorre bassa sul pavimento nella luce propria della stanza: appena visibile al chiuso, una nebbia notturna rasoterra sotto il cielo aperto. 0%: disattivato",
+      "ضباب ينساب منخفضاً فوق الأرض في ضوء الغرفة نفسه: بالكاد يُرى في الداخل، وضباب أرضي ليلي تحت السماء المفتوحة. 0%: إيقاف" },
+    { "Gun Smoke", "Пороховой дым", "Pulverdampf", "Humo de disparo", "Fumée des armes", "Fumaça dos disparos", "銃の煙", "枪口硝烟",
+      "Fumo degli spari", "دخان الطلقات" },
+    { "Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off",
+      "Каждый выстрел оставляет у ствола облачко дыма, дробовик - погуще; граната оставляет облако, которое оседает и тает. 0% - выкл.",
+      "Jeder Schuss hinterlässt am Lauf ein Rauchwölkchen, die Schrotflinte ein dichteres; eine Granate hinterlässt eine Wolke, die sich senkt und vergeht. 0%: aus",
+      "Cada disparo deja una bocanada de humo en el cañón, la escopeta una más densa; una granada deja una nube que se asienta y se desvanece. 0%: desactivado",
+      "Chaque tir laisse une bouffée de fumée au canon, le fusil à pompe une plus épaisse ; une grenade laisse un nuage qui retombe et se dissipe. 0% : désactivé",
+      "Cada disparo deixa uma baforada de fumaça no cano, a espingarda uma mais densa; uma granada deixa uma nuvem que assenta e se desfaz. 0%: desligado",
+      "撃つたびに銃口に煙が立ち、ショットガンはより濃く残ります。グレネードは沈みながら消えていく煙の雲を残します。0%:オフ",
+      "每次射击都会在枪口留下一团烟雾，霰弹枪的更浓；手榴弹会留下一团慢慢沉降、逐渐消散的烟云。0%：关闭",
+      "Ogni sparo lascia uno sbuffo di fumo alla bocca dell'arma, il fucile a pompa uno più denso; una granata lascia una nuvola che si posa e svanisce. 0%: disattivato",
+      "كل طلقة تترك نفخة دخان عند فوهة السلاح، وبندقية الصيد أكثف؛ والقنبلة تترك سحابة تهبط ثم تذوب. 0%: إيقاف" },
     /* 04.12.2026: Faster on Steam Deck */
     { "Performance", "Производительность", "Leistung", "Rendimiento", "Performances", "Desempenho", "パフォーマンス", "性能",
       "Prestazioni", "الأداء" },
@@ -2052,6 +2079,8 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
     { "gfx.rim",       0.4f,  0.f, 1.f, 0.4f },    /* a thin light along the characters' edges (DC_RIM wins) */
     { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
+    { "gfx.mist",      0.5f,  0.f, 1.f, 0.5f },    /* 09.12.2026: a mist low over the floor in the room's light, 0 - off (DC_MIST wins) */
+    { "gfx.smoke",     0.7f,  0.f, 1.f, 0.7f },    /* puffs of smoke after shots, a cloud after a grenade, 0 - off (DC_SMOKE wins) */
     /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
     { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
     { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
@@ -2130,6 +2159,8 @@ MINE_ROW(mine_detail, "gfx.detail")
 MINE_ROW(mine_contact, "gfx.contact")
 MINE_ROW(mine_rim, "gfx.rim")
 MINE_ROW(mine_depthfog, "gfx.depthfog")
+MINE_ROW(mine_mist, "gfx.mist")                      /* 09.12.2026: the room mist and the gun smoke */
+MINE_ROW(mine_smoke, "gfx.smoke")
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -2218,6 +2249,14 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_rim_get, mine_rim_set, 100.0f, NULL },
     { NULL, "Depth Haze", "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_depthfog_get, mine_depthfog_set, 100.0f, NULL },
+    /* 09.12.2026 (player: "1, 2 and 3"): gpu_vk_raster.cpp "THE ROOM MIST AND THE GUN SMOKE" */
+    { NULL, "Mist and Smoke", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Room Mist",
+      "A mist drifts low over the floor in the room's own light: barely there indoors, a night ground mist under the open sky. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_mist_get, mine_mist_set, 100.0f, NULL },
+    { NULL, "Gun Smoke",
+      "Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_smoke_get, mine_smoke_set, 100.0f, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
@@ -3031,6 +3070,7 @@ static int fast_off(const char *id) {
     o->set(off);
     return 1;
 }
+/* 09.12.2026: the room mist and the gun smoke stay as they are - one pass over the pixels and a few hundred particles, light for the Deck */
 static void mine_fast(float v) {
     (void)v;
     int n = fast_choice("scr.render", "720p", 1) + fast_choice("gfx.aa", "FXAA", 0) + fast_choice("gfx.ao", "Low", 1);

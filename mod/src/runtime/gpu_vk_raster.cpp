@@ -875,6 +875,11 @@ static uint32_t*      s_pvMapS[2] = {};
 static int s_set = 0, s_setSubmitted = 0;        /* набор потоков, который пишет эмуляция; кадр A из него отправлен */
 static float s_shUboShadow[SH_UBO_FLOATS];
 static float* s_shUboGpu = nullptr;              /* с тенью (async или DC_SHUBO_CPU): отображённый блок UBO (s_shUboMap - тень s_shUboShadow) */
+/* 09.12.2026: the air block (the room mist and the gun smoke - AirUBO of the haze's set, air_fill): written into this copy while a
+ * frame is recorded, into its mapped block when the frame is sent (cmdSubmitAsync), as the shadow block */
+#define FX_UBO_FLOATS 256
+static float s_fxUboShadow[FX_UBO_FLOATS];
+static float* s_fxUboGpu = nullptr;
 static unsigned char* s_fontCpu = nullptr;       /* с тенью: атлас шрифта в памяти процессора */
 static int s_fontDirty0 = 0, s_fontDirty1 = 0;   /* его строки, ещё не перенесённые в промежуточный буфер */
 static int vk_async_want(void) {
@@ -1261,6 +1266,7 @@ static bool cmdSubmitAsync(int frame) {
     }
     s_kmPending = 0;
     if (frame && s_shUboGpu) memcpy(s_shUboGpu, s_shUboShadow, sizeof s_shUboShadow);   /* 29.10.2026 (async), 30.10 (пункт 11): UBO кадра */
+    if (frame && s_fxUboGpu) memcpy(s_fxUboGpu, s_fxUboShadow, sizeof s_fxUboShadow);   /* 09.12.2026: the mist and the smoke */
     LARGE_INTEGER tq0, tq1; QueryPerformanceCounter(&tq0);
     const VkResult sr = vkQueueSubmit(C->queue, 1, &si, s_fence);
     if (sr != VK_SUCCESS) { if (sr == VK_ERROR_DEVICE_LOST) ptvk_mark_lost((int)sr); return false; }
@@ -4699,7 +4705,139 @@ static int                   s_vW = 0, s_vH = 0;
 static VkImageView           s_vZOf = VK_NULL_HANDLE;        /* под какую глубину SSAO записан набор дескрипторов */
 static unsigned              s_vZGen = 0;                    /* 29.10.2026: и её поколение (s_zGen) */
 
-static bool v_mkPipe(VkShaderModule vsm, VkShaderModule fsm, int additive, VkRenderPass rp, VkPipeline* out) {
+/* ===== 09.12.2026 (player: "1, 2 and 3"): THE ROOM MIST AND THE GUN SMOKE =================================================
+ * Both go with the haze, in its addition pass (s_rpComp), so they need no target of their own. First the mist (dc_mist.frag, every
+ * pixel): a height fog, thick over the floor and thin higher up - its density falls e-fold per H above the floor under Regina
+ * (pt_renderer.c dcvk_mist_room), and its depth along the ray from the camera to the surface is worked out exactly; slow wisps of
+ * noise drift in the room's coordinates; its colour is the room's own light (cs_build). Under the open sky (the moon's rooms) it is
+ * a low night ground mist with the moon's tint, indoors it is barely there. The frame behind it is dimmed by its transmittance.
+ * Then the haze as before (its alpha 1), the dust, and last the smoke (dc_smoke.vert/.frag): a puff at the muzzle after each shot -
+ * the shotgun's thicker - and a cloud after a grenade that settles and melts away (pt_renderer.c fl_shot_now, fl_blast), up to 32
+ * particles a puff in the room, lit by the room's light, the game's lamps, the 'glows' lights, the flash and the moon. With the
+ * mist or the smoke on and the Lamp Haze off the haze's half-size pass still runs (empty): the addition reads its target. Their data
+ * - the air block (s_fxUbo, binding 4 of the set; air_fill in vol_run, frames A and B). GRAPHICS > Experimental: Room Mist
+ * (gfx.mist), Gun Smoke (gfx.smoke); DC_MIST, DC_SMOKE win. */
+enum { AIR_HAZE = 1, AIR_MIST = 2, AIR_SMOKE = 4 };
+#define SMOKE_MAX 24
+static_assert(20 + SMOKE_MAX * 8 <= FX_UBO_FLOATS, "the smoke's puffs must fit the air block");
+static VkBuffer       s_fxUbo = VK_NULL_HANDLE;
+static VkDeviceMemory s_fxUboMem = VK_NULL_HANDLE;
+static VkPipeline     s_mPipe = VK_NULL_HANDLE, s_sPipe = VK_NULL_HANDLE;   /* the mist's and the smoke's (null - not built) */
+static int   s_mistOk = 0, s_mistSky = 0;                   /* dcvk_mist_room: the floor is known; the open sky */
+static float s_mistFloor = 0.f, s_mistMoon[3] = { 0.75f, 0.85f, 1.f };
+struct SmokePuff { float p[3], dir[2]; int kind; double t0; unsigned seed; };
+static SmokePuff  s_smk[SMOKE_MAX];
+static int        s_smkN = 0;
+static unsigned   s_smkSerial = 0;
+static std::mutex s_smkMx;      /* the puffs come from the emulation (a round written off, the game's fire); the frames between the
+                                 * ticks read them on the present thread */
+static const float SMOKE_LIFE[5] = { 1.8f, 2.6f, 2.2f, 3.2f, 1.2f };   /* handgun, shotgun, launcher, blast, dart - K_LIFE of dc_smoke.vert */
+extern "C" int dc_orig_nogfx(void);
+static float mist_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_MIST", "gfx.mist", 0.5f, 0.f, 1.f); }
+static float smoke_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_SMOKE", "gfx.smoke", 0.7f, 0.f, 1.f); }
+/* seconds since the first call: the haze's time, the drift of the mist, the age of a puff */
+static double vol_clock(void) {
+    static const double qf = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (double)f.QuadPart; }();
+    static const LONGLONG t0 = [] { LARGE_INTEGER c; QueryPerformanceCounter(&c); return (LONGLONG)c.QuadPart; }();
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    return (double)(now.QuadPart - t0) / qf;
+}
+/* pt_renderer.c dc_refl_frame, each frame A: the floor under her (Y of the room, followed slowly; ok = 0 - no camera of a room),
+ * the open sky (the moon's rooms) and the moon's tint */
+extern "C" void dcvk_mist_room(int ok, float floorY, int sky, const float* moon) {
+    s_mistOk = ok ? 1 : 0;
+    if (!s_mistOk) return;
+    s_mistFloor = floorY; s_mistSky = sky ? 1 : 0;
+    if (moon) for (int i = 0; i < 3; i++) s_mistMoon[i] = moon[i];
+}
+/* pt_renderer.c: whether a shot or a blast leaves smoke (asked before the flash is armed) */
+extern "C" int dcvk_smoke_on(void) { return !dc_orig_nogfx() && smoke_amount() > 0.f; }
+/* pt_renderer.c fl_shot_now / fl_blast: a puff at p (the room); dir - the shot's way (x and z of the room are taken; nullptr - a
+ * blast). kind: 0 handgun, 1 shotgun, 2 grenade launcher, 3 a grenade's blast, 4 dart. The list full - the oldest goes */
+extern "C" void dcvk_smoke_add(int kind, const float* p, const float* dir) {
+    if (!p || kind < 0 || kind > 4 || !dcvk_smoke_on()) return;
+    const double now = vol_clock();
+    int n = 0;
+    {
+        std::lock_guard<std::mutex> lk(s_smkMx);
+        int at = 0;
+        if (s_smkN < SMOKE_MAX) at = s_smkN++;
+        else for (int i = 1; i < SMOKE_MAX; i++) if (s_smk[i].t0 < s_smk[at].t0) at = i;
+        SmokePuff& s = s_smk[at];
+        s.p[0] = p[0]; s.p[1] = p[1]; s.p[2] = p[2];
+        s.dir[0] = dir ? dir[0] : 0.f; s.dir[1] = dir ? dir[2] : 0.f;
+        s.kind = kind; s.t0 = now; s.seed = (s_smkSerial++ * 37u + 11u) & 1023u;
+        n = s_smkN;
+    }
+    static long cnt = 0;
+    if (++cnt <= 20) {
+        static const char* const nm[5] = { "handgun", "shotgun", "grenade launcher", "grenade blast", "dart" };
+        std::fprintf(stderr, "smoke: %s at %.0f,%.0f,%.0f (%d puffs)%c", nm[kind], p[0], p[1], p[2], n, 10);
+    }
+}
+/* pt_renderer.c dc_flash_frame: another room or a load - the old smoke goes */
+extern "C" void dcvk_smoke_clear(void) { std::lock_guard<std::mutex> lk(s_smkMx); s_smkN = 0; }
+/* what of the air this frame has: the haze (its switch), the mist (its strength and the room's floor known), the smoke (a puff still
+ * alive; the ones gone are dropped) */
+static int air_wanted(void) {
+    int a = s_pp[PP_VL_ON] > 0.5f ? AIR_HAZE : 0;
+    if (s_mistOk && mist_amount() > 0.f) a |= AIR_MIST;
+    if (smoke_amount() > 0.f) {
+        const double now = vol_clock();
+        std::lock_guard<std::mutex> lk(s_smkMx);
+        int n = 0;
+        for (int i = 0; i < s_smkN; i++)
+            if (now - s_smk[i].t0 < (double)SMOKE_LIFE[s_smk[i].kind]) s_smk[n++] = s_smk[i];
+        s_smkN = n;
+        if (n > 0) a |= AIR_SMOKE;
+    }
+    return a;
+}
+/* the air block of this frame (vol_run, before the haze: it reads the mist), as dc_vol_common.glsl AirUBO has it: the mist by the
+ * room - indoors barely there, under the sky a low ground mist - and the puffs still alive with their age now (the frames between
+ * the ticks see them move on). The light of the room - its depth haze's colour (SH_UBO_ATM, cs_build). Returns the puffs */
+static int air_fill(int air) {
+    float* F = s_fxUboShadow;
+    for (int i = 0; i < 20; i++) F[i] = 0.f;
+    F[5] = 900.f;                                               /* H: never 0 (dc_vol.frag divides by it) */
+    const float* atm = s_shUboMap ? s_shUboMap + SH_UBO_ATM : nullptr;
+    const float amb[3] = { atm ? atm[0] / 255.f : 0.12f, atm ? atm[1] / 255.f : 0.125f, atm ? atm[2] / 255.f : 0.15f };
+    if (air & AIR_MIST) {
+        const float m = mist_amount();
+        const int sky = s_mistSky;
+        for (int i = 0; i < 3; i++) F[i] = sky ? amb[i] * 0.8f + s_mistMoon[i] * 0.10f : amb[i];
+        F[3] = m * (sky ? 0.32f : 0.04f);                       /* the density at the floor, per 1000 units */
+        F[4] = s_mistFloor;
+        F[5] = sky ? 480.f : 900.f;                             /* H */
+        F[6] = sky ? 0.75f : 0.5f;                              /* the wisps */
+        F[7] = sky ? 1.1f : 0.32f;                              /* the most optical depth a pixel takes */
+        F[8] = sky ? 110.f : 35.f; F[9] = sky ? 60.f : 22.f;    /* the drift, units a second */
+        F[10] = 1.f / (sky ? 1100.f : 1500.f);                  /* the scale of the wisps */
+        F[11] = (air & AIR_HAZE) ? m * (sky ? 2.5f : 1.f) : 0.f; /* the lamps' haze grows near the floor: they glow through it */
+    }
+    int n = 0;
+    if (air & AIR_SMOKE) {
+        const double now = vol_clock();
+        std::lock_guard<std::mutex> lk(s_smkMx);
+        for (int i = 0; i < s_smkN && n < SMOKE_MAX; i++) {
+            const SmokePuff& s = s_smk[i];
+            const double age = now - s.t0;
+            if (age < 0.0 || age >= (double)SMOKE_LIFE[s.kind]) continue;
+            float* q = F + 20 + n * 8;
+            q[0] = s.p[0]; q[1] = s.p[1]; q[2] = s.p[2]; q[3] = (float)age;
+            q[4] = s.dir[0]; q[5] = s.dir[1]; q[6] = (float)s.kind; q[7] = (float)s.seed;
+            n++;
+        }
+        F[12] = (float)n; F[13] = smoke_amount();
+        for (int i = 0; i < 3; i++) { const float a = amb[i] * 2.4f; F[16 + i] = a > 0.5f ? 0.5f : a; }
+    }
+    return n;
+}
+
+/* blend: 0 - none, 1 - added to the frame (alpha 1: the output carries 1); 09.12.2026: 2 (the mist) - the frame times the output's
+ * alpha (its transmittance) plus its colour, 3 (the smoke) - premultiplied over. 2 and 3 write the colour only: the frame's alpha
+ * stays (the haze's addition sets it to 1) */
+static bool v_mkPipe(VkShaderModule vsm, VkShaderModule fsm, int blend, VkRenderPass rp, VkPipeline* out) {
     VkPipelineShaderStageCreateInfo st[2]{};
     st[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     st[0].stage = VK_SHADER_STAGE_VERTEX_BIT; st[0].module = vsm; st[0].pName = "main";
@@ -4718,10 +4856,17 @@ static bool v_mkPipe(VkShaderModule vsm, VkShaderModule fsm, int additive, VkRen
     VkPipelineDepthStencilStateCreateInfo ds{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
     VkPipelineColorBlendAttachmentState ba{};
     ba.colorWriteMask = 0xF;
-    if (additive) {                               /* цвет кадра + выход, альфа = 1 (выход несёт 1) */
+    if (blend == 1) {                             /* цвет кадра + выход, альфа = 1 (выход несёт 1) */
         ba.blendEnable = VK_TRUE;
         ba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE; ba.colorBlendOp = VK_BLEND_OP_ADD;
         ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; ba.alphaBlendOp = VK_BLEND_OP_ADD;
+    } else if (blend >= 2) {                      /* 09.12.2026: the mist (2), the smoke (3) */
+        ba.blendEnable = VK_TRUE;
+        ba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+        ba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        ba.dstColorBlendFactor = blend == 2 ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        ba.colorBlendOp = VK_BLEND_OP_ADD;
+        ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO; ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE; ba.alphaBlendOp = VK_BLEND_OP_ADD;
     }
     VkPipelineColorBlendStateCreateInfo cb{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
     cb.attachmentCount = 1; cb.pAttachments = &ba;
@@ -4752,26 +4897,37 @@ static int volObjects(void) {
         if (rp_keep_on() && !pp_mkPass(HF, 0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,   /* 30.10.2026: s_vUsed */
                                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, &s_rpVk))
             s_rpVk = VK_NULL_HANDLE;
-        VkDescriptorSetLayoutBinding b[4]{};
-        for (int i = 0; i < 4; i++) {
+        VkDescriptorSetLayoutBinding b[5]{};
+        for (int i = 0; i < 5; i++) {
             b[i].binding = (uint32_t)i; b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         }
         b[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;          /* блок ламп (тот же, что у растра) */
+        b[4].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;          /* 09.12.2026: the air block (the mist, the smoke) */
         VkDescriptorSetLayoutCreateInfo dci{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-        dci.bindingCount = 4; dci.pBindings = b;
+        dci.bindingCount = 5; dci.pBindings = b;
         if (vkCreateDescriptorSetLayout(C->device, &dci, nullptr, &s_vdsl) != VK_SUCCESS) return 0;
         VkPushConstantRange pr{ VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 128 };
         VkPipelineLayoutCreateInfo plci{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
         plci.setLayoutCount = 1; plci.pSetLayouts = &s_vdsl; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pr;
         if (vkCreatePipelineLayout(C->device, &plci, nullptr, &s_vplLay) != VK_SUCCESS) return 0;
-        VkDescriptorPoolSize psz[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 }, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 } };
+        VkDescriptorPoolSize psz[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 }, { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 } };
         VkDescriptorPoolCreateInfo dpci{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
         dpci.maxSets = 1; dpci.poolSizeCount = 2; dpci.pPoolSizes = psz;
         if (vkCreateDescriptorPool(C->device, &dpci, nullptr, &s_vdpool) != VK_SUCCESS) return 0;
         VkDescriptorSetAllocateInfo dsa{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
         dsa.descriptorPool = s_vdpool; dsa.descriptorSetCount = 1; dsa.pSetLayouts = &s_vdsl;
         if (vkAllocateDescriptorSets(C->device, &dsa, &s_vset) != VK_SUCCESS) return 0;
+        /* 09.12.2026: the air block - small and host-visible; a frame's copy goes there when the frame is sent (cmdSubmitAsync) */
+        float* fxMap = nullptr;
+        if (!makeBuf((VkDeviceSize)FX_UBO_FLOATS * sizeof(float), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &s_fxUbo, &s_fxUboMem, (void**)&fxMap) || !fxMap) {
+            std::fprintf(stderr, "vol: the air block not created - no volumetric light%c", 10);
+            return 0;
+        }
+        for (int i = 0; i < FX_UBO_FLOATS; i++) { fxMap[i] = 0.f; s_fxUboShadow[i] = 0.f; }
+        fxMap[5] = s_fxUboShadow[5] = 900.f;
+        s_fxUboGpu = fxMap;
         VkShaderModule pvs = loadSpv("dc_post.vert.spv"), vfs = loadSpv("dc_vol.frag.spv"),
                        cfs = loadSpv("dc_vol_comp.frag.spv"), dvs = loadSpv("dc_dust.vert.spv"),
                        dfs = loadSpv("dc_dust.frag.spv");
@@ -4779,11 +4935,18 @@ static int volObjects(void) {
                      && v_mkPipe(pvs, vfs, 0, s_rpV, &s_vPipe)
                      && v_mkPipe(pvs, cfs, 1, s_rpComp, &s_vCompPipe)
                      && v_mkPipe(dvs, dfs, 1, s_rpComp, &s_vDustPipe);
-        VkShaderModule mods[5] = { pvs, vfs, cfs, dvs, dfs };
-        for (int i = 0; i < 5; i++) if (mods[i]) vkDestroyShaderModule(C->device, mods[i], nullptr);
+        /* 09.12.2026: the mist and the smoke - without them the haze still goes */
+        VkShaderModule mfs = ok ? loadSpv("dc_mist.frag.spv") : VK_NULL_HANDLE, svs = ok ? loadSpv("dc_smoke.vert.spv") : VK_NULL_HANDLE,
+                       sfs = ok ? loadSpv("dc_smoke.frag.spv") : VK_NULL_HANDLE;
+        if (!(mfs && v_mkPipe(pvs, mfs, 2, s_rpComp, &s_mPipe))) s_mPipe = VK_NULL_HANDLE;
+        if (!(svs && sfs && v_mkPipe(svs, sfs, 3, s_rpComp, &s_sPipe))) s_sPipe = VK_NULL_HANDLE;
+        VkShaderModule mods[8] = { pvs, vfs, cfs, dvs, dfs, mfs, svs, sfs };
+        for (int i = 0; i < 8; i++) if (mods[i]) vkDestroyShaderModule(C->device, mods[i], nullptr);
         if (!ok) { std::fprintf(stderr, "vol: no shaders\\dc_vol*.spv / dc_dust.*.spv or the pipeline failed to build - no volumetric light%c", 10); return 0; }
         s_vOk = 1;
         rlog("[VKR] vol (volumetric lamps + dust) ready\n");
+        std::fprintf(stderr, "vol: room mist %s, gun smoke %s%c", s_mPipe ? "ready" : "NOT built (dc_mist.frag.spv)",
+                     s_sPipe ? "ready" : "NOT built (dc_smoke.*.spv)", 10);
     }
     return 1;
 }
@@ -4816,10 +4979,10 @@ static int volEnsure(void) {
         VkDescriptorImageInfo ii[3] = { { s_pSamp,  s_zView,  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                         { s_shSamp, s_shView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
                                         { s_pSamp,  s_vView,  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
-        VkDescriptorBufferInfo ub{ s_shUbo, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet wd[4]{};
-        const int bind[4] = { 0, 1, 2, 3 };
-        for (int i = 0; i < 4; i++) {
+        VkDescriptorBufferInfo ub{ s_shUbo, 0, VK_WHOLE_SIZE }, fb{ s_fxUbo, 0, VK_WHOLE_SIZE };
+        VkWriteDescriptorSet wd[5]{};
+        const int bind[5] = { 0, 1, 2, 3, 4 };
+        for (int i = 0; i < 5; i++) {
             wd[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wd[i].dstSet = s_vset; wd[i].dstBinding = (uint32_t)bind[i];
             wd[i].descriptorCount = 1;
         }
@@ -4827,26 +4990,28 @@ static int volEnsure(void) {
         wd[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wd[1].pImageInfo = &ii[1];
         wd[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         wd[2].pBufferInfo = &ub;
         wd[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wd[3].pImageInfo = &ii[2];
-        vkUpdateDescriptorSets(C->device, 4, wd, 0, nullptr);
+        wd[4].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         wd[4].pBufferInfo = &fb;   /* 09.12.2026: the air block */
+        vkUpdateDescriptorSets(C->device, 5, wd, 0, nullptr);
         s_vZOf = s_zView; s_vZGen = s_zGen;
     }
     return 1;
 }
 /* после SSAO (и свечения): дымка в половинной сетке, сложение с кадром и пыль. Цветная цель на входе и выходе —
- * TRANSFER_SRC_OPTIMAL; глубина SSAO (s_zView) и карта теней — SHADER_READ_ONLY. warp16 — поля wq/wt кадра B (nullptr — кадр A). */
-static void vol_run(int w, int h, const float* view, const float* wp, const float* warp16) {
-    static LARGE_INTEGER qf = { 0 }, t0 = { 0 };
-    LARGE_INTEGER now; QueryPerformanceCounter(&now);
-    if (!qf.QuadPart) { QueryPerformanceFrequency(&qf); t0 = now; }
-    const float tsec = (float)fmod((double)(now.QuadPart - t0.QuadPart) / (double)qf.QuadPart, 3600.0);
+ * TRANSFER_SRC_OPTIMAL; глубина SSAO (s_zView) и карта теней — SHADER_READ_ONLY. warp16 — поля wq/wt кадра B (nullptr — кадр A).
+ * 09.12.2026: air - what of it the frame has (air_wanted): the haze, the room mist, the gun smoke */
+static void vol_run(int w, int h, const float* view, const float* wp, const float* warp16, int air) {
+    const float tsec = (float)fmod(vol_clock(), 3600.0);
+    const int haze = (air & AIR_HAZE) != 0;
+    const int nsm = air_fill(air);                    /* 09.12.2026: the mist and the smoke - before the haze (it reads the mist) */
     const float wq[4] = { warp16 ? warp16[0] : 0.f, warp16 ? warp16[1] : 0.f, warp16 ? warp16[2] : 0.f, warp16 ? warp16[3] : 1.f };
     const float wt[4] = { warp16 ? warp16[4] : 0.f, warp16 ? warp16[5] : 0.f, warp16 ? warp16[6] : 0.f, warp16 ? warp16[7] : 0.f };
     const float pcs[32] = { view[0], view[1], view[2], view[3], wp[0], wp[1], wp[2], wp[3],
                             (float)w, (float)h, 1.f / (float)w, 1.f / (float)h,
                             wq[0], wq[1], wq[2], wq[3], wt[0], wt[1], wt[2], wt[3],
-                            s_pp[PP_VL_STR], g_dc_gfx_materials ? s_pp[PP_VL_GLOW] : 0.f, s_pp[PP_VL_RAD], s_pp[PP_VL_G],
+                            haze ? s_pp[PP_VL_STR] : 0.f, haze ? s_pp[PP_VL_GLOW] : 0.f,   /* 09.12.2026: 'glows' without Materials too */
+                            s_pp[PP_VL_RAD], s_pp[PP_VL_G],
                             s_pp[PP_VL_NOISE], tsec, s_pp[PP_VL_SH], s_pp[PP_VL_STEPS],
-                            s_pp[PP_VL_DBG], s_pp[PP_VL_DUSTSZ], s_pp[PP_VL_DUST], s_pp[PP_VL_DUSTN] };
+                            haze ? s_pp[PP_VL_DBG] : 0.f, s_pp[PP_VL_DUSTSZ], s_pp[PP_VL_DUST], s_pp[PP_VL_DUSTN] };
     const int hw = (w + 1) / 2, hh = (h + 1) / 2;
     auto begin = [&](VkRenderPass rp, VkFramebuffer fb, int pw, int ph) {
         const VkViewport vpt{ 0.f, 0.f, (float)pw, (float)ph, 0.f, 1.f };
@@ -4871,19 +5036,29 @@ static void vol_run(int w, int h, const float* view, const float* wp, const floa
     vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &c);
     begin(s_rpComp, s_fbComp, w, h);                                /* 2: сложение с кадром */
-    vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_vCompPipe);
+    if ((air & AIR_MIST) && s_mPipe) {                              /* 09.12.2026: the mist first - the haze, the dust, the smoke over it */
+        vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_mPipe);
+        vkCmdDraw(s_cmd, 3, 1, 0, 0);
+    }
+    vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_vCompPipe);   /* 09.12.2026: the haze off - only the alpha 1 */
     vkCmdDraw(s_cmd, 3, 1, 0, 0);
     const int nd = (int)(s_pp[PP_VL_DUSTN] + 0.5f);
-    if (s_pp[PP_VL_DUST] > 0.f && nd > 0) {                         /* 3: пыль в лучах */
+    if (haze && s_pp[PP_VL_DUST] > 0.f && nd > 0) {                 /* 3: пыль в лучах */
         vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_vDustPipe);
         vkCmdDraw(s_cmd, (uint32_t)nd * 6u, 1, 0, 0);
+    }
+    if (nsm > 0 && s_sPipe) {                                       /* 09.12.2026: the smoke - 32 particles a puff, the last */
+        vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_sPipe);
+        vkCmdDraw(s_cmd, (uint32_t)nsm * 32u * 6u, 1, 0, 0);
     }
     vkCmdEndRenderPass(s_cmd);
     { static int dbg = -1; static long k = 0;
       if (dbg < 0) { const char* e = getenv("DC_VOL_LOG"); dbg = (e && *e == '1') ? 1 : 0; }
       if (dbg && (++k % 120) == 1 && s_shUboMap)
-          std::fprintf(stderr, "vol: frame %s, game lamps %.0f (matrices %s), 'glows' textures %.0f, dust motes %d, t %.1f s%c",
-                       warp16 ? "B" : "A", s_shUboMap[256], s_shUboMap[259] > 0.5f ? "yes" : "no", s_shUboMap[140], nd, tsec, 10); }
+          std::fprintf(stderr, "vol: frame %s, game lamps %.0f (matrices %s), 'glows' lights %.0f, dust motes %d, t %.1f s; haze %s, mist %s"
+                               " (floor %.0f, %s), smoke puffs %d%c",
+                       warp16 ? "B" : "A", s_shUboMap[256], s_shUboMap[259] > 0.5f ? "yes" : "no", s_shUboMap[285], haze ? nd : 0, tsec,
+                       haze ? "on" : "off", (air & AIR_MIST) ? "on" : "off", s_mistFloor, s_mistSky ? "open sky" : "indoors", nsm, 10); }
 }
 
 /* ===== СВЕТ ОТ СВЕТЯЩИХСЯ ТЕКСТУР (25.09.2026 поздно) ===============================================================
@@ -5694,7 +5869,8 @@ static void gl_lights_build(void) {
     if (!s_shUboMap) return;
     gl_set_count(0);
     for (int j = 0; j < 32; j++) s_shUboMap[SH_UBO_GL3 + 128 + j] = j < 8 ? 1.f : 0.f;   /* 28.10: дымка - у первых 8, как было (gl_room_out пишет свою) */
-    if (s_pp[PP_GL_LON] < 0.5f || !g_dc_gfx_materials || dc_orig_nogfx() || !s_vmap || s_nverts < 3 || s_shWp[3] == 0.f || s_shWp[2] == 0.f) {
+    /* 09.12.2026: Materials - the caller's (glLightFrame): without them the list is for the haze and the smoke alone */
+    if (s_pp[PP_GL_LON] < 0.5f || dc_orig_nogfx() || !s_vmap || s_nverts < 3 || s_shWp[3] == 0.f || s_shWp[2] == 0.f) {
         if (s_glrOn) gl_room_reset();
         return;
     }
@@ -10864,7 +11040,9 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     const int specFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_SP_ON] > 0.5f;
     /* 27.09: объёмный свет у ламп — кадр мира, не в родном режиме; глубина — проход 1 SSAO (при выключенном SSAO он идёт
      * один, pp_zonly). maskFrame — главный проход сохраняет глубину и пишет маску «3D / поверх плоское» в альфу */
-    const int volFrame = ppWorld && fxWorld && s_pp[PP_VL_ON] > 0.5f && postEnsure() && volEnsure();
+    /* 09.12.2026: and the room mist and the gun smoke - they go in its passes (air_wanted) */
+    const int air = (ppWorld && fxWorld) ? air_wanted() : 0;
+    const int volFrame = ppWorld && fxWorld && air && postEnsure() && volEnsure();
     /* 25.10.2026: FXAA / SMAA / CMAA2 - кадр мира без MSAA; маска в альфе бережёт от них интерфейс и текст */
     const int aaMode = aa_frame(msN, ppWorld, w, h);
     s_ppAAFrame = aaMode != 0;
@@ -10935,7 +11113,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         s_shUboMap[SH_UBO_DTL + 1] = fxWorld ? cst : 0.f;
         s_shUboMap[SH_UBO_DTL + 2] = fxWorld ? rim : 0.f;
         s_shUboMap[SH_UBO_DTL + 3] = fxWorld ? fog : 0.f;
-        cs_build(fxWorld && (cst > 0.f || rim > 0.f || fog > 0.f));
+        cs_build(fxWorld && (cst > 0.f || rim > 0.f || fog > 0.f || (volFrame && (air & (AIR_MIST | AIR_SMOKE)))));   /* 09.12.2026: their light too */
         s_shUboMap[SH_UBO_ATM + 0] = s_atmCol[0] < 0.f ? 30.f : s_atmCol[0];
         s_shUboMap[SH_UBO_ATM + 1] = s_atmCol[1] < 0.f ? 32.f : s_atmCol[1];
         s_shUboMap[SH_UBO_ATM + 2] = s_atmCol[2] < 0.f ? 38.f : s_atmCol[2];
@@ -11051,8 +11229,11 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
      * Там gpu_get_draw_offset отдаёт 0,0 — область рисования игры сдвинута
      * (обычно 0,256), и восстановленная видовая точка уезжала на четверть
      * экрана: тень ложилась мимо, хотя карта была верной. */
-    const int glLightFrame = fxWorld && g_dc_gfx_materials && s_pp[PP_GL_LON] > 0.5f;   /* 25.09 поздно: свет от светящихся текстур */
-    if (s_shUboMap) gl_set_count(0);
+    /* 25.09 поздно: свет от светящихся текстур. 09.12.2026 (player: "Lamp Haze without Materials"): the haze and the smoke take these
+     * lights without Materials too - the list is built for them, its count goes to 285 (vspare.y); the walls' (140, 143) stays 0 */
+    const int glAir = volFrame && (((air & AIR_HAZE) && s_pp[PP_VL_GLOW] > 0.f) || (air & AIR_SMOKE));
+    const int glLightFrame = fxWorld && s_pp[PP_GL_LON] > 0.5f && (g_dc_gfx_materials || glAir);
+    if (s_shUboMap) { gl_set_count(0); s_shUboMap[285] = 0.f; }
     if ((s_shOk && s_shN > 0) || s_flOn || glowFrame || reflFrame || glLightFrame || specFrame || s_csView) {   /* 25.09: видовая точка нужна и вспышке, свечению, отражению, бликам; 03.12.2026: и теням под ногами, контуру, дымке */
         int dox = 0, doy = 0; gpu_get_draw_offset(&dox, &doy);
         { static int fd = -1; static long nf = 0;       /* DC_SHCAM_DBG=1: сдвиг рисования против вершин кадра */
@@ -11078,7 +11259,11 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
             s_glFr[0] = ((float)dispX - s_shWp[0]) / s_shWp[3]; s_glFr[1] = ((float)(dispX + dispW) - s_shWp[0]) / s_shWp[3];
             s_glFr[2] = ((float)dispY - s_shWp[1]) / s_shWp[2]; s_glFr[3] = ((float)(dispY + dispH) - s_shWp[1]) / s_shWp[2];
         }
-        if (glLightFrame) gl_lights_build();        /* 25.09 поздно: источники света от светящихся текстур этого кадра */
+        if (glLightFrame && s_shUboMap) {           /* 25.09 поздно: источники света от светящихся текстур этого кадра */
+            gl_lights_build();
+            s_shUboMap[285] = s_shUboMap[140] + s_shUboMap[143];   /* 09.12.2026: their count for the haze and the smoke */
+            if (!g_dc_gfx_materials) gl_set_count(0);              /* without Materials the walls take none of their light */
+        }
         { static int fd = -1; static long nf = 0;       /* DC_SHCAM_DBG=1: шейдерная выкладка на CPU для вершин персонажа */
           if (fd < 0) { const char* e = getenv("DC_SHCAM_DBG"); fd = (e && *e == '1') ? 1 : 0; }
           if (fd && s_vmap && s_shUboMap && s_shN > 0 && (++nf % 20) == 1) {
@@ -11997,7 +12182,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpV[4] = { g_pt_proj_ofx + (float)doxv, g_pt_proj_ofy + (float)doyv, g_pt_proj_h,
                                g_pt_proj_h * dc_ws_sq() };
-        vol_run(w, h, viewV, wpV, warpA ? wpcA : nullptr);   /* 10.10: DC_HZ - точки ламп в вид кадра с поправкой */
+        vol_run(w, h, viewV, wpV, warpA ? wpcA : nullptr, air);   /* 10.10: DC_HZ - точки ламп в вид кадра с поправкой */
     }
     if (vhsFrame) vhs_run(w, h, 1);                  /* 06.12.2026: the VHS - the last; the copy for the next frame before it */
     pp_ts(2);
@@ -13334,7 +13519,8 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int fxDbgB = (int)(s_pp[PP_FX_DBG] + 0.5f);
     const int glowB = !dc_orig_nogfx() && (s_pp[PP_GL_ON] > 0.5f || fxDbgB == 1) && fxEnsure();
     const int reflB = !dc_orig_nogfx() && g_dc_gfx_materials && s_pp[PP_RF_ON] > 0.5f && s_rfPlaneOk && fxEnsure();
-    const int volB = ppWorldB && !dc_orig_nogfx() && s_pp[PP_VL_ON] > 0.5f && postEnsure() && volEnsure();   /* 27.09: объёмный свет */
+    const int airB = (ppWorldB && !dc_orig_nogfx()) ? air_wanted() : 0;   /* 09.12.2026: the haze, the mist, the smoke - as in frame A */
+    const int volB = ppWorldB && !dc_orig_nogfx() && airB && postEnsure() && volEnsure();   /* 27.09: объёмный свет */
     const int aaModeB = aa_frame(msN, ppWorldB, w, h);   /* 25.10.2026: FXAA / SMAA / CMAA2 - как в кадре A */
     s_ppAAFrame = aaModeB != 0;
     const int fsrB = fsr_frame(w, h);             /* 09.12.2026: FSR 1.0 - as in frame A */
@@ -13475,7 +13661,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     if (volB) {                                      /* 27.09: объёмный свет кадра B — проекция снимка, точки — в кадр A */
         const float viewV[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpV[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
-        vol_run(w, h, viewV, wpV, wpc);
+        vol_run(w, h, viewV, wpV, wpc, airB);
     }
     if (vhsB) vhs_run(w, h, 0);                      /* 06.12.2026: the VHS - the last, as in frame A */
     pp_ts(2);
