@@ -617,6 +617,35 @@ unsigned pt_act_get(int pass, int k, int nmax, unsigned *model, int *kind, int *
     if (s->dh) { memcpy(D, s->dD, 9 * sizeof(float)); memcpy(T, s->dT, 3 * sizeof(float)); }
     return s->mask;
 }
+/* 09.12.2026 - MODELS FROM MODS BETWEEN TICKS: WHOSE BONES (dc_meshrep.cpp owner_code). A model from mods replaces only the
+ * game's builder of the character (dc_meshrep_actor): the projector still runs pt_dc_proj for every node of it, so the nodes of a
+ * replaced enemy (aw_capture) and her bones (skel_put) are in the snapshots of the passes just as for the game's model. The hook
+ * notes here whose context the actor of each slot is and hers in this pass; pt_aw_owner then tells the mesh whose motion to
+ * take: 0..9 - the rows of the actor of that slot, AW_SLOTS (10) - her bones, -1 - none (not projected in this pass, its
+ * snapshot is bad, DC_ACTOR_WARP=0) */
+static uint32_t s_aw_slot_ctx[AW_SLOTS];                 /* the context of slot k (one place of the array of actors) */
+static uint32_t s_aw_her_ctx = 0;
+static int s_aw_her_pass = -1;
+static void aw_owner_note(uint32_t s8, int player, int arow) {
+    extern int g_dc_pass_id;
+    const uint32_t c = s8 & 0x1FFFFFu;
+    if (player) { s_aw_her_ctx = c; s_aw_her_pass = g_dc_pass_id; return; }
+    if (arow >= 0 && arow < AW_SLOTS * AW_NMAX) s_aw_slot_ctx[arow / AW_NMAX] = c;
+}
+int pt_aw_owner(uint32_t ctx) {
+    extern int g_dc_pass_id;
+    const int pass = g_dc_pass_id;
+    const uint32_t c = ctx & 0x1FFFFFu;
+    if (!c) return -1;
+    if (s_aw_her_pass == pass && s_aw_her_ctx == c) return AW_SLOTS;
+    if (!pt_actor_warp_on()) return -1;
+    for (int k = 0; k < AW_SLOTS; k++) {
+        if (s_aw_slot_ctx[k] != c) continue;
+        const ActSnap *s = &s_act[pass & (AW_RING - 1)][k];
+        return (s->pass == pass && !s->bad && s->nn > 0) ? k : -1;
+    }
+    return -1;
+}
 static PGeoEnt s_pgeo[PGEO_HASH];
 static uint32_t s_pgeo_stamp = 1;   /* tentatively declared above the body-steady block */
 /* ⭐ 19.10.2026 (игрок: «прицел - ускорить»): «враг под перекрестием» (dc_aim_geom_any - перекрестие краснеет) и «чьё тело под
@@ -2771,6 +2800,7 @@ void pt_dc_proj(CPUState *cpu, uint32_t modelPtr, uint32_t poolPtr) {
     if (s_pool_cur_bone >= 0) { extern int g_dc_pass_id; skel_put(g_dc_pass_id, s_pool_cur_bone, rN, trN, r9, tr3); }
     /* 29.10.2026: враги и NPC (слоты 0..9) - узел и снимок прохода для кадров между тактами (aw_capture) */
     s_pool_cur_arow = (!s_pool_cur_player && pt_actor_warp_on()) ? aw_capture(cpu->gpr[30], cpu->gpr[16], r9, tr3) : -1;
+    aw_owner_note(cpu->gpr[30], s_pool_cur_player, s_pool_cur_arow);   /* 09.12.2026: whose model from mods (pt_aw_owner) */
     /* phase forensics (DC_PHASEDBG=1): the FIRST player bone batch of each
      * display flip — the builder-slot camera Rc in force at the projection
      * instant, the composite row0, and the camera-removed world root. If the

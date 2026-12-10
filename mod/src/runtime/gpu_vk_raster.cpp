@@ -281,6 +281,8 @@ static_assert((ACTW_ROWS + PIECEW_ROWS) * 8 <= PAIR_MAX * 12, "piece rows must f
  * вид) кадр не меняет, и повтор в Fixed остаётся повтором. s_awLive = 1 - кадр A под DC_HZ: маска его живого потока. */
 static unsigned s_awDrawn = 0;
 static int s_awLive = 0;
+/* 09.12.2026: and the slot of an actor whose model from mods (or its attachment) is in the frame - dcvk_mesh_draw by the owner
+ * of the instance (dc_meshrep.cpp owner_code, instance [8].y = slot + 1): its rows move that mesh too (dc_mesh.vert) */
 #define SH_UBO_GL3 (668 + PAIR_MAX * 12)
 /* 02.12.2026 MAPS OF PACKS (dc_raster.frag mtab; trep_mat): SH_UBO_MAT.. for materials 1..TREP_MATS two floats - the place of its
  * normal map in repTex + 1 and of its glow map + 1 (0 - none or not on the video card). 460..463 rlf - the relief (texRelief):
@@ -8632,6 +8634,8 @@ extern "C" int dcvk_mesh_draw(int mesh, const float* inst, const float* bones, i
     if (s_mInstN >= MESH_INST_MAX || s_mBoneN + nb > MESH_BONE_MAX) return 0;
     float* I = s_mInstMap + ((size_t)s_mHalf * MESH_INST_MAX + (size_t)s_mInstN) * MESH_INST_V4 * 4;
     memcpy(I, inst, (size_t)MESH_INST_V4 * 16);
+    { const int ow = (int)(inst[8 * 4 + 1] + 0.5f) - 1;          /* 09.12.2026: the model of the actor of slot ow - its rows */
+      if (ow >= 0 && ow < ACTW_SLOTS) s_awDrawn |= 1u << ow; }   /* are made for the frames between ticks (actor_warp_make) */
     float seq;                                                   /* порядок (painter) — один на весь меш */
     if (g_dcvk_room_pass) {
         int rseq = s_room_seq;

@@ -15,7 +15,8 @@ layout(location = 6) in float in_slot;   // картинка в массиве r
 
 // экземпляр: 9 vec4 — [0] ox, oy, H, H·сжатие; [1] множитель глубины, порядок (painter), вид (0 персонаж, 1 группа), свет у
 // группы; [2] tpage, clut_x, clut_y, флаги; [3] фон xyz, число костей; [4] цвет персонажа xyz, корень; [5..7] строки D + T
-// (перенос нашей камеры); [8] x — первая кость в буфере костей
+// (перенос нашей камеры); [8] x — первая кость в буфере костей; 09.12.2026: y - whose bones move it between the game's ticks
+// (dc_meshrep.cpp owner_code: 1..10 - the actor of slot 0..9, 11 - Regina, 0 - none), z - the node an attachment hangs on + 1
 layout(std430, set = 1, binding = 0) readonly buffer MeshInst { vec4 mi[]; };
 // кость: 10 vec4 — [0..2] строки поворота, w — перенос; [3] сустав покоя модели; [4..6] строки LLM; [7..9] строки LCM
 layout(std430, set = 1, binding = 1) readonly buffer MeshBone { vec4 mb[]; };

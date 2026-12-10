@@ -180,6 +180,8 @@ the old one kept as input.ini.bak.
 Remove the game: Uninstall.exe in its folder (the saves and mods there go too).
 Mods: the mods folder next to DinoCrisisME.exe, made with Dino Crisis ME
 Studio (separate download). A downloaded mod: its folder into mods.
+Characters and weapons from mods move between the game's ticks as
+smoothly as its own models (DC_MESH_WARP=0 - the pose of the tick).
 Textures without Studio: Modern Options > Graphics > Experimental >
 Export Game Textures, and play. The game writes each texture it draws
 to texdump\textures next to DinoCrisisME.exe, with its line of

@@ -74,6 +74,7 @@ const char* dc_room_name(int room);
 // 06.10.2026: a creature drawn from mods under the crosshair - the depth of its nearest triangle there (pt_renderer.c)
 void dc_aim_modpick_note(uint32_t ctx, float depth);
 int dc_regina_hidden(void);                 // 19.10.2026 вечер: CAMERA -> Hide Regina (memory.c)
+int pt_aw_owner(uint32_t ctx);              // 09.12.2026: whose bones move a model between ticks (pt_renderer.c)
 }
 int gpu_env();                              // 06.10.2026 (2): DC_MESH_GPU (ниже, у gpu_build)
 
@@ -505,6 +506,7 @@ struct Entry {
     // сменилось место - копия перестраивается из склейки (gpu_draw)
     std::vector<int> gslot;
     bool gsaid = false;
+    bool wsaid = false;                     // 09.12.2026: whose bones move it between ticks - said in the log (warp_say)
     // 06.10.2026: the crosshair's body (the game's assembler does not run for a model from mods): the model's own triangles,
     // a big model thinned on a grid - vertices in model space with their bones (pick_build, parse thread)
     std::vector<float> pk_pos, pk_jw;
@@ -1575,6 +1577,9 @@ struct Inst {
     float bk[3] = {0, 0, 0}, rgbc[3] = {128, 128, 128};
     float D[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, T[3] = {0, 0, 0};
     int reaim = 0;
+    // 09.12.2026: whose bones move it between the game's ticks (owner_code): 1..10 - the actor of slot 0..9, 11 - Regina, 0 -
+    // none; abone - the node (bone of the game) an attachment hangs on, -1 - none (gpu_draw: instance [8].y, z)
+    int own = 0, abone = -1;
     uint16_t tpage = 0, clut = 0;
     uint32_t hdr = 0;
     uint64_t msig = 0;
@@ -2165,6 +2170,47 @@ static void pick_note(const Inst& in, uint32_t cx) {
     }
 }
 
+// 09.12.2026 - MODELS FROM MODS BETWEEN TICKS (player: the models of the mods folder should move as smoothly as the game's own).
+// The frames between the game's ticks moved the game's models bone by bone (her bones - arm_warp_make, enemies and NPC -
+// actor_warp_make in gpu_vk_raster.cpp), while a model from mods stood at the pose of the tick and only rode with our camera:
+// a jerk once a tick beside a smooth Regina, and a gun from mods left her hand. The snapshots of the bones are there for it as
+// well (the projector's hook pt_dc_proj runs for its nodes before dc_meshrep_actor); the instance now names whose bones they
+// are and the node an attachment hangs on, and dc_mesh.vert moves each bone of a vertex the way of its node. DC_MESH_WARP=0 -
+// as before (the pose of the tick).
+static int mesh_warp_on() {
+    static int v = -1;
+    if (v < 0) { const char* e = getenv("DC_MESH_WARP"); v = (e && *e == '0') ? 0 : 1; }
+    return v;
+}
+static int owner_code(uint32_t ctx) {         // 1..10 - the actor of slot 0..9, 11 - Regina, 0 - none (pt_renderer.c pt_aw_owner)
+    if (!mesh_warp_on()) return 0;
+    const int k = pt_aw_owner(ctx);
+    return (k >= 0 && k <= 10) ? k + 1 : 0;
+}
+static void warp_say(Entry* e, int own, int abone) {   // once a model: whose bones it goes with between ticks
+    if (!e || !own || e->wsaid) return;
+    e->wsaid = true;
+    char who[48];
+    if (own == 11) snprintf(who, sizeof who, "Regina's bones");
+    else snprintf(who, sizeof who, "the bones of the actor of slot %d", own - 1);
+    if (abone >= 0) fprintf(stderr, "mods: %s - between ticks goes with node %d of %s%c", e->rel.c_str(), abone, who, 10);
+    else fprintf(stderr, "mods: %s - between ticks goes with %s%c", e->rel.c_str(), who, 10);
+}
+// the place of node in the chain of nodes of the character ctx (the first +76, the next +52, as dc_meshrep_actor reads them) -
+// the bone of the game an attachment hangs on; -1 - not among the first 24 (ACTW_NMAX of gpu_vk_raster.cpp)
+static int node_index(const uint8_t* R, uint32_t ctx, uint32_t node) {
+    const uint32_t cx = ctx & 0x1FFFFFu, want = node & 0x1FFFFFFFu;
+    if (!R || cx < 0x10000u || cx + 80u > 0x200000u) return -1;
+    uint32_t nd = rd32(R + cx + 76) & 0x1FFFFFFFu;
+    for (int i = 0; i < 24; i++) {
+        if (nd == want) return i;
+        const uint8_t* N = node_at(R, nd);
+        if (!N) break;
+        nd = rd32(N + 52) & 0x1FFFFFFFu;
+    }
+    return -1;
+}
+
 // проектор, перед сборщиком пакетов персонажа: 1 — модель заменена, сборщик игры не зовётся
 extern "C" int dc_meshrep_actor(CPUState* cpu, uint32_t ctx) {
     if (!on() || (s_actor.empty() && s_actor_room.empty())) return 0;
@@ -2206,6 +2252,8 @@ extern "C" int dc_meshrep_actor(CPUState* cpu, uint32_t ctx) {
     const uint32_t rgbc = rd32(R + cx + 176);
     in.rgbc[0] = (float)(rgbc & 255); in.rgbc[1] = (float)((rgbc >> 8) & 255); in.rgbc[2] = (float)((rgbc >> 16) & 255);
     in.reaim = dc_nots_get_delta(in.D, in.T) ? 1 : 0;
+    in.own = owner_code(ctx);                   // 09.12.2026: whose bones move it between ticks (dc_mesh.vert)
+    warp_say(e, in.own, -1);
     if (!in.player) pick_note(in, cx);          // 06.10.2026: the crosshair sees it (the game's polygons are not built)
     const uint32_t tp = rd32(R + hdr + 8) & 0x1FFFFFu, qp = rd32(R + hdr + 12) & 0x1FFFFFu;
     if (rd16(R + hdr + 16)) { in.tpage = rd16(R + tp + 14); in.clut = rd16(R + tp + 10); }
@@ -2218,7 +2266,7 @@ extern "C" int dc_meshrep_actor(CPUState* cpu, uint32_t ctx) {
 
 // группа: hdr — заголовок {треугольники, квады, nt, nq}; arr — массив, с которым позвана листовая функция (0 — не проверять);
 // lit — записи с нормалями (вложения костей). 1 — заменена, отрисовка игры пропускается.
-static int group_snap(CPUState* cpu, uint32_t hdr, uint32_t arr, int lit, uint64_t owner) {
+static int group_snap(CPUState* cpu, uint32_t hdr, uint32_t arr, int lit, uint64_t owner, int own = 0, int abone = -1) {
     if (!on() || (s_group.empty() && s_group_own.empty())) return 0;
     const uint8_t* R = memory_get_ram_ptr();
     hdr &= 0x1FFFFFu;
@@ -2242,6 +2290,8 @@ static int group_snap(CPUState* cpu, uint32_t hdr, uint32_t arr, int lit, uint64
     in.nb = 1;
     in.hdr = hdr;
     in.msig = ms;
+    in.own = own; in.abone = abone;              // 09.12.2026: an attachment - the node it hangs on (dc_meshrep_attach)
+    warp_say(e, own, abone);
     in.rt.resize(9); in.tr.resize(3); in.llm.resize(9); in.lcm.resize(9);
     mat_from_ctrl(c, in.rt.data());
     for (int k = 0; k < 3; k++) in.tr[(size_t)k] = (float)(int32_t)c[5 + k];
@@ -2313,7 +2363,9 @@ extern "C" int dc_meshrep_attach(CPUState* cpu, uint32_t hdr, uint32_t node, uin
             }
         }
     }
-    if (group_snap(cpu, hdr, 0, 1, owner)) return 1;
+    // 09.12.2026: whose node it hangs on - between ticks it goes that node's way (her hand with the gun, an enemy's part)
+    const int own = owner_code(ctx), abone = own ? node_index(memory_get_ram_ptr(), ctx, node) : -1;
+    if (group_snap(cpu, hdr, 0, 1, owner, own, abone)) return 1;
     // 06.10.2026: своего вложения нет - оружие игры без кисти Регины (hand_cut); 2 - хук зовёт dc_meshrep_attach_draw
     if (from_mod && handless_env()) {
         const uint32_t h = hdr & 0x1FFFFFu;
@@ -2445,6 +2497,7 @@ bool gpu_draw(const Inst& in, float H, float OFX, float OFY, float wsx, float do
     I[8] = (float)in.tpage; I[9] = (float)cx; I[10] = (float)cy; I[11] = flags;
     for (int k = 0; k < 3; k++) { I[12 + k] = in.bk[k]; I[16 + k] = in.rgbc[k]; }
     I[15] = (float)in.nb; I[19] = (float)in.root;
+    I[33] = (float)in.own; I[34] = (float)(in.abone + 1);   // 09.12.2026: [8].y, z - whose bones, the node of an attachment + 1
     static const float id9[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, z3[3] = {0, 0, 0};
     const float* D = in.reaim ? in.D : id9;
     const float* T = in.reaim ? in.T : z3;
