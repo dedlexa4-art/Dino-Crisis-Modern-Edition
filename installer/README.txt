@@ -146,6 +146,10 @@ and flashes (Halo Around Bright Lights, 0% - off), the colour of the
 3D picture as the game has it or as a film (Colour Preset: Cinematic,
 Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
 interface and text stay as they are.
+Lens (there too): Lens Distortion - the 3D picture bends a little, as
+through a camera lens; Chromatic Aberration - towards the edges its
+colours part, red outwards and blue inwards (0% - off). The interface
+and text stay straight.
 VHS Filter (there too): the whole picture as a videotape on an old TV -
 colour that bleeds, tape noise, lines that waver in irregular waves
 (0% - off). At random moments: tracking bands, jumps and rolls of the
@@ -186,6 +190,14 @@ chosen) - now and then a handgun round strikes three times as hard (in
 Modern only with the crosshair settled): a gold flash, a short buzz;
 Blood Mist - in Modern a dark red mist where a round goes into a
 creature, the shotgun's and the grenade's thicker (0% - off).
+Camera Shake (Combat, there too): in Modern the camera shakes when
+Regina takes a blow and trembles while the game shakes the pad (its
+own Vibration on); it comes back where it was (100%, up to 200%,
+0% - off). Noise Draws Raptors (there too, off unless chosen): the
+raptors hear her shots - the more she fires, the likelier one more
+raptor comes into a room that has raptors (never into one without);
+the noise fades in a minute or two. noise.max in data\dc_user.cfg
+(0.5) - the most a visit gets. DC_EXTRA_RAPTOR=0 - none at all.
 Steam Deck: Faster on Steam Deck (there too) lowers the heavy settings
 in one press - Render Resolution 720p, FXAA, Ambient Occlusion Low;
 Shadows, Lamp Haze, Materials, Smooth Outlines, Surface Relief and

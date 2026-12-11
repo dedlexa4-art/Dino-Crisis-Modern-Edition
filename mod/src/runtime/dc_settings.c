@@ -1494,6 +1494,31 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "画面四角变暗，如同透过相机镜头。0%：关闭",
       "Gli angoli dell'immagine si scuriscono, come attraverso un obiettivo. 0%: disattivato",
       "تصبح زوايا الصورة أغمق، كما عبر عدسة الكاميرا. 0%: إيقاف" },
+    /* 11.12.2026: the lens (GRAPHICS > Experimental, beside the Vignette) */
+    { "Lens Distortion", "Дисторсия объектива", "Objektivverzerrung", "Distorsión de lente", "Distorsion de l'objectif",
+      "Distorção da lente", "レンズ歪み", "镜头畸变", "Distorsione dell'obiettivo", "تشوه العدسة" },
+    { "The 3D picture bends a little, as through a camera lens; the interface and text stay straight. 0%: off",
+      "3D-картинка слегка изгибается, как в объективе камеры; интерфейс и текст остаются ровными. 0% - выкл.",
+      "Das 3D-Bild wölbt sich leicht wie durch ein Kameraobjektiv; Oberfläche und Text bleiben gerade. 0%: aus",
+      "La imagen 3D se curva un poco, como a través de un objetivo de cámara; la interfaz y el texto siguen rectos. 0%: desactivado",
+      "L'image 3D se courbe un peu, comme à travers un objectif ; l'interface et le texte restent droits. 0% : désactivé",
+      "A imagem 3D se curva um pouco, como através de uma lente de câmera; a interface e o texto ficam retos. 0%: desligado",
+      "カメラのレンズを通したように3D映像がわずかに歪みます。インターフェースと文字はまっすぐのままです。0%:オフ",
+      "3D 画面会像透过相机镜头一样略微弯曲；界面和文字保持平直。0%：关闭",
+      "L'immagine 3D si curva un poco, come attraverso un obiettivo; l'interfaccia e il testo restano dritti. 0%: disattivato",
+      "تنحني الصورة ثلاثية الأبعاد قليلاً كما عبر عدسة الكاميرا، وتبقى الواجهة والنصوص مستقيمة. 0%: إيقاف" },
+    { "Chromatic Aberration", "Хроматическая аберрация", "Chromatische Aberration", "Aberración cromática",
+      "Aberration chromatique", "Aberração cromática", "色収差", "色差", "Aberrazione cromatica", "الزيغ اللوني" },
+    { "Towards the edges of the 3D picture its colours part a little, as in a real lens: red outwards, blue inwards. 0%: off",
+      "К краям 3D-картинки цвета слегка расходятся, как в настоящем объективе: красный наружу, синий внутрь. 0% - выкл.",
+      "Zu den Rändern des 3D-Bildes laufen die Farben leicht auseinander, wie bei einem echten Objektiv: Rot nach außen, Blau nach innen. 0%: aus",
+      "Hacia los bordes de la imagen 3D los colores se separan un poco, como en una lente real: el rojo hacia fuera, el azul hacia dentro. 0%: desactivado",
+      "Vers les bords de l'image 3D, les couleurs se séparent un peu, comme dans un vrai objectif : le rouge vers l'extérieur, le bleu vers l'intérieur. 0% : désactivé",
+      "Nas bordas da imagem 3D as cores se separam um pouco, como numa lente de verdade: o vermelho para fora, o azul para dentro. 0%: desligado",
+      "本物のレンズのように、3D映像の端に近づくほど色がわずかにずれます(赤は外側、青は内側へ)。0%:オフ",
+      "越靠近 3D 画面边缘，颜色越会像真实镜头那样略微分离：红色向外，蓝色向内。0%：关闭",
+      "Verso i bordi dell'immagine 3D i colori si separano un poco, come in un vero obiettivo: il rosso verso l'esterno, il blu verso l'interno. 0%: disattivato",
+      "عند أطراف الصورة ثلاثية الأبعاد تنفصل الألوان قليلاً كما في عدسة حقيقية: الأحمر إلى الخارج والأزرق إلى الداخل. 0%: إيقاف" },
     /* 06.12.2026: the VHS filter */
     { "VHS Filter", "Фильтр VHS", "VHS-Filter", "Filtro VHS", "Filtre VHS", "Filtro VHS", "VHSフィルター", "VHS 滤镜", "Filtro VHS",
       "مرشح VHS" },
@@ -1648,6 +1673,32 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "现代模式下，子弹打进生物的位置会喷出暗红色的血雾，悬停后慢慢沉降；霰弹枪和手榴弹的更浓。0%：关闭",
       "In Moderno, dove un proiettile entra in una creatura esplode una nebbia rosso scuro che resta sospesa e si posa; più densa con il fucile a pompa e le granate. 0%: disattivato",
       "في النمط الحديث، حيث تدخل الطلقة في مخلوق ينبثق رذاذ أحمر داكن يعلق في الهواء ثم يهبط؛ أكثف مع بندقية الصيد والقنابل. 0%: إيقاف" },
+    /* 11.12.2026: GRAPHICS > Experimental > Combat - the live camera, the noise of her shots */
+    { "Camera Shake", "Тряска камеры", "Kamerawackeln", "Sacudida de cámara", "Tremblement de caméra", "Tremor da câmera",
+      "カメラの揺れ", "镜头震动", "Scossa della telecamera", "اهتزاز الكاميرا" },
+    { "In Modern the camera shakes when Regina takes a blow and trembles while the game shakes the pad. 0%: off",
+      "В современном типе камера вздрагивает, когда Регина получает удар, и дрожит, пока игра включает вибрацию. 0% - выкл.",
+      "Bei Modern wackelt die Kamera, wenn Regina einen Treffer einsteckt, und zittert, während das Spiel den Controller vibrieren lässt. 0%: aus",
+      "En Moderno la cámara se sacude cuando Regina recibe un golpe y tiembla mientras el juego hace vibrar el mando. 0%: desactivado",
+      "En Moderne, la caméra tremble quand Regina reçoit un coup et frémit pendant que le jeu fait vibrer la manette. 0% : désactivé",
+      "No Moderno a câmera treme quando Regina leva um golpe e estremece enquanto o jogo faz o controle vibrar. 0%: desligado",
+      "モダンでは、レジーナが攻撃を受けるとカメラが揺れ、ゲームがコントローラーを振動させている間は小さく震えます。0%:オフ",
+      "现代模式下，蕾吉娜受到攻击时镜头会晃动，游戏让手柄振动时镜头也会轻轻颤动。0%：关闭",
+      "In Moderno la telecamera sobbalza quando Regina subisce un colpo e trema mentre il gioco fa vibrare il controller. 0%: disattivato",
+      "في النمط الحديث تهتز الكاميرا عندما تتلقى ريجينا ضربة، وترتجف بينما تجعل اللعبة يد التحكم تهتز. 0%: إيقاف" },
+    { "Noise Draws Raptors", "Шум привлекает рапторов", "Lärm lockt Raptoren an", "El ruido atrae raptores",
+      "Le bruit attire les raptors", "O barulho atrai raptores", "銃声がラプトルを呼ぶ", "枪声引来迅猛龙", "Il rumore attira i raptor",
+      "الضجيج يجذب الرابتورات" },
+    { "Raptors hear Regina's shots: the more she fires, the likelier one more comes into a room with raptors. The noise fades in a minute or two",
+      "Рапторы слышат выстрелы Регины: чем больше она стреляет, тем вероятнее ещё один раптор в комнате, где они есть. Шум стихает за минуту-две",
+      "Raptoren hören Reginas Schüsse: Je mehr sie schießt, desto eher kommt ein weiterer in einen Raum mit Raptoren. Der Lärm verklingt in ein, zwei Minuten",
+      "Los raptores oyen los disparos de Regina: cuanto más dispara, más probable es que llegue otro a una sala con raptores. El ruido se apaga en uno o dos minutos",
+      "Les raptors entendent les tirs de Regina : plus elle tire, plus il est probable qu'un autre arrive dans une salle à raptors. Le bruit s'éteint en une ou deux minutes",
+      "Os raptores ouvem os tiros de Regina: quanto mais ela atira, mais provável que outro apareça numa sala com raptores. O barulho some em um ou dois minutos",
+      "ラプトルはレジーナの銃声を聞きつけます。撃つほど、ラプトルのいる部屋にもう1匹現れやすくなります。音は1、2分で静まります",
+      "迅猛龙能听到蕾吉娜的枪声：开枪越多，有迅猛龙的房间里越可能再多出一只。声音会在一两分钟内平息",
+      "I raptor sentono gli spari di Regina: più spara, più è probabile che un altro arrivi in una stanza con raptor. Il rumore svanisce in un minuto o due",
+      "تسمع الرابتورات طلقات ريجينا: كلما أطلقت أكثر زاد احتمال ظهور رابتور آخر في غرفة فيها رابتورات. يخفت الضجيج خلال دقيقة أو اثنتين" },
     /* 04.12.2026: Faster on Steam Deck */
     { "Performance", "Производительность", "Leistung", "Rendimiento", "Performances", "Desempenho", "パフォーマンス", "性能",
       "Prestazioni", "الأداء" },
@@ -2114,6 +2165,8 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
                                                     * 4 bleach bypass (DC_GRADE wins) */
     { "gfx.grain",     0.0f,  0.f, 1.f, 0.0f },    /* film grain over the 3D picture, 0 - off (DC_GRAIN wins) */
     { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
+    { "gfx.lens",      0.0f,  0.f, 1.f, 0.0f },    /* 11.12.2026: the 3D picture bent as by a camera lens, 0 - off (DC_LENS wins) */
+    { "gfx.lens_ca",   0.0f,  0.f, 1.f, 0.0f },    /* its colours part towards the edges (chromatic aberration), 0 - off (DC_LENS_CA) */
     { "gfx.vhs",       0.0f,  0.f, 1.f, 0.0f },    /* 06.12.2026: the VHS filter over the whole picture, 0 - off (DC_VHS wins) */
     { "gfx.vhs_chaos", 0.5f,  0.f, 1.f, 0.5f },    /* 03.12.2026: how often and how wildly the tape plays up, 0 - never (DC_VHS_CHAOS) */
     { "gfx.vhs_tape",  1.0f,  0.f, 3.f, 1.0f },    /* the tape: 0 fresh, 1 a rental copy, 2 worn, 3 a copy of a copy (DC_VHS_TAPE) */
@@ -2138,6 +2191,10 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "game.crit",     0.0f,  0.f, 1.f, 0.0f },    /* now and then a round of her handgun strikes crit.mult times as hard (DC_CRIT) */
     { "crit.chance",   0.10f, 0.f, 1.f, 0.10f },   /* its chance a shot (no menu row) */
     { "crit.mult",     3.0f,  1.f, 10.f, 3.0f },   /* how many times as hard (no menu row) */
+    /* 11.12.2026 (player: "add even more from the remakes") - GRAPHICS > Experimental > Combat */
+    { "cam.shake",     1.0f,  0.f, 2.f, 1.0f },    /* the camera shakes on a blow, trembles with the game's motors, 0 - off (DC_CAM_SHAKE) */
+    { "game.noise",    0.0f,  0.f, 1.f, 0.0f },    /* her shots draw one more raptor into the rooms with raptors (DC_NOISE wins) */
+    { "noise.max",     0.5f,  0.f, 1.f, 0.5f },    /* the most the noise gives a visit (no menu row) */
     /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
     { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
     { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
@@ -2196,6 +2253,8 @@ MINE_ROW(mine_bloom, "gfx.bloom")
 MINE_ROW(mine_grade, "gfx.grade")
 MINE_ROW(mine_grain, "gfx.grain")
 MINE_ROW(mine_vignette, "gfx.vignette")
+MINE_ROW(mine_lens, "gfx.lens")                      /* 11.12.2026: the lens */
+MINE_ROW(mine_lensca, "gfx.lens_ca")
 MINE_ROW(mine_vhs, "gfx.vhs")
 MINE_ROW(mine_vhschaos, "gfx.vhs_chaos")
 MINE_ROW(mine_vhstape, "gfx.vhs_tape")
@@ -2222,6 +2281,8 @@ MINE_ROW(mine_bloodmist, "gfx.bloodmist")            /* 09.12.2026: combat */
 MINE_ROW(mine_hudammo, "hud.ammo")
 MINE_ROW(mine_hudhealth, "hud.health")
 MINE_ROW(mine_crit, "game.crit")
+MINE_ROW(mine_shake, "cam.shake")                    /* 11.12.2026: the live camera, the noise of her shots */
+MINE_ROW(mine_noise, "game.noise")
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -2288,6 +2349,12 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_grain_get, mine_grain_set, 100.0f, NULL },
     { NULL, "Vignette", "The corners of the picture grow darker, as through a camera lens. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vignette_get, mine_vignette_set, 100.0f, NULL },
+    /* 11.12.2026 (player: "add even more from the remakes"): gpu_vk_raster.cpp lens_run, dc_lens.frag */
+    { NULL, "Lens Distortion", "The 3D picture bends a little, as through a camera lens; the interface and text stay straight. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_lens_get, mine_lens_set, 100.0f, NULL },
+    { NULL, "Chromatic Aberration",
+      "Towards the edges of the 3D picture its colours part a little, as in a real lens: red outwards, blue inwards. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_lensca_get, mine_lensca_set, 100.0f, NULL },
     { NULL, "VHS Filter", "The look of a videotape on an old TV: colour that bleeds, tape noise, a wavering picture. The whole picture. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vhs_get, mine_vhs_set, 100.0f, NULL },
     { NULL, "VHS Chaos", "How often and how wildly the tape plays up: tracking bands, jumps, rolls, snow, creases, a clogged head. 0%: calm",
@@ -2333,6 +2400,14 @@ static const DcOpt s_mine[] = {
     { NULL, "Blood Mist",
       "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_bloodmist_get, mine_bloodmist_set, 100.0f, NULL },
+    /* 11.12.2026 (player: "add even more from the remakes"): main.cpp dc_shake_frame (the live camera), memory.c
+     * dc_noise_shot (the noise of her shots: one more raptor by extra_raptor_tick) */
+    { NULL, "Camera Shake",
+      "In Modern the camera shakes when Regina takes a blow and trembles while the game shakes the pad. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 2, 0.05f, 1.0f, NULL, mine_shake_get, mine_shake_set, 100.0f, NULL },
+    { NULL, "Noise Draws Raptors",
+      "Raptors hear Regina's shots: the more she fires, the likelier one more comes into a room with raptors. The noise fades in a minute or two",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_noise_get, mine_noise_set, 0, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },

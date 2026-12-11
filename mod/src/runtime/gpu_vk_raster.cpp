@@ -3926,6 +3926,7 @@ static int            s_bgW = 0, s_bgH = 0;
 static VkImageView    s_bgColOf = VK_NULL_HANDLE;   /* the frame's target the copy was made for, and its generation */
 static unsigned       s_bgColGen = 0;
 static int            s_bgUsed = 0;                 /* the copy has been made: it is in SHADER_READ_ONLY */
+static unsigned       s_bgGen = 0;                  /* 11.12.2026: the copy made anew so many times (the lens's set follows it) */
 static const float    BLOOM_GAIN = 0.6f;            /* the strength in E at 100% */
 
 /* a setting of the page GRAPHICS > Experimental (dc_cfg_extra, read every frame); DC_<var> >= 0 in the environment wins */
@@ -3966,6 +3967,35 @@ static float vhs_strength(void) { static float env = -2.f; return env_or_cfg(&en
 static int vhs_wanted(void) { return s_bgOk >= 0 && s_vhsOk >= 0 && vhs_strength() > 0.001f; }
 static float vhs_chaos(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VHS_CHAOS", "gfx.vhs_chaos", 0.5f, 0.f, 1.f); }
 static int vhs_tape(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_VHS_TAPE", "gfx.vhs_tape", 1.f, 0.f, 3.f) + 0.5f); }
+/* 11.12.2026 (player: "add even more from the remakes"): THE LENS (lens_run, dc_lens.frag) - as the camera of the RE Engine:
+ * a barrel distortion of the 3D picture (the middle up to 10 % closer, the corners where they are: nothing of the frame is
+ * lost) and chromatic aberration towards the edges (up to 3 pixels in the corners at 1080 lines). After every other pass of
+ * the 3D, before the VHS; only on 3D - the mask of SSAO's pass 1 (pp_run, or pp_zonly for the lens alone) tells the interface
+ * and text, and they stay straight. Frames of the world, as the colour; not in the original look (O). GRAPHICS > Experimental:
+ * Lens Distortion (gfx.lens 0..1, 0 - off; DC_LENS wins), Chromatic Aberration (gfx.lens_ca 0..1, 0 - off; DC_LENS_CA wins).
+ * Its own pipeline and set of images: if they fail, only the lens is lost (s_lensOk) */
+static VkPipeline       s_bgLensPipe = VK_NULL_HANDLE;
+static int              s_lensOk = 0;                /* 1 - built, -1 - not */
+static VkDescriptorPool s_lensPool = VK_NULL_HANDLE;
+static VkDescriptorSet  s_lensSet = VK_NULL_HANDLE;  /* 0 - the copy of the frame, 1 - SSAO's depth, 2 - its mask (or the depth) */
+static unsigned         s_lensBgGen = ~0u, s_lensZGen = ~0u;
+static VkImageView      s_lensZOf = VK_NULL_HANDLE;
+static int              s_lensMask = 0;              /* the set's binding 2 is the mask (split targets), else the depth again */
+static const float      LENS_K = 0.10f, LENS_CA = 3.0f;   /* at 100 %: the middle 10 % closer; 3 px in the corners at 1080 lines */
+static float lens_barrel(void) { static float env = -2.f; return env_or_cfg(&env, "DC_LENS", "gfx.lens", 0.f, 0.f, 1.f); }
+static float lens_fringe(void) { static float env = -2.f; return env_or_cfg(&env, "DC_LENS_CA", "gfx.lens_ca", 0.f, 0.f, 1.f); }
+static int lens_wanted(void) { return s_bgOk >= 0 && s_lensOk >= 0 && (lens_barrel() > 0.001f || lens_fringe() > 0.001f); }
+/* its set: the layout of the post passes (s_gdsl - three images), from a pool of its own (s_gdpool is full) */
+static bool lens_set_make(void) {
+    VkDescriptorPoolSize psz{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 };
+    VkDescriptorPoolCreateInfo dpci{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
+    dpci.maxSets = 1; dpci.poolSizeCount = 1; dpci.pPoolSizes = &psz;
+    if (vkCreateDescriptorPool(C->device, &dpci, nullptr, &s_lensPool) != VK_SUCCESS) { s_lensPool = VK_NULL_HANDLE; return false; }
+    VkDescriptorSetAllocateInfo dsa{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
+    dsa.descriptorPool = s_lensPool; dsa.descriptorSetCount = 1; dsa.pSetLayouts = &s_gdsl;
+    if (vkAllocateDescriptorSets(C->device, &dsa, &s_lensSet) != VK_SUCCESS) { s_lensSet = VK_NULL_HANDLE; return false; }
+    return true;
+}
 /* ===== 03.12.2026, THE VHS'S DIRECTOR (player: "more randomness in the waves and in the noise" - all ten of the list) =======
  * What a tape does now and then is decided here once a frame, and dc_vhs.frag draws it from its push constants: the frame's
  * pixels do not have to work out the chance of each thing themselves. Two settings beside VHS Filter (GRAPHICS > Experimental):
@@ -4274,6 +4304,8 @@ static int bgObjects(void) {
         if (s_vhsOk < 0) std::fprintf(stderr, "vhs: no shaders\\dc_vhs.frag.spv or its pipeline failed - no VHS filter%c", 10);
         s_hurtOk = fx_mkPost(pvs, "shaders\\dc_hurt.frag.spv", 0, s_rpGC, &s_bgHurtPipe) ? 1 : -1;   /* 05.12.2026: the wounds */
         if (s_hurtOk < 0) std::fprintf(stderr, "hurt: no shaders\\dc_hurt.frag.spv or its pipeline failed - no wounds on the screen%c", 10);
+        s_lensOk = (fx_mkPost(pvs, "shaders\\dc_lens.frag.spv", 0, s_rpGC, &s_bgLensPipe) && lens_set_make()) ? 1 : -1;   /* 11.12.2026: the lens */
+        if (s_lensOk < 0) std::fprintf(stderr, "lens: no shaders\\dc_lens.frag.spv, or its pipeline or set failed - no lens%c", 10);
     }
     if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
     if (!ok) { std::fprintf(stderr, "bloom/grade: no shaders\\dc_bloom.frag.spv / dc_grade.frag.spv or a pipeline failed - no halo and no colour presets%c", 10); return 0; }
@@ -4306,6 +4338,7 @@ static int bgEnsure(void) {
         vkUpdateDescriptorSets(C->device, 3, wd, 0, nullptr);
         s_bgW = s_fbW; s_bgH = s_fbH; s_bgColOf = s_colView; s_bgColGen = s_colGen;
         s_bgUsed = 0;
+        s_bgGen++;                                  /* 11.12.2026: the lens's set is written anew (lensEnsure) */
         std::fprintf(stderr, "bloom/grade: the copy of the frame %dx%d%c", s_fbW, s_fbH, 10);
     }
     return 1;
@@ -4482,6 +4515,52 @@ static void hurt_run(int w, int h, int keepMask, int copy, const HurtOut& u, flo
     for (int i : { 4, 5, 7, 8, 9, 10, 11 }) p[i] *= veil;   /* the levels (b.xyw, c) dim with the fade; the beat and reaches stay */
     p[15] = keepMask ? 1.f : 0.f;
     bg_pass(s_rpGC, s_fbGC, w, h, s_bgHurtPipe, p, sizeof p);
+}
+/* 11.12.2026: THE LENS. Its set - before the frame's commands, after postEnsure and bgEnsure: written anew when the copy of the
+ * frame or SSAO's depth was made anew (they wait for the GPU to be idle then). 1 - the lens can be written in this frame */
+static int lensEnsure(void) {
+    if (s_lensOk <= 0 || !s_lensSet || !s_bgView || !s_zView) return 0;
+    if (s_lensBgGen != s_bgGen || s_lensZOf != s_zView || s_lensZGen != s_zGen) {
+        const int mask = (s_zsplit && s_mView) ? 1 : 0;
+        const VkDescriptorImageInfo ii[3] = { { s_fxSamp, s_bgView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                                              { s_pSamp,  s_zView,  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+                                              { s_pSamp,  mask ? s_mView : s_zView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+        VkWriteDescriptorSet wd[3]{};
+        for (int b = 0; b < 3; b++) {
+            wd[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wd[b].dstSet = s_lensSet; wd[b].dstBinding = (uint32_t)b;
+            wd[b].descriptorCount = 1; wd[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wd[b].pImageInfo = &ii[b];
+        }
+        vkUpdateDescriptorSets(C->device, 3, wd, 0, nullptr);
+        s_lensBgGen = s_bgGen; s_lensZOf = s_zView; s_lensZGen = s_zGen; s_lensMask = mask;
+        std::fprintf(stderr, "lens: its images bound (the mask from %s)%c", mask ? "the frame's alpha" : "the sign of the depth", 10);
+    }
+    return 1;
+}
+/* after the haze (or SSAO, or the z pass alone - the mask is in s_zView / s_mView; the frame's target in TRANSFER_SRC), before
+ * the VHS: the copy -> the target, only on 3D, alpha 1 (the screen) */
+static void lens_run(int w, int h) {
+    bg_copy(w, h);
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copy has read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    const float p[8] = { (float)w, (float)h, 1.f / (float)(s_bgW > 0 ? s_bgW : w), 1.f / (float)(s_bgH > 0 ? s_bgH : h),
+                         LENS_K * lens_barrel(), LENS_CA * lens_fringe(), s_lensMask ? 1.f : 0.f, 0.f };
+    const VkViewport vpt{ 0.f, 0.f, (float)w, (float)h, 0.f, 1.f };
+    const VkRect2D sc{ { 0, 0 }, { (uint32_t)w, (uint32_t)h } };
+    VkRenderPassBeginInfo rb{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
+    rb.renderPass = s_rpGC; rb.framebuffer = s_fbGC; rb.renderArea = sc;
+    vkCmdBeginRenderPass(s_cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdSetViewport(s_cmd, 0, 1, &vpt); vkCmdSetScissor(s_cmd, 0, 1, &sc);
+    vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_bgLensPipe);
+    vkCmdBindDescriptorSets(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_gplLay, 0, 1, &s_lensSet, 0, nullptr);
+    vkCmdPushConstants(s_cmd, s_gplLay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p, p);
+    vkCmdDraw(s_cmd, 3, 1, 0, 0);
+    vkCmdEndRenderPass(s_cmd);
 }
 
 /* ===== FSR 1.0 - THE FRAME UPSCALED TO ITS PLACE ON THE SCREEN (09.12.2026) ==============================================
@@ -11070,7 +11149,10 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     s_ppAAFrame = aaMode != 0;
     const int fsrFrame = fsr_frame(w, h);            /* 09.12.2026: FSR 1.0 - the frame upscaled to its place on the screen (dx_record) */
     const int casFrame = fsrFrame < 2 && cas_frame(ppWorld, w, h);   /* 30.11.2026: sharpening (CAS) - after the AA filter, it needs the mask too; 09.12.2026: not with RCAS */
-    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame || hurtFrame;   /* 02.12.2026: they read it too */
+    /* 11.12.2026: the lens - frames of the world, as the colour. The mask comes to it through the z pass of SSAO (pp_zonly when
+     * neither SSAO nor the haze runs), so for it too the main pass keeps its depth and writes the mask */
+    const int lensFrame = ppWorld && fxWorld && lens_wanted() && postEnsure() && fxEnsure() && bgEnsure() && lensEnsure();
+    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame || hurtFrame || lensFrame;   /* 02.12.2026: they read it too */
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
         /* 29.09 поздно: rfc.x/.y (были не заняты) — время и сила мигания текстуры, выделенной в приложении («Найти в игре»,
@@ -11237,7 +11319,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 21.09 вечер: в кадре есть ячейки захвата сцены — проход пойдёт отрезками, глубину первого отрезка сохраняем */
     const int scapFrame = (s_scapTris > 0 && dc_scap_on() && s_prevImg && s_prevOnGpu && s_rpFirst && s_rpResume) ? 1 : 0;
     /* 25.09: SSAO читает глубину после прохода — тоже проход с её сохранением (25.10: сглаживанию глубина не нужна) */
-    if (scapFrame || aoFrame || volFrame) rbi.renderPass = (msN > 1) ? s_rpMSFirst : s_rpFirst;
+    if (scapFrame || aoFrame || volFrame || lensFrame) rbi.renderPass = (msN > 1) ? s_rpMSFirst : s_rpFirst;   /* 11.12.2026: and the lens */
     s_rpResumeCur = (msN > 1) ? s_rpMSResume : s_rpResume;
     { static int lastSF = -1;
       if (scapFrame != lastSF) { lastSF = scapFrame;
@@ -12170,18 +12252,18 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: цвет - TRANSFER_SRC, глубина - DEPTH_STENCIL_ATTACHMENT */
     pp_ts(1);
-    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame || hurtFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame || hurtFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
+    if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame || hurtFrame || lensFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame || hurtFrame || lensFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
     if (bloomFrame || gradeFrame) {                  /* 02.12.2026: halo and colour - from a copy of the frame, while the mask is there */
         bg_copy(w, h);
         if (bloomFrame) bloom_run(w, h, glowFrame);
-        if (gradeFrame) grade_run(w, h, aoFrame || volFrame || hurtFrame);   /* 05.12.2026: the wounds read the mask too */
+        if (gradeFrame) grade_run(w, h, aoFrame || volFrame || hurtFrame || lensFrame);   /* 05.12.2026: the wounds read the mask too */
     }
     pp_ts(13);
     if (glowFrame || volFrame || bloomFrame || hurtFrame) { veil_collect(s_draws, s_order, w, h, dispX, dispY, dispW, dispH); veil_ubo(); }   /* 28.09 (6): пелена игры */
     else s_veilN = 0;
     /* 05.12.2026: the wounds on the screen - after the colour, under the game's fade; the copy is fresh if the halo alone took it */
-    if (hurtFrame) hurt_run(w, h, aoFrame || volFrame, !bloomFrame || gradeFrame, hurtA, hurt_veil(h));
+    if (hurtFrame) hurt_run(w, h, aoFrame || volFrame || lensFrame, !bloomFrame || gradeFrame, hurtA, hurt_veil(h));
     if (!aoFrame) { pp_ts(10); pp_ts(11); pp_ts(12); }   /* 09.10 (2): метки SSAO есть в каждом кадре (DC_VK_STAGES) */
     if (aoFrame) {                                   /* 25.09: затенение углов — по готовому кадру */
         int doxa = 0, doya = 0; gpu_get_draw_offset(&doxa, &doya);
@@ -12189,7 +12271,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         const float wpA[4] = { g_pt_proj_ofx + (float)doxa, g_pt_proj_ofy + (float)doya, g_pt_proj_h,
                                g_pt_proj_h * dc_ws_sq() };
         pp_run(w, h, msN, viewA, wpA);
-    } else if (volFrame) {                           /* 27.09: SSAO выкл — для дымки только его проход глубины */
+    } else if (volFrame || lensFrame) {              /* 27.09: SSAO выкл — для дымки только его проход глубины; 11.12.2026: и для линзы (маска) */
         int doxa = 0, doya = 0; gpu_get_draw_offset(&doxa, &doya);
         const float viewA[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpA[4] = { g_pt_proj_ofx + (float)doxa, g_pt_proj_ofy + (float)doya, g_pt_proj_h,
@@ -12206,6 +12288,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                                g_pt_proj_h * dc_ws_sq() };
         vol_run(w, h, viewV, wpV, warpA ? wpcA : nullptr, air);   /* 10.10: DC_HZ - точки ламп в вид кадра с поправкой */
     }
+    if (lensFrame) lens_run(w, h);                   /* 11.12.2026: the lens - after every pass of the 3D, before the VHS */
     if (vhsFrame) vhs_run(w, h, 1);                  /* 06.12.2026: the VHS - the last; the copy for the next frame before it */
     pp_ts(2);
 
@@ -13552,7 +13635,8 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const int vhsB = !dc_orig_nogfx() && vhs_wanted() && fxEnsure() && bgEnsure();   /* 06.12.2026: as in frame A */
     const HurtOut hurtBu = !dc_orig_nogfx() ? hurt_direct(hurt_now()) : HurtOut{};   /* 05.12.2026: the wounds, as in frame A */
     const int hurtB = hurtBu.on && hurt_wanted() && fxEnsure() && bgEnsure() && s_hurtOk > 0;
-    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB || hurtB;
+    const int lensB = ppWorldB && !dc_orig_nogfx() && lens_wanted() && postEnsure() && fxEnsure() && bgEnsure() && lensEnsure();   /* 11.12.2026: as in frame A */
+    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB || hurtB || lensB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
     VkPipeline* const P  = (msN > 1) ? s_pipesMS : raster_pipes_1x();   /* 30.10.2026: без вспышки - набор без её рельефа */
@@ -13573,7 +13657,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     int scapFrameB = 0;
     if (!s_wsnap.scaps.empty() && dc_scap_on() && s_prevImg && s_prevOnGpu && s_rpFirst && s_rpResume)
         for (size_t qi = 0; qi < s_wsnap.draws.size() && !scapFrameB; qi++) if (s_wsnap.draws[qi].scap > 0) scapFrameB = 1;
-    if (scapFrameB || aoFrameB || volB) rbi.renderPass = (msN > 1) ? s_rpMSFirst : s_rpFirst;   /* 25.09: SSAO (27.09: и дымка) — глубина сохраняется */
+    if (scapFrameB || aoFrameB || volB || lensB) rbi.renderPass = (msN > 1) ? s_rpMSFirst : s_rpFirst;   /* 25.09: SSAO (27.09: и дымка; 11.12.2026: и линза) — глубина сохраняется */
     s_rpResumeCur = (msN > 1) ? s_rpMSResume : s_rpResume;
     if (glowB || reflB || bloomB) {
         fx_init_layouts();
@@ -13657,24 +13741,24 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: как в кадре A */
     pp_ts(1);
-    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB || hurtB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
-    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB || hurtB);   /* 30.11.2026: sharpening (CAS), as in frame A */
+    if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB || hurtB || lensB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
+    if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB || hurtB || lensB);   /* 30.11.2026: sharpening (CAS), as in frame A */
     /* 04.12.2026: the halo alone - frame A's (s_haloA), no copy, bright pass and blur of its own */
     const int haloB = bloomB && !glowB && !fxDbgB && halo_reuse_on() && s_haloA.ok && s_haloA.w == w && s_haloA.h == h &&
                       s_haloA.gen == s_fxGen;
     if ((bloomB && !haloB) || gradeB) {              /* 02.12.2026: halo and colour, as in frame A */
         bg_copy(w, h);
         if (bloomB && !haloB) bloom_run(w, h, glowB);
-        if (gradeB) grade_run(w, h, aoFrameB || volB || hurtB);
+        if (gradeB) grade_run(w, h, aoFrameB || volB || hurtB || lensB);
     }
     pp_ts(13);
     if (glowB || volB || bloomB) veil_ubo();                   /* 28.09 (6): пелена игры — та же, что в кадре A (снимок его draw) */
-    if (hurtB) hurt_run(w, h, aoFrameB || volB, !(bloomB && !haloB) || gradeB, hurtBu, hurt_veil(h));   /* 05.12.2026: as in frame A */
+    if (hurtB) hurt_run(w, h, aoFrameB || volB || lensB, !(bloomB && !haloB) || gradeB, hurtBu, hurt_veil(h));   /* 05.12.2026: as in frame A */
     if (aoFrameB) {                                  /* 25.09: затенение углов кадра B — проекция снимка */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         pp_run(w, h, msN, viewB, wpB);
-    } else if (volB) {                               /* 27.09: SSAO выкл — для дымки только его проход глубины */
+    } else if (volB || lensB) {                      /* 27.09: SSAO выкл — для дымки только его проход глубины; 11.12.2026: и для линзы */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         pp_zonly(w, h, msN, viewB, wpB);
@@ -13685,6 +13769,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         const float wpV[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
         vol_run(w, h, viewV, wpV, wpc, airB);
     }
+    if (lensB) lens_run(w, h);                       /* 11.12.2026: the lens, as in frame A */
     if (vhsB) vhs_run(w, h, 0);                      /* 06.12.2026: the VHS - the last, as in frame A */
     pp_ts(2);
     const bool shFrameB = dx_record(w, h, fsrB);            /* 09.10: кадр B — тоже в общую с D3D11 текстуру */

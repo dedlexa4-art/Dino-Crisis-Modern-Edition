@@ -12828,6 +12828,8 @@ void dc_ammo_write_note(uint32_t phys, int oldv, int newv) {
                                       r2[0xB94D1], newv, (unsigned long long)s_frame_count, 10); } }
         { extern unsigned long long g_shot_log_vb; extern uint64_t s_frame_count;   /* 23.09: строка shot: (memory.c) */
           g_shot_log_vb = s_frame_count ? (unsigned long long)s_frame_count : 1ull; }
+        { extern void dc_noise_shot(float w);    /* 11.12.2026: the noise of her shots (memory.c) - the raptors hear it */
+          dc_noise_shot(phys == dc_ammo_addr(0x30) ? 3.0f : phys == dc_ammo_addr(0x10) ? (s_dart_shot_vb ? 0.5f : 2.0f) : 1.0f); }
         { extern void dc_focus_note_shot(void); dc_focus_note_shot(); }  /* reticle opens up */
         { extern void dc_flash_shot(uint32_t cell); dc_flash_shot(phys); }   /* 25.09: вспышка выстрела как свет */
     }
