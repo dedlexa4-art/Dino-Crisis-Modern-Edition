@@ -156,6 +156,13 @@ along the edges (most round a lamp's halo). Such a crack now takes the
 colour and the depth of the polygons beside it (DC_SEAL=0 - off, for
 tests). The haze round the lamps is finer: a distant lamp's no longer
 breaks into blotches and squares.
+Terminals: the briefing's terminal, where Regina reads the message,
+and the other terminals of the game lay a copy of the last picture at
+half its brightness under each new page. A frame now and then lost its
+page under that copy and flashed dim. The copy is drawn flat, under the
+page; a frame due between the copy and its page shows the other buffer
+or keeps the previous picture (DC_COPY_2D=0, DC_COPY_TAIL=0 - off, for
+tests).
 Lens (there too): Lens Distortion - the 3D picture bends a little, as
 through a camera lens; Chromatic Aberration - towards the edges its
 colours part, red outwards and blue inwards (0% - off). The interface

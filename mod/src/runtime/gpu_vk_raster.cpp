@@ -7568,6 +7568,7 @@ extern "C" void gpu_get_draw_offset(int *ox, int *oy);   /* gpu.c, GP0 0xE5 */
  * для карты теней (pt_renderer.c); число вершин */
 extern "C" int pt_shx_take(float* dst, int maxVerts, int vfloats);
 static int s_submitDrawY = -1;      /* draw offset Y at the last submission start */
+static void copy_carry_flush(void);   /* 11.12.2026: the frame copy carried from the last frame (CopyIn), defined below */
 extern "C" void dcvk_note_submission(void) {
     /* translucent-last is PER BUILD (2026-08-30, "тень впереди Регины на
      * кадр"): when two game builds land in one present, deferred semis from
@@ -7578,6 +7579,7 @@ extern "C" void dcvk_note_submission(void) {
         s_draws.insert(s_draws.end(), s_semiLate.begin(), s_semiLate.end());
         s_semiLate.clear();
     }
+    copy_carry_flush();   /* 11.12.2026: the frame copy carried from the last frame - before the game's first list of this one */
     s_submits++;
     { int ox = 0, oy = 0; gpu_get_draw_offset(&ox, &oy); s_submitDrawY = oy; }
     s_submitMarkVerts = s_nverts;
@@ -9369,6 +9371,86 @@ extern "C" int dcvk_font_squeezed_last(void) { return s_fontSqPrev; }   /* 1 —
  * будет закрашена, а поверх мира ложится только вторая. */
 static int s_worldDrawn = 0;
 
+/* ===== 11.12.2026: THE FRAME COPY OF A SCREEN OUTSIDE THE WORLD (player: "the opening screen at the start of the game - it
+ * blinks", with two shots of the briefing's terminal: in one the whole frame is the frame before it at exactly half its
+ * brightness, its text and its menu too). The terminal (screen byte 1) begins each frame with the frame copy (s_frameCopy:
+ * the last frame laid over the whole screen at half its brightness - the afterglow) and draws its page over it. Two ways to
+ * lose the page under the copy, both closed here:
+ *   1. the copy came with a depth - PGXP, or the depth a depthless semi borrows from a breadcrumb of the world within 64
+ *      points (gpu.c dc_semw_adopt; the doctor's bust leaves them right there) - and went the 3D way: past the detection
+ *      of the copy, among the translucents of the world that are drawn after everything (DC_SEMI_LATE), over the page.
+ *      Outside the world (byte not 3/8) the copy is now drawn as on the PS1: flat, on the pixel grid, in the game's order
+ *      (dcvk_push_tri; DC_COPY_2D=0 - as before);
+ *   2. a present came after the copy and before the page (copy_tail_check in dcvk_render): the copy is the last thing of
+ *      the frame in the half shown. The other half holding a whole frame (its copy and a page after it) is shown instead;
+ *      without one the previous picture stays (at most two presents in a row, as a PS1 whose screen did not change yet);
+ *      either way the copy goes on into the next frame and is laid before the game's first list of it, where its page
+ *      comes (dcvk_note_submission; dropped if the screen changed meanwhile) (DC_COPY_TAIL=0 - as before).
+ * The screen byte comes from memory.c (dc_screen_byte): this file keeps no RAM address past the lines the version patches
+ * carry. */
+extern "C" int dc_screen_byte(void);
+extern "C" int g_dcvk_ui2d;
+extern "C" int g_dcvk_gte_line;
+extern "C" void dcvk_push_tri(const float* v, int semi_mode, int ztest);
+struct CopyIn { float v[3 * VERT_FLOATS]; int semi, zt, n0, n1, pclipOn, pclip[4], ui2d, carried; };
+static std::vector<CopyIn> s_copyIn;       /* the copy's triangles of this frame as they came, and their vertices in the stream */
+static std::vector<CopyIn> s_copyCarry;    /* the copy alone at the end of the last frame: the first thing of this one */
+static int s_copyCarryFresh = 0;           /* 1 - s_copyCarry was taken from the frame just drawn (dcvk_frame_reset) */
+static int s_copyRepush = 0;               /* 1 while copy_carry_flush lays the carried copy into the stream */
+static int s_copyTailRun = 0;              /* presents in a row not shown for a copy alone */
+static int s_presV0 = -1;                  /* the stream's vertices before the present's own emitters (dcvk_flicker_replay) */
+static int dc_copy2d_on(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = ::getenv("DC_COPY_2D"); on = (e && *e == '0') ? 0 : 1; }
+    return on;
+}
+static int dc_copy_tail_on(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = ::getenv("DC_COPY_TAIL"); on = (e && *e == '0') ? 0 : 1; }
+    return on;
+}
+/* a triangle of the frame copy: textured, 15 bpp, half the display or more each way (the rule of s_frameCopy, sqdbg 12.09) */
+static int frame_copy_tri(const float* v) {
+    const int tp = (int)(v[8] + 0.5f), fl = (int)(v[11] + 0.5f);
+    if (!(fl & 1) || (fl & 8) || ((tp >> 7) & 3) != 2) return 0;
+    GpuDisplayInfo d; gpu_get_display_info(&d);
+    if (d.width < 64 || d.height < 64) return 0;
+    float x0 = v[0], x1 = v[0], y0 = v[1], y1 = v[1];
+    for (int i = 1; i < 3; i++) {
+        const float x = v[i * VERT_FLOATS], y = v[i * VERT_FLOATS + 1];
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    return (x1 - x0 >= 0.45f * (float)d.width && y1 - y0 >= 0.45f * (float)d.height) ? 1 : 0;
+}
+/* the carried copy, before the game's first list of the new frame (dcvk_note_submission): with the game's drawing area and the
+ * interface mark it came with, none of the marks of the primitive that came last; still on the screen it came from, else
+ * dropped - its page will not come */
+static void copy_carry_flush(void) {
+    if (s_copyCarry.empty() || s_copyRepush) return;
+    std::vector<CopyIn> carry;
+    carry.swap(s_copyCarry);
+    const int scr = dc_screen_byte();
+    if (scr != 1) {
+        static long n = 0;
+        if (++n <= 10)
+            std::fprintf(stderr, "raster: screen %d - the frame copy carried from screen 1 dropped, the screen changed before its page came (#%ld)%c",
+                         scr, n, 10);
+        return;
+    }
+    const int pon = s_pclipOn, ui = g_dcvk_ui2d, gl = g_dcvk_gte_line, rp = g_dcvk_room_pass, wp = g_dcvk_wire_pass;
+    int pc[4]; memcpy(pc, s_pclip, sizeof pc);
+    g_dcvk_gte_line = 0; g_dcvk_room_pass = 0; g_dcvk_wire_pass = 0;
+    s_copyRepush = 1;
+    for (const CopyIn& c : carry) {
+        s_pclipOn = c.pclipOn; memcpy(s_pclip, c.pclip, sizeof pc); g_dcvk_ui2d = c.ui2d;
+        dcvk_push_tri(c.v, c.semi, c.zt);
+    }
+    s_copyRepush = 0;
+    s_pclipOn = pon; memcpy(s_pclip, pc, sizeof pc);
+    g_dcvk_ui2d = ui; g_dcvk_gte_line = gl; g_dcvk_room_pass = rp; g_dcvk_wire_pass = wp;
+}
+
 extern "C" void dc_actor_in_flip(void);   /* gpu_sw_renderer.c: счётчик пришедших примитивов персонажа */
 
 extern "C" void dcvk_frame_reset(void) {
@@ -9408,6 +9490,12 @@ extern "C" void dcvk_frame_reset(void) {
     s_room_seq = 0;
     mesh_frame_reset();   /* 06.10.2026: экземпляры мешей — в другую половину буферов (10.10: без объявления в блоке - оно
                            * внутри extern "C" давало другую языковую связь, Clang это отвергает; функция определена выше) */
+    s_copyIn.clear();
+    s_presV0 = -1;
+    /* 11.12.2026: a frame copy alone at the end of the frame just drawn (copy_tail_check) waits for the game's first list of
+     * the next one (copy_carry_flush); a carried copy no list took in a whole frame is stale */
+    if (s_copyCarryFresh) s_copyCarryFresh = 0;
+    else s_copyCarry.clear();
 }
 
 /* ===== THE NEAR PLANE, SOLVED HERE ========================================
@@ -9914,6 +10002,46 @@ extern "C" void dcvk_push_tri(const float* v, int semi_mode, int ztest) {
             }
         }
     }
+    /* 11.12.2026: the frame copy of a screen outside the world (see CopyIn) - flat, on the pixel grid, in the game's order.
+     * Its corners are the game's whole points: a native vertex comes as one, a vertex of PGXP half a point on (gpu_sw_renderer.c
+     * sw_set_pgxp_pos), so a corner off the whole points marks the PGXP ones and floor(x - 0.5) takes them back */
+    const int copyTri = frame_copy_tri(v);
+    float cpv[3 * VERT_FLOATS];
+    if (copyTri && dc_copy2d_on()) {
+        const int scr = dc_screen_byte();
+        if (scr != 3 && scr != 8) {
+            int off = 0;
+            for (int i = 0; i < 3; i++)
+                for (int k = 0; k < 2; k++) { const float c = v[i * VERT_FLOATS + k]; if (c != floorf(c)) off = 1; }
+            if (ztest || off) {
+                memcpy(cpv, v, sizeof cpv);
+                for (int i = 0; i < 3; i++) {
+                    float* p = cpv + i * VERT_FLOATS;
+                    if (off) { p[0] = floorf(p[0] - 0.5f); p[1] = floorf(p[1] - 0.5f); }
+                    p[12] = 1.f;
+                }
+                static long n = 0;
+                if (++n <= 20 || (n % 1000) == 0)
+                    std::fprintf(stderr, "raster: the frame copy came %s on screen %d - drawn flat, on the pixel grid, in the game's order (#%ld, DC_COPY_2D=0 off)%c",
+                                 ztest ? (off ? "with a depth and off the pixel grid" : "with a depth") : "off the pixel grid", scr, n, 10);
+                ztest = 0;
+                v = cpv;
+            }
+        }
+    }
+    /* ...and what it laid into the stream, with the drawing area and the interface mark it came with (copy_tail_check) */
+    struct CopyMark {
+        const float* v; int semi, zt, n0;
+        ~CopyMark() {
+            if (!v || s_nverts <= n0 || s_copyIn.size() >= 64) return;
+            CopyIn c;
+            memcpy(c.v, v, sizeof c.v);
+            c.semi = semi; c.zt = zt; c.n0 = n0; c.n1 = s_nverts;
+            c.pclipOn = s_pclipOn; memcpy(c.pclip, s_pclip, sizeof c.pclip);
+            c.ui2d = g_dcvk_ui2d; c.carried = s_copyRepush;
+            s_copyIn.push_back(c);
+        }
+    } copyMark{ copyTri ? v : nullptr, semi_mode, ztest, s_nverts };
     struct TopScope { ~TopScope() { s_topNow = 0; } } topScope;          /* 23.09: DANGER — поверх всего */
     s_topNow = (((int)(v[11] + 0.5f) & 1) && !g_dcvk_room_pass &&
                 dc_tex_is_danger((int)(v[8] + 0.5f), v, VERT_FLOATS)) ? 1 : 0;
@@ -10170,22 +10298,9 @@ extern "C" void dcvk_push_tri(const float* v, int semi_mode, int ztest) {
          * текстурный квад 15 bpp (tp 256/258/272/274, замер sqdbg 12.09:
          * quad160x240 ui2d=0 semi=0) на полэкрана и больше — начало экрана
          * паузы; классификатор считает такие квады миром, поэтому ловим их
-         * здесь, до сжатия и независимо от g_dcvk_ui2d */
-        if (!s_frameCopy) {
-            int tpc = (int)(v[8] + 0.5f), flc = (int)(v[11] + 0.5f);
-            if ((flc & 1) && !(flc & 8) && ((tpc >> 7) & 3) == 2) {
-                GpuDisplayInfo dfc; gpu_get_display_info(&dfc);
-                float fx0 = v[0], fx1 = v[0], fy0 = v[1], fy1 = v[1];
-                for (int i = 1; i < 3; i++) {
-                    float x = v[i * VERT_FLOATS], y = v[i * VERT_FLOATS + 1];
-                    if (x < fx0) fx0 = x; if (x > fx1) fx1 = x;
-                    if (y < fy0) fy0 = y; if (y > fy1) fy1 = y;
-                }
-                if (dfc.width >= 64 && dfc.height >= 64 &&
-                    fx1 - fx0 >= 0.45f * (float)dfc.width && fy1 - fy0 >= 0.45f * (float)dfc.height)
-                    s_frameCopy = 1;
-            }
-        }
+         * здесь, до сжатия и независимо от g_dcvk_ui2d.
+         * 11.12.2026: the same rule, taken once at the top of dcvk_push_tri (frame_copy_tri) */
+        if (!s_frameCopy && copyTri) s_frameCopy = 1;
         /* the game's 2D interface keeps 4:3 proportions on the wide canvas */
         float sq[3 * VERT_FLOATS];
         {
@@ -10985,6 +11100,68 @@ static void cs_build(int world) {
     }
     U[0] = n[0]; U[1] = n[1]; U[2] = n[2]; U[3] = (float)out;
 }
+/* 11.12.2026: THE FRAME COPY ALONE AT THE END OF THE FRAME (see CopyIn). Only screen byte 1 (the briefing, the terminals of
+ * the game) in the double-buffered 240-line layout; the game's own triangles only, in the order they are drawn (our room,
+ * the meshes of mods, the pause plate and what the present adds from dcvk_flicker_replay on do not count). The half of a
+ * triangle is that of its centre. Returns 0 - draw as it is, 1 - draw the other half of VRAM, -1 - do not draw: the previous
+ * picture stays */
+static int copy_tail_check(int drawFrom, int dispY, int dispH) {
+    if (!dc_copy_tail_on() || s_copyIn.empty() || !s_vmap || dispH > 256 || (dispY != 0 && dispY != 256)) {
+        s_copyTailRun = 0;
+        return 0;
+    }
+    const int scr = dc_screen_byte();
+    if (scr != 1) { s_copyTailRun = 0; return 0; }
+    const int lim = (s_presV0 >= 0 && s_presV0 <= s_nverts) ? s_presV0 : s_nverts;
+    const int nr = (int)s_copyIn.size();          /* at most 64 (CopyMark) */
+    int rpos[64], rhalf[64];
+    for (int i = 0; i < nr; i++) { rpos[i] = -1; rhalf[i] = -1; }
+    int cps[2] = { 0, 0 }, cnt[2] = { 0, 0 }, aft[2] = { 0, 0 }, lastC[2] = { -1, -1 };
+    int pos = 0;                                   /* the triangle's place in the order of drawing */
+    for (size_t di = (size_t)drawFrom; di < s_draws.size(); di++) {
+        const Draw& d = s_draws[di];
+        if (d.mesh >= 0 || d.pdim || d.room || d.pass == 1 || d.count < 3 || d.first >= lim) continue;   /* pass 1: the
+                                                   * second draw of a translucent pair - its triangles are counted once */
+        const int end = (d.first + d.count < lim) ? d.first + d.count : lim;
+        for (int t = d.first; t + 3 <= end; t += 3, pos++) {
+            const float* p = s_vmap + (size_t)t * VERT_FLOATS;
+            const int h = (p[1] + p[VERT_FLOATS + 1] + p[2 * VERT_FLOATS + 1] >= 768.f) ? 1 : 0;
+            int r = -1;
+            for (int i = 0; i < nr; i++)
+                if (t >= s_copyIn[(size_t)i].n0 && t < s_copyIn[(size_t)i].n1) { r = i; break; }
+            if (r >= 0) { cps[h]++; aft[h] = 0; rpos[r] = pos; rhalf[r] = h; }
+            else        { cnt[h]++; aft[h]++; lastC[h] = pos; }
+        }
+    }
+    const int cur = (dispY >= 256) ? 1 : 0, oth = cur ^ 1;
+    if (cps[cur] == 0 || aft[cur] > 0) { s_copyTailRun = 0; return 0; }
+    /* the copy goes on into the next frame: its triangles in this half after the last of the game's page - those that came
+     * anew, if any came (a run of copies alone carries one copy, not a growing pile) */
+    int anew = 0;
+    for (int i = 0; i < nr; i++)
+        if (rhalf[i] == cur && rpos[i] > lastC[cur] && !s_copyIn[(size_t)i].carried) anew = 1;
+    s_copyCarry.clear();
+    for (int i = 0; i < nr; i++)
+        if (rhalf[i] == cur && rpos[i] > lastC[cur] && (!anew || !s_copyIn[(size_t)i].carried))
+            s_copyCarry.push_back(s_copyIn[(size_t)i]);
+    s_copyCarryFresh = s_copyCarry.empty() ? 0 : 1;
+    int ret;
+    const char* what;
+    if (cps[oth] > 0 && aft[oth] > 0) {           /* the other half: a copy and the game's page after it - a whole frame */
+        ret = 1; what = "the other half shown, its frame is whole"; s_copyTailRun = 0;
+    } else if (s_copyTailRun < 2 && s_prevValid) {
+        ret = -1; what = "the previous picture kept"; s_copyTailRun++;
+    } else {
+        ret = 0; what = "shown as it is";
+    }
+    static long n = 0;
+    if (++n <= 40 || (n % 500) == 0)
+        std::fprintf(stderr, "raster: screen %d - the frame copy alone at the end of the frame (half %d: %d triangles of the copy, "
+                             "%d of the page before it; half %d: %d and %d, %d after the copy) - %s, %d triangles of the copy "
+                             "carried into the next frame (#%ld, DC_COPY_TAIL=0 off)%c",
+                     scr, cur, cps[cur], cnt[cur], oth, cps[oth], cnt[oth], aft[oth], what, (int)s_copyCarry.size(), n, 10);
+    return ret;
+}
 static int s_carryMesh = 0;   /* 29.10.2026 (async, разбор): кадр A перенёс меш мода из комнаты прошлого показа - он и кадры B после него синхронно */
 static unsigned s_dithcPend = 0;     /* 31.10.2026: места карты решётки, чьи блоки ещё не скопированы в текстуру VRAM */
 static int s_fhPend = 0, s_fhRect[4]; /* 31.10.2026: прямоугольник маски лиц (x, y, w, h в словах), ещё не скопированный */
@@ -11203,6 +11380,10 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
                     (int)s_draws.size(), drawFrom, 10);
         dispY = chosen;
     }
+    /* 11.12.2026: the frame copy alone at the end of the frame - the other half, or the previous picture (copy_tail_check) */
+    { const int ct = copy_tail_check(drawFrom, dispY, dispH);
+      if (ct < 0) return nullptr;
+      if (ct > 0) dispY = (dispY >= 256) ? 0 : 256; }
 
     /* FLAT SCREEN: no depth-tested primitive in this frame and the game's own
      * screen byte says "not the world" -> the interface squeeze applied to
@@ -14288,6 +14469,7 @@ static void fuse_note2(const float* v, int semi, int ztest) {
     }
 }
 extern "C" void dcvk_flicker_replay(void) {
+    s_presV0 = s_nverts;                     /* 11.12.2026: what comes after this is ours, not the game's (copy_tail_check) */
     static int en = -1;
     if (en < 0) { const char* e = getenv("DC_FLICKER_FUSE"); en = (e && *e == '0') ? 0 : 1; }
     if (!en) return;

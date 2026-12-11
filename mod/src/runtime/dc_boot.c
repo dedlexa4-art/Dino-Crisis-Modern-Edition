@@ -163,6 +163,11 @@ static const LogKeep s_keep[] = {
     { "casings: *", 20 },              /* our shell casings: the first twenty (gpu_vk_raster.cpp) */
     { "casings probe: *", 520 },       /* the game's own casings: the first three shots of the handgun and of the shotgun (pt_renderer.c) */
     { "seal: *", 4 }, { "lens: *", 4 }, { "fsr: *", 6 }, { "bloom/grade: *", 4 },   /* passes of the picture: on, built, targets */
+    /* 11.12.2026: the screens outside the world - the briefing's terminal (gpu_vk_raster.cpp): how each frame is taken, the
+     * frame copy (the afterglow) from the hi-res picture, a copy that came with a depth, a copy alone at the end of a frame */
+    { "raster: screen * frame:*", 40 }, { "raster: frame copy from the previous hi-res frame*", 20 },
+    { "raster: a frame without the frame copy*", 20 }, { "raster: the frame copy came*", 30 },
+    { "raster: screen * - the frame copy*", 60 }, { "raster: pause - *", 2 },
     { "cdrom: subchannel*", 4 }, { "game: stopped for good*", 2 },   /* 23.10.2026: LibCrypt discs (cdrom.c, main.cpp) */
     /* 23.10.2026: does the machine keep up - frames per second, frames skipped to stay in real time, the sound running dry */
     { "perf: *", 30 }, { "audio: queue*", 12 }, { "preload: *", 1 },
