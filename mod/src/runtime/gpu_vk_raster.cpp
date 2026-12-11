@@ -2936,7 +2936,7 @@ static int postEnsure(void) {
     return 1;
 }
 /* после прохода кадра: s_colImg в TRANSFER_SRC, глубина в DEPTH_STENCIL_ATTACHMENT (проход с сохранением глубины) */
-static void pp_run(int w, int h, int msN, const float* view, const float* wp) {
+static void pp_run(int w, int h, int msN, const float* view, const float* wp, float seal) {   /* 11.12.2026: seal - the cracks' depth */
     const VkImage     depImg  = (msN > 1) ? s_msDepImg  : s_depImg;
     const VkImageView depView = (msN > 1) ? s_msDepView : s_depView;
     if (pp_dep_stale(depView, msN)) {
@@ -2964,7 +2964,7 @@ static void pp_run(int w, int h, int msN, const float* view, const float* wp) {
     const float pcs[20] = { view[0], view[1], view[2], view[3], wp[0], wp[1], wp[2], wp[3],
                             (float)w, (float)h, 1.f / (float)w, 1.f / (float)h,
                             s_pp[PP_RADIUS], s_pp[PP_STRENGTH], s_pp[PP_BIAS], s_pp[PP_SAMPLES],
-                            s_pp[PP_MAXPX], s_pp[PP_BLUR], (float)s_ppDbg, 0.f };
+                            s_pp[PP_MAXPX], s_pp[PP_BLUR], (float)s_ppDbg, seal };   /* par2.w: dc_ssao_zseal.glsl */
     const int q = (s_ppStep == 4);                                 /* 30.10.2026: затенение в четверть разрешения */
     const int hw = q ? (w + 3) / 4 : (w + 1) / 2, hh = q ? (h + 3) / 4 : (h + 1) / 2;
     auto pass = [&](VkRenderPass rp, VkFramebuffer fb, int pw, int ph, VkPipeline pipe, VkDescriptorSet set) {
@@ -3004,7 +3004,7 @@ static void pp_run(int w, int h, int msN, const float* view, const float* wp) {
 }
 /* 27.09: только проход 1 (линейная глубина + маска) — для дымки у ламп, когда SSAO выключен (меню GRAPHICS -> Ambient
  * Occlusion Off). Цветная цель — обратно в TRANSFER_SRC_OPTIMAL (дальше свечение и дымка); альфу = 1 вернёт сложение дымки. */
-static void pp_zonly(int w, int h, int msN, const float* view, const float* wp) {
+static void pp_zonly(int w, int h, int msN, const float* view, const float* wp, float seal) {
     const VkImage     depImg  = (msN > 1) ? s_msDepImg  : s_depImg;
     const VkImageView depView = (msN > 1) ? s_msDepView : s_depView;
     if (pp_dep_stale(depView, msN)) {
@@ -3032,7 +3032,7 @@ static void pp_zonly(int w, int h, int msN, const float* view, const float* wp) 
     const float pcs[20] = { view[0], view[1], view[2], view[3], wp[0], wp[1], wp[2], wp[3],
                             (float)w, (float)h, 1.f / (float)w, 1.f / (float)h,
                             s_pp[PP_RADIUS], s_pp[PP_STRENGTH], s_pp[PP_BIAS], s_pp[PP_SAMPLES],
-                            s_pp[PP_MAXPX], s_pp[PP_BLUR], 0.f, 0.f };
+                            s_pp[PP_MAXPX], s_pp[PP_BLUR], 0.f, seal };   /* 11.12.2026: par2.w - the cracks' depth */
     const VkViewport vpt{ 0.f, 0.f, (float)w, (float)h, 0.f, 1.f };
     const VkRect2D sc{ { 0, 0 }, { (uint32_t)w, (uint32_t)h } };
     VkRenderPassBeginInfo rb{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO };
@@ -3967,6 +3967,26 @@ static float vhs_strength(void) { static float env = -2.f; return env_or_cfg(&en
 static int vhs_wanted(void) { return s_bgOk >= 0 && s_vhsOk >= 0 && vhs_strength() > 0.001f; }
 static float vhs_chaos(void) { static float env = -2.f; return env_or_cfg(&env, "DC_VHS_CHAOS", "gfx.vhs_chaos", 0.5f, 0.f, 1.f); }
 static int vhs_tape(void) { static float env = -2.f; return (int)(env_or_cfg(&env, "DC_VHS_TAPE", "gfx.vhs_tape", 1.f, 0.f, 3.f) + 0.5f); }
+/* 11.12.2026: THE SEAL OF THE CRACKS BETWEEN THE POLYGONS (seal_run, dc_seal.frag; the depth - dc_ssao_zseal.glsl). Its own
+ * pipeline: if it fails, only the colour of the cracks is lost (s_sealOk), their depth is still filled. DC_SEAL=0 - neither */
+static VkPipeline     s_bgSealPipe = VK_NULL_HANDLE;
+static int            s_sealOk = 0;                 /* 1 - built, -1 - not */
+static int seal_wanted(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char* e = getenv("DC_SEAL");
+        on = (e && *e == '0') ? 0 : 1;
+        std::fprintf(stderr, on ? "seal: the cracks between the polygons take the colour and the depth of their sides (DC_SEAL=0 - off)%c"
+                                : "seal: off (DC_SEAL=0) - the cracks between the polygons as before%c", 10);
+    }
+    return on;
+}
+/* the widest crack to seal, in pixels of the frame: a crack is a fraction of a pixel of the game, so it widens with the frame -
+ * 1 in a frame of 1x, 2 up to 4.5x, 3 above (h - the frame's height, dispH - the game's) */
+static float seal_gap(int h, int dispH) {
+    const float k = (float)h / (float)(dispH > 0 ? dispH : 240);
+    return k <= 1.5f ? 1.f : (k <= 4.5f ? 2.f : 3.f);
+}
 /* 11.12.2026 (player: "add even more from the remakes"): THE LENS (lens_run, dc_lens.frag) - as the camera of the RE Engine:
  * a barrel distortion of the 3D picture (the middle up to 10 % closer, the corners where they are: nothing of the frame is
  * lost) and chromatic aberration towards the edges (up to 3 pixels in the corners at 1080 lines). After every other pass of
@@ -4306,6 +4326,8 @@ static int bgObjects(void) {
         if (s_hurtOk < 0) std::fprintf(stderr, "hurt: no shaders\\dc_hurt.frag.spv or its pipeline failed - no wounds on the screen%c", 10);
         s_lensOk = (fx_mkPost(pvs, "shaders\\dc_lens.frag.spv", 0, s_rpGC, &s_bgLensPipe) && lens_set_make()) ? 1 : -1;   /* 11.12.2026: the lens */
         if (s_lensOk < 0) std::fprintf(stderr, "lens: no shaders\\dc_lens.frag.spv, or its pipeline or set failed - no lens%c", 10);
+        s_sealOk = fx_mkPost(pvs, "shaders\\dc_seal.frag.spv", 0, s_rpGC, &s_bgSealPipe) ? 1 : -1;   /* 11.12.2026: the cracks */
+        if (s_sealOk < 0) std::fprintf(stderr, "seal: no shaders\\dc_seal.frag.spv or its pipeline failed - the cracks keep the background's colour (their depth is still filled)%c", 10);
     }
     if (pvs) vkDestroyShaderModule(C->device, pvs, nullptr);
     if (!ok) { std::fprintf(stderr, "bloom/grade: no shaders\\dc_bloom.frag.spv / dc_grade.frag.spv or a pipeline failed - no halo and no colour presets%c", 10); return 0; }
@@ -4437,6 +4459,29 @@ static void grade_run(int w, int h, int keepMask) {
     p[27] = (float)h > 720.f ? (float)h / 720.f : 1.f;      /* its cell: as on a 720p picture */
     p[28] = keepMask ? 1.f : 0.f;
     bg_pass(s_rpGC, s_fbGC, w, h, s_bgGradePipe, p, sizeof p);
+}
+/* 11.12.2026 (player, screens of 11.12.2026: "black pixels near the halo"): THE CRACKS BETWEEN THE POLYGONS. A vertex the game
+ * worked out itself finds no exact PGXP point and comes in whole pixels, its neighbour with the exact one: the two polygons part
+ * by a fraction of a pixel, and in the gap the background pass shows the 1x picture, without the light of the mod and without
+ * depth - the room mist took such a pixel for the far end of the room (dark dots on the lit walls by the lamps, grey dashes on
+ * the dark ones), the haze and SSAO for nothing at all. Right after the main pass, before the AA filter: the background's
+ * pixels shut in by the 3D along a line (the background marks itself with the alpha 0.25 - bit 23 of its flags) take the 3D's
+ * colour between their sides, the rest of the background its alpha 1 back (dc_seal.frag); the z pass of SSAO fills their depth
+ * by the same rule (pp_run / pp_zonly, par2.w), so the mist, the haze and SSAO see the wall there. Frames of the world without
+ * MSAA (with it the background's samples mix into the pixel's colour - the depth alone then). keepMask - the alpha stays the
+ * mask for the passes after it, else 1 (the screen); gap - the widest crack (seal_gap) */
+static void seal_run(int w, int h, int keepMask, float gap) {
+    bg_copy(w, h);
+    VkImageMemoryBarrier c{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };   /* the copy has read it - now it is the target */
+    c.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; c.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    c.srcAccessMask = 0;
+    c.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    c.image = s_colImg; c.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    c.srcQueueFamilyIndex = c.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &c);
+    const float p[4] = { keepMask ? 1.f : 0.f, (float)w, (float)h, gap };
+    bg_pass(s_rpGC, s_fbGC, w, h, s_bgSealPipe, p, sizeof p);
 }
 /* 15.09: this frame is "the previous one" for the next frame's copy (see s_prevImg). 06.12.2026: a function of its own - with
  * the VHS it is taken before the VHS pass (vhs_frame): the briefing's afterglow and the pause screen copy the frame again and
@@ -4881,10 +4926,13 @@ extern "C" void dcvk_blood_add(const float* p, const float* dir, int big) {
  * As in the remakes: a round of the handgun throws its spent brass out of the gun's port to her right, up and a little back; the
  * shotgun its shell - a red hull on a brass head - with the pump, casings.pump seconds after the shot; a dart and a grenade leave
  * none (pt_renderer.c fl_shot_now, with the game's flash). A case flies tumbling end over end, rings off the floor in a few hops
- * that skitter it aside, slides a little turning and lies on its side - half a minute at 100%, then it fades (off by default: the
- * game throws small cases of its own, and ours would fly beside them till those are hidden - pt_renderer.c «THE GAME'S OWN
- * CASINGS - A PROBE»; GRAPHICS > Experimental > Combat: Shell Casings, gfx.casings 0..2; DC_CASINGS wins). Up to CSG_MAX, the
- * oldest goes first; another room or a load clears them (dcvk_smoke_clear). The floor - under her feet at the shot. Their motion
+ * that skitter it aside, slides a little turning and lies on its side, then it fades (off by default: the game throws small
+ * cases of its own, and ours would fly beside them till those are hidden - pt_renderer.c «THE GAME'S OWN CASINGS - A PROBE»;
+ * GRAPHICS > Experimental > Combat: Shell Casings, gfx.casings 0..1; DC_CASINGS wins). Up to CSG_MAX, the oldest goes first;
+ * another room or a load clears them (dcvk_smoke_clear). 11.12.2026 (player: "let them lie on the floor till she leaves the
+ * room"; it was half a minute at 100%, gfx.casings 0..2): at 100% a case lies till another room or a load takes them all; below,
+ * a minute at full and less with the slider (half a minute at 50%). The last CSG_KEEP lie; as a new one comes, the oldest of the
+ * rest fades out over CSG_FADE. The floor - under her feet at the shot. Their motion
  * is worked out here in closed form at the spawn (the flight, the hops, the slide) and read at the frame's time - frames A and B
  * alike, so they move smoothly between the ticks. Their clock stands while no frame of the world is drawn (the inventory, the
  * map, a load): she comes back and they lie where they fell. Drawn by dc_casing.vert/.frag in the haze's addition pass (vol_run)
@@ -4892,6 +4940,7 @@ extern "C" void dcvk_blood_add(const float* p, const float* dir, int big) {
  * game's lamps, the 'glows' lights, the flash and the moon, with a glint along it and a faint shadow under it; hidden behind the
  * scene (zTex), never over the interface. Their data - the air block after the smoke's puffs (cas[]: three vec4 a case). */
 #define CSG_MAX 48
+#define CSG_KEEP 40                                      /* 11.12.2026: so many lie; the older fade as new ones come (CSG_MAX - room to fade) */
 #define CSG_AT  (20 + SMOKE_MAX * 8)                     /* where they start in the air block */
 static_assert(CSG_AT + CSG_MAX * 12 <= FX_UBO_FLOATS, "the casings must fit the air block");
 static const float CSG_G = 9810.f;                       /* gravity, units (mm) a second squared, along +Y (the room's Y points down) */
@@ -4908,15 +4957,19 @@ struct Casing {
     float t1, h1[3], ph1, ph2, T2;                       /* from the first touch its axis turns upright-wise from ph1 to ph2 (flat) */
     float yaw;                                           /* its turn about the vertical while it slides */
     unsigned seed;
+    double tf;                                           /* 11.12.2026: the casings' clock when it began to fade for a newer one, < 0 - not */
 };
 static Casing     s_csg[CSG_MAX];
 static int        s_csgN = 0;
 static unsigned   s_csgSerial = 0;
 static double     s_csgPause = 0.0, s_csgSeen = -1.0;    /* the time no frame of the world was drawn; the last one (vol_clock) */
 static std::mutex s_csgMx;                               /* the spawn - the emulation's thread, the frames - the present thread */
-static float csg_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_CASINGS", "gfx.casings", 0.0f, 0.f, 2.f); }
+static float csg_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_CASINGS", "gfx.casings", 0.0f, 0.f, 1.f); }
 static float csg_pump(void) { static float env = -2.f; return env_or_cfg(&env, "DC_CASINGS_PUMP", "casings.pump", 0.35f, 0.f, 1.f); }
-static float csg_life(void) { return 30.f * csg_amount(); }   /* the seconds a case lies: half a minute at 100% */
+/* the seconds a case lies. 11.12.2026: at 100% till she leaves the room (dcvk_smoke_clear takes them), below a minute at full */
+static float csg_life(void) { const float a = csg_amount(); return a >= 0.999f ? 1e9f : 60.f * a; }
+/* 11.12.2026: how much of a case is left by the fade for a newer one (1 - all, 0 - gone) */
+static float csg_left(const Casing& c, double now) { return c.tf < 0.0 ? 1.f : (float)std::max(0.0, 1.0 - (now - c.tf) / (double)CSG_FADE); }
 /* pt_renderer.c: whether a shot leaves a case (asked before the flash is armed) */
 extern "C" int dcvk_casings_on(void) { return !dc_orig_nogfx() && csg_amount() > 0.f; }
 /* the casings' clock (s_csgMx held): vol_clock without the gaps between the frames of the world longer than a quarter of a second */
@@ -5035,7 +5088,15 @@ extern "C" void dcvk_casing_add(int kind, const float* hand, const float* fwd, f
     int n;
     {
         std::lock_guard<std::mutex> lk(s_csgMx);
-        c.t0 = csg_tick() + (sg ? (double)csg_pump() : 0.0);
+        const double nowc = csg_tick();
+        c.t0 = nowc + (sg ? (double)csg_pump() : 0.0);
+        c.tf = -1.0;
+        {   /* 11.12.2026: CSG_KEEP lie - the oldest of them begins to fade as this one comes */
+            int live = 0, old = -1;
+            for (int i = 0; i < s_csgN; i++)
+                if (s_csg[i].tf < 0.0) { live++; if (old < 0 || s_csg[i].t0 < s_csg[old].t0) old = i; }
+            if (live >= CSG_KEEP && old >= 0) s_csg[old].tf = nowc;
+        }
         int at = 0;
         if (s_csgN < CSG_MAX) at = s_csgN++;
         else for (int i = 1; i < CSG_MAX; i++) if (s_csg[i].t0 < s_csg[at].t0) at = i;
@@ -5074,7 +5135,7 @@ static int air_wanted(void) {
         const double now = csg_tick(), life = (double)csg_life();
         int n = 0;
         for (int i = 0; i < s_csgN; i++)
-            if (now - s_csg[i].t0 < life) s_csg[n++] = s_csg[i];
+            if (now - s_csg[i].t0 < life && csg_left(s_csg[i], now) > 0.f) s_csg[n++] = s_csg[i];   /* 11.12.2026: or faded for a newer one */
         s_csgN = n;
         if (n > 0) a |= AIR_CASINGS;
     }
@@ -5128,10 +5189,11 @@ static int air_fill(int air, int* ncsg) {
         for (int i = 0; i < s_csgN && nc < CSG_MAX; i++) {
             const Casing& c = s_csg[i];
             const float age = (float)(now - c.t0);
-            if (age < 0.f || age >= life) continue;             /* the pump has not thrown it yet; or its time is out */
+            const float left = csg_left(c, now);                /* 11.12.2026: faded for a newer one */
+            if (age < 0.f || age >= life || left <= 0.f) continue;   /* the pump has not thrown it yet; or its time is out */
             float* q = F + CSG_AT + nc * 12;
             csg_pos(c, age, q);
-            q[3] = fminf((life - age) / CSG_FADE, 1.f);
+            q[3] = fminf((life - age) / CSG_FADE, 1.f) * left;
             csg_axis(c, age, q + 4);
             q[7] = (float)c.kind;
             q[8] = c.floorY; q[9] = c.r; q[10] = c.len; q[11] = (float)(c.seed % 1021u) / 1020.f;
@@ -11368,7 +11430,12 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     /* 11.12.2026: the lens - frames of the world, as the colour. The mask comes to it through the z pass of SSAO (pp_zonly when
      * neither SSAO nor the haze runs), so for it too the main pass keeps its depth and writes the mask */
     const int lensFrame = ppWorld && fxWorld && lens_wanted() && postEnsure() && fxEnsure() && bgEnsure() && lensEnsure();
-    const int maskFrame = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame || hurtFrame || lensFrame;   /* 02.12.2026: they read it too */
+    const int maskUse = aoFrame || volFrame || aaMode || casFrame || bloomFrame || gradeFrame || hurtFrame || lensFrame;   /* 02.12.2026: they read it too */
+    /* 11.12.2026: the cracks between the polygons (seal_run): their colour - frames of the world without MSAA, the seal reads the
+     * mask too; their depth (the z pass) - with MSAA as well */
+    const float sealGap = (fxWorld && seal_wanted()) ? seal_gap(h, dispH) : 0.f;
+    const int sealFrame = sealGap > 0.f && msN == 1 && fxEnsure() && bgEnsure() && s_sealOk > 0;
+    const int maskFrame = maskUse || sealFrame;
     if (s_shUboMap) {                                /* плоскость и параметры отражения — в блок теней (dc_raster.frag) */
         for (int i = 0; i < 4; i++) s_shUboMap[120 + i] = s_rfPlane[i];
         /* 29.09 поздно: rfc.x/.y (были не заняты) — время и сила мигания текстуры, выделенной в приложении («Найти в игре»,
@@ -11833,10 +11900,11 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
          * и сжатые 2D-примитивы (2026-09-02, «начальный ролик наложен 2 раза») */
         float bgpc[8]; memcpy(bgpc, pc, sizeof bgpc);
         bgpc[4] = (s_flat_frame && !dc_flat_pillarbox_on()) ? dc_ws_sq() : 0.f;
+        memcpy(s_wsnap.bgpc, bgpc, sizeof bgpc);   /* 17.09: снимок для кадра B (11.12.2026: without the seal's mark - B sets its own) */
+        if (sealFrame) bgpc[7] += 8388608.f;       /* 11.12.2026: bit 23 - the background's alpha 0.25 for the seal (dc_bg.frag) */
         vkCmdPushConstants(s_cmd, s_plLay,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, 32, bgpc);
-        memcpy(s_wsnap.bgpc, bgpc, sizeof bgpc);   /* 17.09: снимок для кадра B */
     }
     vkCmdDraw(s_cmd, 3, 1, 0, 0);
     /* WHERE OUR ROOM SITS IN THE PAINT ORDER.
@@ -12468,6 +12536,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: цвет - TRANSFER_SRC, глубина - DEPTH_STENCIL_ATTACHMENT */
     pp_ts(1);
+    if (sealFrame) seal_run(w, h, maskUse, sealGap);   /* 11.12.2026: the cracks between the polygons - before every filter */
     if (aaMode) aa_run(aaMode, w, h, aoFrame || volFrame || casFrame || bloomFrame || gradeFrame || hurtFrame || lensFrame);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
     if (casFrame) aa_run(4, w, h, aoFrame || volFrame || bloomFrame || gradeFrame || hurtFrame || lensFrame);   /* 30.11.2026: sharpening (CAS) - after it, before SSAO, glow, haze */
     if (bloomFrame || gradeFrame) {                  /* 02.12.2026: halo and colour - from a copy of the frame, while the mask is there */
@@ -12486,13 +12555,13 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         const float viewA[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpA[4] = { g_pt_proj_ofx + (float)doxa, g_pt_proj_ofy + (float)doya, g_pt_proj_h,
                                g_pt_proj_h * dc_ws_sq() };
-        pp_run(w, h, msN, viewA, wpA);
+        pp_run(w, h, msN, viewA, wpA, sealGap);
     } else if (volFrame || lensFrame) {              /* 27.09: SSAO выкл — для дымки только его проход глубины; 11.12.2026: и для линзы (маска) */
         int doxa = 0, doya = 0; gpu_get_draw_offset(&doxa, &doya);
         const float viewA[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpA[4] = { g_pt_proj_ofx + (float)doxa, g_pt_proj_ofy + (float)doya, g_pt_proj_h,
                                g_pt_proj_h * dc_ws_sq() };
-        pp_zonly(w, h, msN, viewA, wpA);
+        pp_zonly(w, h, msN, viewA, wpA, sealGap);
     }
     if (glowFrame || bloomFrame || (reflFrame && fxDbg == 2))                    /* 25.09 вечер: свечение — после SSAO */
         fx_glow_post(w, h, glowFrame, bloomFrame, fxDbg, bloomFrame && !aoFrame && !volFrame);   /* 02.12.2026: the mask - to 1 */
@@ -13852,7 +13921,10 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     const HurtOut hurtBu = !dc_orig_nogfx() ? hurt_direct(hurt_now()) : HurtOut{};   /* 05.12.2026: the wounds, as in frame A */
     const int hurtB = hurtBu.on && hurt_wanted() && fxEnsure() && bgEnsure() && s_hurtOk > 0;
     const int lensB = ppWorldB && !dc_orig_nogfx() && lens_wanted() && postEnsure() && fxEnsure() && bgEnsure() && lensEnsure();   /* 11.12.2026: as in frame A */
-    const int maskB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB || hurtB || lensB;
+    const int maskUseB = aoFrameB || volB || aaModeB || casB || bloomB || gradeB || hurtB || lensB;
+    const float sealGapB = (!dc_orig_nogfx() && seal_wanted()) ? seal_gap(h, s_wsnap.dispH) : 0.f;   /* 11.12.2026: as in frame A */
+    const int sealB = sealGapB > 0.f && msN == 1 && fxEnsure() && bgEnsure() && s_sealOk > 0;
+    const int maskB = maskUseB || sealB;
     if (s_shUboMap) s_shUboMap[127] = reflB ? (s_pp[PP_RF_ALL] > 0.5f ? 2.f : 1.f) : 0.f;
     glint_ubo_update();                              /* 12.10: блеск предметов - и в кадре B */
     VkPipeline* const P  = (msN > 1) ? s_pipesMS : raster_pipes_1x();   /* 30.10.2026: без вспышки - набор без её рельефа */
@@ -13893,7 +13965,9 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         vkCmdBindVertexBuffers(s_cmd, 0, 3, vbs, vofs); }
     vkCmdBindDescriptorSets(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_plLay, 0, 1, &s_dset, 0, nullptr);
     vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, BG);
-    vkCmdPushConstants(s_cmd, s_plLay, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32, s_wsnap.bgpc);
+    {   float bgpcB[8]; memcpy(bgpcB, s_wsnap.bgpc, sizeof bgpcB);
+        if (sealB) bgpcB[7] += 8388608.f;          /* 11.12.2026: the seal's mark, as in frame A */
+        vkCmdPushConstants(s_cmd, s_plLay, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32, bgpcB); }
     vkCmdDraw(s_cmd, 3, 1, 0, 0);
     vkCmdPushConstants(s_cmd, s_plLay, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 32, 32, s_wsnap.pcp);
     vkCmdPushConstants(s_cmd, s_plLay, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 64, 64, wpc);
@@ -13957,6 +14031,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     vkCmdEndRenderPass(s_cmd);
     rp_keep_main_done(msN);   /* 30.10.2026: как в кадре A */
     pp_ts(1);
+    if (sealB) seal_run(w, h, maskUseB, sealGapB);     /* 11.12.2026: the cracks, as in frame A */
     if (aaModeB) aa_run(aaModeB, w, h, aoFrameB || volB || casB || bloomB || gradeB || hurtB || lensB);   /* 25.10.2026: сглаживание - до SSAO, свечения и дымки */
     if (casB) aa_run(4, w, h, aoFrameB || volB || bloomB || gradeB || hurtB || lensB);   /* 30.11.2026: sharpening (CAS), as in frame A */
     /* 04.12.2026: the halo alone - frame A's (s_haloA), no copy, bright pass and blur of its own */
@@ -13973,11 +14048,11 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
     if (aoFrameB) {                                  /* 25.09: затенение углов кадра B — проекция снимка */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
-        pp_run(w, h, msN, viewB, wpB);
+        pp_run(w, h, msN, viewB, wpB, sealGapB);
     } else if (volB || lensB) {                      /* 27.09: SSAO выкл — для дымки только его проход глубины; 11.12.2026: и для линзы */
         const float viewB[4] = { (float)dispX, (float)dispY, (float)dispW, (float)dispH };
         const float wpB[4] = { s_wsnap.ox, s_wsnap.oy, s_wsnap.H, s_wsnap.Hs };
-        pp_zonly(w, h, msN, viewB, wpB);
+        pp_zonly(w, h, msN, viewB, wpB, sealGapB);
     }
     if (glowB || bloomB || (reflB && fxDbgB == 2)) fx_glow_post(w, h, glowB, bloomB, fxDbgB, bloomB && !aoFrameB && !volB, haloB);
     if (volB) {                                      /* 27.09: объёмный свет кадра B — проекция снимка, точки — в кадр A */

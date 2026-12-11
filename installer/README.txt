@@ -88,8 +88,12 @@ One more raptor, the first step of that mode: DC_EXTRA_RAPTOR=1 (in
 Steam's launch options: DC_EXTRA_RAPTOR=1 %command%) - one more raptor
 comes into the first room with raptors after a load (a save, a new
 game, a quicksave, Continue); all - into every room with raptors;
-ST30C,ST112 - into those rooms. It is the room's own raptor, made by
-the game; the log says where it came or why not (extraraptor:).
+ST30C,ST112 - into those rooms. A room counts when a raptor of it is
+alive or its script brings raptors that hunt; one whose raptor is only
+there for a scene or to stand (the first rooms of the game) waits a
+while, then the raptor of a load goes on to the next room. It is the
+room's own raptor, made by the game; the log says where it came or why
+not (extraraptor:).
 The items of chance: DC_RAND_ITEMS=1 (in Steam's launch options:
 DC_RAND_ITEMS=1 %command%) - the rounds and the medicines the rooms
 give are drawn anew from a seed: the same seed - the same items in the
@@ -146,6 +150,12 @@ and flashes (Halo Around Bright Lights, 0% - off), the colour of the
 3D picture as the game has it or as a film (Colour Preset: Cinematic,
 Cold Horror, Warm Film, Bleach Bypass), Film Grain and Vignette. The
 interface and text stay as they are.
+Cracks: where two polygons meet, a crack of a pixel or two showed the
+empty background, and the haze and the mist made dark specks of it
+along the edges (most round a lamp's halo). Such a crack now takes the
+colour and the depth of the polygons beside it (DC_SEAL=0 - off, for
+tests). The haze round the lamps is finer: a distant lamp's no longer
+breaks into blotches and squares.
 Lens (there too): Lens Distortion - the 3D picture bends a little, as
 through a camera lens; Chromatic Aberration - towards the edges its
 colours part, red outwards and blue inwards (0% - off). The interface
@@ -192,8 +202,10 @@ Blood Mist - in Modern a dark red mist where a round goes into a
 creature, the shotgun's and the grenade's thicker (0% - off).
 Shell Casings (Combat, there too, off unless chosen): the handgun's
 spent brass and the shotgun's shells (as she works the pump) fly out
-to Regina's right, ring off the floor and lie there, half a minute at
-100% (up to 200%); darts and grenades leave none. casings.pump in
+to Regina's right, ring off the floor and lie there: at 100% till she
+leaves the room, below that they fade sooner (half a minute at 50%);
+the last forty lie, and as a new one comes the oldest of the rest
+fades. Darts and grenades leave none. casings.pump in
 data\dc_user.cfg (0.35) - the seconds from the shot to the pump. The
 game's own small casings still fly beside them for now; the lines
 casings probe: of the log tell how they are made.

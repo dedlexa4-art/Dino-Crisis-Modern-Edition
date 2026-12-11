@@ -3,6 +3,11 @@
 // DC GPU raster — ОБЪЁМНЫЙ СВЕТ У ЛАМП, проход 2 из 2 (27.09.2026): окно 4x4 половинной сетки с учётом глубины (сводит узор
 // шагов прохода 1 и не тянет дымку дальней стены на близкий край) и СЛОЖЕНИЕ с готовым кадром (после SSAO и свечения).
 // Альфа = 1 (readback — SDL BLEND). Поверх плоского (интерфейс, текст) не кладётся ничего.
+// 11.12.2026 (player: "poor quality of the haze near the distant lamps"): the 4x4 box sat a pixel off the centre and was the same
+// for the four pixels of each 2x2 block - squares and blotches of 8 pixels, a distant lamp's haze a smear of them. Now a 3x3
+// window of the half grid, centred on this pixel's own place in it: the box of 2 (the 2x2 pattern of the steps' shift, dc_vol.frag
+// - its 4 phases weigh alike) blended linearly between its places - weights (3/8, 1/2, 1/8) or (1/8, 1/2, 3/8) by the parity of
+// the pixel, so the haze moves smoothly from pixel to pixel; with the depth, as before.
 // par3.x > 0.5 — отладка: точки ламп поверх кадра (пурпурные — лампы игры, голубые — текстуры «светится»).
 #include "dc_vol_common.glsl"
 layout(binding = 0) uniform sampler2D zTex;
@@ -23,17 +28,22 @@ void main() {
     vec3 c = vec3(0.0);
     if (zc >= 0.0 && (pc.par.x > 0.0 || pc.par.y > 0.0)) {        /* 09.12.2026: the haze off (the mist or the smoke alone) - nothing */
         ivec2 hs = ivec2((pc.rt.xy + 1.0) * 0.5), hp = ip / 2;     /* активная область половинной сетки этого кадра */
+        /* 11.12.2026: the head of the file - the 3x3 window centred on the pixel (its texel of the half grid looks through the
+         * middle of its 2x2 block: the pixel is a quarter of a texel before it or after it) */
+        const vec3 wE = vec3(0.375, 0.5, 0.125), wO = vec3(0.125, 0.5, 0.375);
+        const vec3 wx = (ip.x & 1) == 0 ? wE : wO, wy = (ip.y & 1) == 0 ? wE : wO;
         vec3 sum = vec3(0.0); float ws = 0.0;
-        for (int y = -2; y <= 1; y++)
-            for (int x = -2; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++) {
                 vec4 v = texelFetch(volTex, clamp(hp + ivec2(x, y), ivec2(0), hs - 1), 0);
                 if (v.a < 0.0) continue;
                 float wgt;
                 if (zc > 0.0) wgt = (v.a > 0.0) ? exp(-abs(v.a - zc) / (0.03 * zc + 30.0)) : 0.02;
                 else          wgt = (v.a == 0.0) ? 1.0 : 0.02;
+                wgt *= wx[x + 1] * wy[y + 1];
                 sum += v.rgb * wgt; ws += wgt;
             }
-        if (ws > 1e-5) c = sum / ws;
+        if (ws > 6e-7) c = sum / ws;                               /* 11.12.2026: the weights now sum to 1, not 16 (was 1e-5) */
     }
     // 28.09 (6): пелена игры — затемнение перехода и полосы кино (квады «вычитание» / «среднее» поверх мира, gpu_vk_raster.cpp
     // veil_collect) — гасит дымку так же, как весь остальной кадр: дымки не видно там, где не видно и комнаты

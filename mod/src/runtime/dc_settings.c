@@ -1676,16 +1676,16 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
     /* 11.12.2026: GRAPHICS > Experimental > Combat - the shell casings */
     { "Shell Casings", "Гильзы", "Patronenhülsen", "Casquillos", "Douilles", "Cápsulas", "薬莢", "弹壳", "Bossoli",
       "فوارغ الطلقات" },
-    { "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: half a minute at 100%. 0%: off",
-      "Стреляные гильзы вылетают из пистолета и дробовика вправо от Регины, отскакивают от пола и лежат на нём: полминуты при 100%. 0% - выкл.",
-      "Leere Hülsen fliegen aus Pistole und Schrotflinte nach rechts von Regina, springen vom Boden ab und bleiben liegen: bei 100% eine halbe Minute. 0%: aus",
-      "Los casquillos vacíos salen de la pistola y la escopeta hacia la derecha de Regina, rebotan en el suelo y se quedan allí: medio minuto al 100%. 0%: desactivado",
-      "Les douilles vides jaillissent du pistolet et du fusil à pompe vers la droite de Regina, rebondissent sur le sol et y restent : une demi-minute à 100%. 0% : désactivé",
-      "As cápsulas vazias saem da pistola e da espingarda para a direita de Regina, quicam no chão e ficam lá: meio minuto em 100%. 0%: desligado",
-      "ハンドガンとショットガンの空薬莢がレジーナの右側へ飛び出し、床で跳ねてそのまま残ります。100%で30秒。0%:オフ",
-      "手枪和霰弹枪的空弹壳会向蕾吉娜的右侧弹出，在地上弹跳后留在那里：100% 时停留半分钟。0%：关闭",
-      "I bossoli vuoti escono dalla pistola e dal fucile a pompa alla destra di Regina, rimbalzano sul pavimento e restano lì: mezzo minuto al 100%. 0%: disattivato",
-      "تتطاير فوارغ الطلقات من المسدس وبندقية الصيد إلى يمين ريجينا، وترتد عن الأرض ثم تبقى عليها: نصف دقيقة عند 100%. 0%: إيقاف" },
+    { "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: at 100% till she leaves the room, below that they fade sooner (half a minute at 50%). 0%: off",
+      "Стреляные гильзы вылетают из пистолета и дробовика вправо от Регины, отскакивают от пола и лежат на нём: при 100% - пока она не уйдёт из комнаты, меньше - исчезают раньше (полминуты при 50%). 0% - выкл.",
+      "Leere Hülsen fliegen aus Pistole und Schrotflinte nach rechts von Regina, springen vom Boden ab und bleiben liegen: bei 100% bis sie den Raum verlässt, darunter verschwinden sie früher (bei 50% eine halbe Minute). 0%: aus",
+      "Los casquillos vacíos salen de la pistola y la escopeta hacia la derecha de Regina, rebotan en el suelo y se quedan allí: al 100% hasta que ella sale de la sala; por debajo desaparecen antes (medio minuto al 50%). 0%: desactivado",
+      "Les douilles vides jaillissent du pistolet et du fusil à pompe vers la droite de Regina, rebondissent sur le sol et y restent : à 100% jusqu'à ce qu'elle quitte la pièce, en dessous elles disparaissent plus tôt (une demi-minute à 50%). 0% : désactivé",
+      "As cápsulas vazias saem da pistola e da espingarda para a direita de Regina, quicam no chão e ficam lá: em 100% até ela sair da sala; abaixo disso somem antes (meio minuto em 50%). 0%: desligado",
+      "ハンドガンとショットガンの空薬莢がレジーナの右側へ飛び出し、床で跳ねてそのまま残ります。100%では部屋を出るまで残り、それ未満では早く消えます（50%で30秒）。0%:オフ",
+      "手枪和霰弹枪的空弹壳会向蕾吉娜的右侧弹出，在地上弹跳后留在那里：100% 时一直留到她离开房间，低于此值会更早消失（50% 时半分钟）。0%：关闭",
+      "I bossoli vuoti escono dalla pistola e dal fucile a pompa alla destra di Regina, rimbalzano sul pavimento e restano lì: al 100% finché lei non lascia la stanza, sotto spariscono prima (mezzo minuto al 50%). 0%: disattivato",
+      "تتطاير فوارغ الطلقات من المسدس وبندقية الصيد إلى يمين ريجينا، وترتد عن الأرض ثم تبقى عليها: عند 100% حتى تغادر الغرفة، وأقل من ذلك تختفي أسرع (نصف دقيقة عند 50%). 0%: إيقاف" },
     /* 11.12.2026: GRAPHICS > Experimental > Combat - the live camera, the noise of her shots */
     { "Camera Shake", "Тряска камеры", "Kamerawackeln", "Sacudida de cámara", "Tremblement de caméra", "Tremor da câmera",
       "カメラの揺れ", "镜头震动", "Scossa della telecamera", "اهتزاز الكاميرا" },
@@ -2209,7 +2209,8 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "game.noise",    0.0f,  0.f, 1.f, 0.0f },    /* her shots draw one more raptor into the rooms with raptors (DC_NOISE wins) */
     { "noise.max",     0.5f,  0.f, 1.f, 0.5f },    /* the most the noise gives a visit (no menu row) */
     /* 11.12.2026 (player: "let's do the casings") - GRAPHICS > Experimental > Combat */
-    { "gfx.casings",   0.0f,  0.f, 2.f, 0.0f },    /* the spent cases fly out and lie on the floor, 1 - half a minute, 0 - off (DC_CASINGS);
+    { "gfx.casings",   0.0f,  0.f, 1.f, 0.0f },    /* the spent cases fly out and lie on the floor, 1 - till she leaves the room (11.12.2026;
+                                                   * was 0..2, half a minute at 1), less - a minute at full, 0 - off (DC_CASINGS);
                                                    * off by default: the game's own cases fly too (pt_renderer.c, the probe) */
     { "casings.pump",  0.35f, 0.f, 1.f, 0.35f },   /* the shotgun's shell comes out with the pump, seconds after the shot (no menu row) */
     /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
@@ -2420,8 +2421,8 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_bloodmist_get, mine_bloodmist_set, 100.0f, NULL },
     /* 11.12.2026 (player: "let's do the casings"): gpu_vk_raster.cpp "THE SHELL CASINGS" (dcvk_casing_add, dc_casing.vert/.frag) */
     { NULL, "Shell Casings",
-      "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: half a minute at 100%. 0%: off",
-      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 2, 0.05f, 0.0f, NULL, mine_casings_get, mine_casings_set, 100.0f, NULL },
+      "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: at 100% till she leaves the room, below that they fade sooner (half a minute at 50%). 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_casings_get, mine_casings_set, 100.0f, NULL },
     /* 11.12.2026 (player: "add even more from the remakes"): main.cpp dc_shake_frame (the live camera), memory.c
      * dc_noise_shot (the noise of her shots: one more raptor by extra_raptor_tick) */
     { NULL, "Camera Shake",
