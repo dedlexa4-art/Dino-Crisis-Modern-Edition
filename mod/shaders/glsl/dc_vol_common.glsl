@@ -45,16 +45,20 @@ layout(binding = 2, std140) uniform ShadowUBO {
     vec4 ghz[8];      // 28.10: доля дымки места 0..31 (1 - полная, 0 - нет)
 } sh;
 
-// 09.12.2026: THE AIR BLOCK - the room mist and the gun smoke (gpu_vk_raster.cpp air_fill, FX_UBO_FLOATS; frames A and B)
+// 09.12.2026: THE AIR BLOCK - the room mist and the gun smoke (gpu_vk_raster.cpp air_fill, FX_UBO_FLOATS; frames A and B);
+// 11.12.2026: and the shell casings
 layout(binding = 4, std140) uniform AirUBO {
     vec4 mist0;       // rgb - the mist's colour (the room's own light, 0..1), w - its density at the floor (per 1000 units; 0 - none)
     vec4 mist1;       // x - the floor (Y of the room, the axis points down), y - H (the density falls e-fold per H above the floor),
                       // z - the wisps, w - the most optical depth a pixel takes
     vec4 mist2;       // xy - the drift (units a second along x and z of the room), z - the wisps' scale (1/units),
                       // w - the lamps' haze grows near the floor by 1 + w x the mist's share (the lamps glow through it)
-    vec4 smk0;        // x - puffs, y - the smoke's strength, z - the blood mist's (09.12.2026)
-    vec4 smk1;        // rgb - the room's light on the smoke
+    vec4 smk0;        // x - puffs, y - the smoke's strength, z - the blood mist's (09.12.2026), w - the shell casings (11.12.2026)
+    vec4 smk1;        // rgb - the room's light on the smoke and the casings
     vec4 smk[48];     // two a puff: (the room's point, age in seconds), (the shot's way: x and z of the room, kind, seed)
+    vec4 cas[144];    // 11.12.2026: THE SHELL CASINGS (gpu_vk_raster.cpp CSG_MAX 48, dc_casing.vert) - three a case: (its centre in the
+                      // room, opacity), (its axis from the head to the mouth, kind: 0 the handgun's brass, 1 the shotgun's shell),
+                      // (the floor's Y, its radius, its length, seed)
 } air;
 
 // 28.10.2026 (игрок, слот 49: «идешь вперед и прям видно как в глазах включаются эти дымка от света»): дымка - у всех мест

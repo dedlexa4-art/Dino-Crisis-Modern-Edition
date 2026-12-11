@@ -1673,6 +1673,19 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "现代模式下，子弹打进生物的位置会喷出暗红色的血雾，悬停后慢慢沉降；霰弹枪和手榴弹的更浓。0%：关闭",
       "In Moderno, dove un proiettile entra in una creatura esplode una nebbia rosso scuro che resta sospesa e si posa; più densa con il fucile a pompa e le granate. 0%: disattivato",
       "في النمط الحديث، حيث تدخل الطلقة في مخلوق ينبثق رذاذ أحمر داكن يعلق في الهواء ثم يهبط؛ أكثف مع بندقية الصيد والقنابل. 0%: إيقاف" },
+    /* 11.12.2026: GRAPHICS > Experimental > Combat - the shell casings */
+    { "Shell Casings", "Гильзы", "Patronenhülsen", "Casquillos", "Douilles", "Cápsulas", "薬莢", "弹壳", "Bossoli",
+      "فوارغ الطلقات" },
+    { "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: half a minute at 100%. 0%: off",
+      "Стреляные гильзы вылетают из пистолета и дробовика вправо от Регины, отскакивают от пола и лежат на нём: полминуты при 100%. 0% - выкл.",
+      "Leere Hülsen fliegen aus Pistole und Schrotflinte nach rechts von Regina, springen vom Boden ab und bleiben liegen: bei 100% eine halbe Minute. 0%: aus",
+      "Los casquillos vacíos salen de la pistola y la escopeta hacia la derecha de Regina, rebotan en el suelo y se quedan allí: medio minuto al 100%. 0%: desactivado",
+      "Les douilles vides jaillissent du pistolet et du fusil à pompe vers la droite de Regina, rebondissent sur le sol et y restent : une demi-minute à 100%. 0% : désactivé",
+      "As cápsulas vazias saem da pistola e da espingarda para a direita de Regina, quicam no chão e ficam lá: meio minuto em 100%. 0%: desligado",
+      "ハンドガンとショットガンの空薬莢がレジーナの右側へ飛び出し、床で跳ねてそのまま残ります。100%で30秒。0%:オフ",
+      "手枪和霰弹枪的空弹壳会向蕾吉娜的右侧弹出，在地上弹跳后留在那里：100% 时停留半分钟。0%：关闭",
+      "I bossoli vuoti escono dalla pistola e dal fucile a pompa alla destra di Regina, rimbalzano sul pavimento e restano lì: mezzo minuto al 100%. 0%: disattivato",
+      "تتطاير فوارغ الطلقات من المسدس وبندقية الصيد إلى يمين ريجينا، وترتد عن الأرض ثم تبقى عليها: نصف دقيقة عند 100%. 0%: إيقاف" },
     /* 11.12.2026: GRAPHICS > Experimental > Combat - the live camera, the noise of her shots */
     { "Camera Shake", "Тряска камеры", "Kamerawackeln", "Sacudida de cámara", "Tremblement de caméra", "Tremor da câmera",
       "カメラの揺れ", "镜头震动", "Scossa della telecamera", "اهتزاز الكاميرا" },
@@ -2195,6 +2208,10 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "cam.shake",     1.0f,  0.f, 2.f, 1.0f },    /* the camera shakes on a blow, trembles with the game's motors, 0 - off (DC_CAM_SHAKE) */
     { "game.noise",    0.0f,  0.f, 1.f, 0.0f },    /* her shots draw one more raptor into the rooms with raptors (DC_NOISE wins) */
     { "noise.max",     0.5f,  0.f, 1.f, 0.5f },    /* the most the noise gives a visit (no menu row) */
+    /* 11.12.2026 (player: "let's do the casings") - GRAPHICS > Experimental > Combat */
+    { "gfx.casings",   0.0f,  0.f, 2.f, 0.0f },    /* the spent cases fly out and lie on the floor, 1 - half a minute, 0 - off (DC_CASINGS);
+                                                   * off by default: the game's own cases fly too (pt_renderer.c, the probe) */
+    { "casings.pump",  0.35f, 0.f, 1.f, 0.35f },   /* the shotgun's shell comes out with the pump, seconds after the shot (no menu row) */
     /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
     { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
     { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
@@ -2283,6 +2300,7 @@ MINE_ROW(mine_hudhealth, "hud.health")
 MINE_ROW(mine_crit, "game.crit")
 MINE_ROW(mine_shake, "cam.shake")                    /* 11.12.2026: the live camera, the noise of her shots */
 MINE_ROW(mine_noise, "game.noise")
+MINE_ROW(mine_casings, "gfx.casings")                /* 11.12.2026: the shell casings */
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -2400,6 +2418,10 @@ static const DcOpt s_mine[] = {
     { NULL, "Blood Mist",
       "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_bloodmist_get, mine_bloodmist_set, 100.0f, NULL },
+    /* 11.12.2026 (player: "let's do the casings"): gpu_vk_raster.cpp "THE SHELL CASINGS" (dcvk_casing_add, dc_casing.vert/.frag) */
+    { NULL, "Shell Casings",
+      "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: half a minute at 100%. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 2, 0.05f, 0.0f, NULL, mine_casings_get, mine_casings_set, 100.0f, NULL },
     /* 11.12.2026 (player: "add even more from the remakes"): main.cpp dc_shake_frame (the live camera), memory.c
      * dc_noise_shot (the noise of her shots: one more raptor by extra_raptor_tick) */
     { NULL, "Camera Shake",

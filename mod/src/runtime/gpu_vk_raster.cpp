@@ -877,7 +877,7 @@ static float s_shUboShadow[SH_UBO_FLOATS];
 static float* s_shUboGpu = nullptr;              /* с тенью (async или DC_SHUBO_CPU): отображённый блок UBO (s_shUboMap - тень s_shUboShadow) */
 /* 09.12.2026: the air block (the room mist and the gun smoke - AirUBO of the haze's set, air_fill): written into this copy while a
  * frame is recorded, into its mapped block when the frame is sent (cmdSubmitAsync), as the shadow block */
-#define FX_UBO_FLOATS 256
+#define FX_UBO_FLOATS 800                         /* 11.12.2026: 256 -> 800 - the shell casings after the puffs (CSG_AT, CSG_MAX) */
 static float s_fxUboShadow[FX_UBO_FLOATS];
 static float* s_fxUboGpu = nullptr;
 static unsigned char* s_fontCpu = nullptr;       /* с тенью: атлас шрифта в памяти процессора */
@@ -4801,12 +4801,13 @@ static unsigned              s_vZGen = 0;                    /* 29.10.2026: и �
  * red burst, most of it on along the round's way and a little back at her, that stops at once, hangs, sinks and melts within a
  * second; the shotgun's and the grenade's bigger (dcvk_blood_add). Its own strength (GRAPHICS > Experimental > Combat: Blood
  * Mist, gfx.bloodmist; DC_BLOODMIST wins), in smk0.z of the air block; with the Gun Smoke at 0 it still comes. */
-enum { AIR_HAZE = 1, AIR_MIST = 2, AIR_SMOKE = 4 };
+enum { AIR_HAZE = 1, AIR_MIST = 2, AIR_SMOKE = 4, AIR_CASINGS = 8 };   /* 11.12.2026: and the shell casings */
 #define SMOKE_MAX 24
 static_assert(20 + SMOKE_MAX * 8 <= FX_UBO_FLOATS, "the smoke's puffs must fit the air block");
 static VkBuffer       s_fxUbo = VK_NULL_HANDLE;
 static VkDeviceMemory s_fxUboMem = VK_NULL_HANDLE;
 static VkPipeline     s_mPipe = VK_NULL_HANDLE, s_sPipe = VK_NULL_HANDLE;   /* the mist's and the smoke's (null - not built) */
+static VkPipeline     s_csgPipe = VK_NULL_HANDLE;                           /* 11.12.2026: the shell casings' (null - not built) */
 static int   s_mistOk = 0, s_mistSky = 0;                   /* dcvk_mist_room: the floor is known; the open sky */
 static float s_mistFloor = 0.f, s_mistMoon[3] = { 0.75f, 0.85f, 1.f };
 struct SmokePuff { float p[3], dir[2]; int kind; double t0; unsigned seed; };
@@ -4876,10 +4877,186 @@ extern "C" void dcvk_blood_add(const float* p, const float* dir, int big) {
     if (++cnt <= 20)
         std::fprintf(stderr, "bloodmist: %s at %.0f,%.0f,%.0f (%d puffs)%c", big ? "big" : "small", p[0], p[1], p[2], n, 10);
 }
-/* pt_renderer.c dc_flash_frame: another room or a load - the old smoke goes */
-extern "C" void dcvk_smoke_clear(void) { std::lock_guard<std::mutex> lk(s_smkMx); s_smkN = 0; }
+/* ===== THE SHELL CASINGS (11.12.2026, player: "let's do the casings") ===============================================
+ * As in the remakes: a round of the handgun throws its spent brass out of the gun's port to her right, up and a little back; the
+ * shotgun its shell - a red hull on a brass head - with the pump, casings.pump seconds after the shot; a dart and a grenade leave
+ * none (pt_renderer.c fl_shot_now, with the game's flash). A case flies tumbling end over end, rings off the floor in a few hops
+ * that skitter it aside, slides a little turning and lies on its side - half a minute at 100%, then it fades (off by default: the
+ * game throws small cases of its own, and ours would fly beside them till those are hidden - pt_renderer.c «THE GAME'S OWN
+ * CASINGS - A PROBE»; GRAPHICS > Experimental > Combat: Shell Casings, gfx.casings 0..2; DC_CASINGS wins). Up to CSG_MAX, the
+ * oldest goes first; another room or a load clears them (dcvk_smoke_clear). The floor - under her feet at the shot. Their motion
+ * is worked out here in closed form at the spawn (the flight, the hops, the slide) and read at the frame's time - frames A and B
+ * alike, so they move smoothly between the ticks. Their clock stands while no frame of the world is drawn (the inventory, the
+ * map, a load): she comes back and they lie where they fell. Drawn by dc_casing.vert/.frag in the haze's addition pass (vol_run)
+ * before the mist, which veils them as the floor: each a small cylinder as the camera sees it, lit by the room's light, the
+ * game's lamps, the 'glows' lights, the flash and the moon, with a glint along it and a faint shadow under it; hidden behind the
+ * scene (zTex), never over the interface. Their data - the air block after the smoke's puffs (cas[]: three vec4 a case). */
+#define CSG_MAX 48
+#define CSG_AT  (20 + SMOKE_MAX * 8)                     /* where they start in the air block */
+static_assert(CSG_AT + CSG_MAX * 12 <= FX_UBO_FLOATS, "the casings must fit the air block");
+static const float CSG_G = 9810.f;                       /* gravity, units (mm) a second squared, along +Y (the room's Y points down) */
+static const float CSG_SLIDE = 0.16f;                    /* the slide after the hops slows e-fold in this many seconds */
+static const float CSG_FADE = 1.5f;                      /* the seconds it fades at the end of its time */
+struct Casing {
+    int kind;                                            /* 0 - the handgun's brass, 1 - the shotgun's shell */
+    double t0;                                           /* the casings' clock at its spawn (the shotgun's - at the pump, later) */
+    float floorY, r, len;                                /* the floor it falls to (Y of the room), its radius and length (units) */
+    int nh;                                              /* the flight and the hops: each from hs, its point hp and velocity hv */
+    float hs[6], hp[6][3], hv[6][3];
+    float ts, sp[3], sv[2];                              /* the slide: from ts at sp with the speed sv (x and z), slowing down */
+    float a0[3], k[3], w;                                /* the flight: its axis (head -> mouth) at the spawn turns about k at w */
+    float t1, h1[3], ph1, ph2, T2;                       /* from the first touch its axis turns upright-wise from ph1 to ph2 (flat) */
+    float yaw;                                           /* its turn about the vertical while it slides */
+    unsigned seed;
+};
+static Casing     s_csg[CSG_MAX];
+static int        s_csgN = 0;
+static unsigned   s_csgSerial = 0;
+static double     s_csgPause = 0.0, s_csgSeen = -1.0;    /* the time no frame of the world was drawn; the last one (vol_clock) */
+static std::mutex s_csgMx;                               /* the spawn - the emulation's thread, the frames - the present thread */
+static float csg_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_CASINGS", "gfx.casings", 0.0f, 0.f, 2.f); }
+static float csg_pump(void) { static float env = -2.f; return env_or_cfg(&env, "DC_CASINGS_PUMP", "casings.pump", 0.35f, 0.f, 1.f); }
+static float csg_life(void) { return 30.f * csg_amount(); }   /* the seconds a case lies: half a minute at 100% */
+/* pt_renderer.c: whether a shot leaves a case (asked before the flash is armed) */
+extern "C" int dcvk_casings_on(void) { return !dc_orig_nogfx() && csg_amount() > 0.f; }
+/* the casings' clock (s_csgMx held): vol_clock without the gaps between the frames of the world longer than a quarter of a second */
+static double csg_tick(void) {
+    const double now = vol_clock();
+    if (s_csgSeen >= 0.0 && now - s_csgSeen > 0.25) s_csgPause += now - s_csgSeen - 1.0 / 60.0;
+    s_csgSeen = now;
+    return now - s_csgPause;
+}
+static float csg_rnd(unsigned* s) { *s = *s * 1664525u + 1013904223u; return (float)(*s >> 8) * (1.f / 16777216.f); }
+static float csg_span(unsigned* s, float lo, float hi) { return lo + (hi - lo) * csg_rnd(s); }
+static float csg_norm(float* v) {
+    const float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l > 1e-6f) { v[0] /= l; v[1] /= l; v[2] /= l; }
+    return l;
+}
+/* v turned by the angle a about the unit axis k (Rodrigues) */
+static void csg_rot(const float* v, const float* k, float a, float* o) {
+    const float c = cosf(a), s = sinf(a), kd = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) * (1.f - c);
+    const float x = k[1] * v[2] - k[2] * v[1], y = k[2] * v[0] - k[0] * v[2], z = k[0] * v[1] - k[1] * v[0];
+    o[0] = v[0] * c + x * s + k[0] * kd; o[1] = v[1] * c + y * s + k[1] * kd; o[2] = v[2] * c + z * s + k[2] * kd;
+}
+/* where its centre is at the age t (seconds) */
+static void csg_pos(const Casing& c, float t, float* o) {
+    if (t >= c.ts) {
+        const float u = CSG_SLIDE * (1.f - expf(-(t - c.ts) / CSG_SLIDE));
+        o[0] = c.sp[0] + c.sv[0] * u; o[1] = c.sp[1]; o[2] = c.sp[2] + c.sv[1] * u;
+        return;
+    }
+    int i = c.nh - 1;
+    while (i > 0 && t < c.hs[i]) i--;
+    const float d = t - c.hs[i];
+    o[0] = c.hp[i][0] + c.hv[i][0] * d;
+    o[1] = c.hp[i][1] + c.hv[i][1] * d + 0.5f * CSG_G * d * d;
+    o[2] = c.hp[i][2] + c.hv[i][2] * d;
+}
+/* its axis (head -> mouth) at the age t: tumbling in the flight; from the first touch it turns in its upright plane and comes to lie
+ * flat as it stops, turning about the vertical while it slides */
+static void csg_axis(const Casing& c, float t, float* o) {
+    if (t < c.t1) { csg_rot(c.a0, c.k, c.w * t, o); return; }
+    const float x = fminf((t - c.t1) / c.T2, 1.f), e = 1.f - (1.f - x) * (1.f - x) * (1.f - x);
+    const float ph = c.ph1 + (c.ph2 - c.ph1) * e;
+    const float ps = t > c.ts ? c.yaw * (1.f - expf(-(t - c.ts) / CSG_SLIDE)) : 0.f;
+    const float cp = cosf(ps), sp = sinf(ps), hx = c.h1[0] * cp - c.h1[2] * sp, hz = c.h1[0] * sp + c.h1[2] * cp;
+    o[0] = cosf(ph) * hx; o[1] = sinf(ph); o[2] = cosf(ph) * hz;
+}
+/* pt_renderer.c fl_shot_now: a spent case from the gun in her hand. kind: 0 - the handgun's brass (at once), 1 - the shotgun's shell
+ * (with the pump); hand - her right hand (the room), fwd - her heading (x and z), floorY - the floor under her feet (her Y) */
+extern "C" void dcvk_casing_add(int kind, const float* hand, const float* fwd, float floorY) {
+    if (!hand || !fwd || kind < 0 || kind > 1 || !dcvk_casings_on()) return;
+    float f[3] = { fwd[0], 0.f, fwd[2] };
+    if (csg_norm(f) < 1e-3f) return;
+    const float rt[3] = { f[2], 0.f, -f[0] };                       /* her right: the room's Y points down - down x forward */
+    const float fy0 = floorY;
+    if (floorY - hand[1] < 300.f || floorY - hand[1] > 2600.f) floorY = hand[1] + 1250.f;   /* not sane - she aims chest-high */
+    const int sg = kind == 1;
+    Casing c{};
+    c.kind = kind; c.floorY = floorY;
+    c.r = sg ? 10.5f : 6.f; c.len = sg ? 68.f : 24.f;               /* a 12-gauge shell; a 9 mm case a quarter larger, to be seen */
+    unsigned sd;
+    { std::lock_guard<std::mutex> lk(s_csgMx); sd = (++s_csgSerial) * 2654435761u ^ (unsigned)(vol_clock() * 977.0); }
+    c.seed = sd;
+    /* out of the port - ahead of her hand, over it, to her right; it leaves to her right, up and a little back */
+    const float fo = sg ? 150.f : 80.f, ro = sg ? 30.f : 12.f, uo = sg ? 25.f : 45.f;
+    float p[3] = { hand[0] + f[0] * fo + rt[0] * ro, hand[1] - uo, hand[2] + f[2] * fo + rt[2] * ro };
+    const float vr = sg ? csg_span(&sd, 900.f, 1400.f) : csg_span(&sd, 1200.f, 1900.f);
+    const float vu = sg ? csg_span(&sd, 500.f, 1000.f) : csg_span(&sd, 1100.f, 1700.f);
+    const float vf = sg ? csg_span(&sd, -250.f, 150.f) : csg_span(&sd, -400.f, 100.f);
+    float v[3] = { rt[0] * vr + f[0] * vf, -vu, rt[2] * vr + f[2] * vf };
+    /* it tumbles end over end, about an axis across its flight */
+    c.a0[0] = f[0] + rt[0] * csg_span(&sd, -0.2f, 0.2f); c.a0[1] = csg_span(&sd, -0.25f, 0.25f);
+    c.a0[2] = f[2] + rt[2] * csg_span(&sd, -0.2f, 0.2f);
+    csg_norm(c.a0);
+    float vd[3] = { v[0], v[1], v[2] };
+    csg_norm(vd);
+    c.k[0] = c.a0[1] * vd[2] - c.a0[2] * vd[1] + csg_span(&sd, -0.3f, 0.3f);
+    c.k[1] = c.a0[2] * vd[0] - c.a0[0] * vd[2] + csg_span(&sd, -0.3f, 0.3f);
+    c.k[2] = c.a0[0] * vd[1] - c.a0[1] * vd[0] + csg_span(&sd, -0.3f, 0.3f);
+    if (csg_norm(c.k) < 1e-3f) { c.k[0] = 0.f; c.k[1] = 1.f; c.k[2] = 0.f; }
+    c.w = (sg ? csg_span(&sd, 14.f, 24.f) : csg_span(&sd, 28.f, 45.f)) * (csg_rnd(&sd) < 0.5f ? -1.f : 1.f);
+    /* the flight and the hops: it rings off the floor, loses most of its speed and turns aside, till a hop is too low */
+    const float yc = floorY - c.r;                                  /* its centre when it lies on its side */
+    if (p[1] > yc - 1.f) p[1] = yc - 1.f;
+    const float e0 = sg ? 0.16f : 0.26f;                            /* the brass rings off a hand's breadth, the shell hardly */
+    float t = 0.f;
+    for (;;) {
+        const int i = c.nh++;
+        c.hs[i] = t;
+        for (int j = 0; j < 3; j++) { c.hp[i][j] = p[j]; c.hv[i][j] = v[j]; }
+        const float tf = (-v[1] + sqrtf(v[1] * v[1] + 2.f * CSG_G * (yc - p[1]))) / CSG_G;   /* down to the floor */
+        t += tf;
+        p[0] += v[0] * tf; p[2] += v[2] * tf; p[1] = yc;
+        const float vy = v[1] + CSG_G * tf;                         /* its speed down at the touch */
+        if (i == 0) c.t1 = t;
+        const float up = vy * csg_span(&sd, e0 * 0.8f, e0 * 1.2f);
+        const float b = csg_span(&sd, -0.7f, 0.7f), m = csg_span(&sd, 0.45f, 0.7f), cb = cosf(b), sb = sinf(b);
+        const float hx = (v[0] * cb - v[2] * sb) * m, hz = (v[0] * sb + v[2] * cb) * m;
+        v[0] = hx; v[1] = -up; v[2] = hz;
+        if (up < 180.f || c.nh >= (sg ? 3 : 4)) break;
+    }
+    c.ts = t;
+    for (int j = 0; j < 3; j++) c.sp[j] = p[j];
+    c.sv[0] = v[0]; c.sv[1] = v[2];
+    /* its axis at the first touch; from there it comes to lie flat - in its upright plane, to a flat way past a turn */
+    float a1[3];
+    csg_rot(c.a0, c.k, c.w * c.t1, a1);
+    const float hl = sqrtf(a1[0] * a1[0] + a1[2] * a1[2]);
+    if (hl > 1e-3f) { c.h1[0] = a1[0] / hl; c.h1[1] = 0.f; c.h1[2] = a1[2] / hl; }
+    else            { c.h1[0] = rt[0]; c.h1[1] = 0.f; c.h1[2] = rt[2]; }
+    c.ph1 = atan2f(a1[1], hl);
+    const float half = 3.14159265f;
+    const float turn = csg_span(&sd, 0.5f, 1.2f) + ((!sg && csg_rnd(&sd) < 0.5f) ? half : 0.f);   /* the brass flips over once more now and then */
+    c.ph2 = csg_rnd(&sd) < 0.5f ? ceilf((c.ph1 + turn) / half) * half : floorf((c.ph1 - turn) / half) * half;
+    c.T2 = fmaxf(c.ts - c.t1 + 0.12f, 0.3f);
+    c.yaw = csg_span(&sd, -1.2f, 1.2f) * (sg ? 0.6f : 1.f);
+    int n;
+    {
+        std::lock_guard<std::mutex> lk(s_csgMx);
+        c.t0 = csg_tick() + (sg ? (double)csg_pump() : 0.0);
+        int at = 0;
+        if (s_csgN < CSG_MAX) at = s_csgN++;
+        else for (int i = 1; i < CSG_MAX; i++) if (s_csg[i].t0 < s_csg[at].t0) at = i;
+        s_csg[at] = c;
+        n = s_csgN;
+    }
+    static long cnt = 0;
+    if (++cnt <= 20) {
+        const float dx = c.sp[0] + c.sv[0] * CSG_SLIDE - hand[0], dz = c.sp[2] + c.sv[1] * CSG_SLIDE - hand[2];
+        std::fprintf(stderr, "casings: %s from %.0f,%.0f,%.0f%s - on the floor (y %.0f%s) in %.2f s, %d hop(s), lies %.0f away (%d cases)%c",
+                     sg ? "shotgun shell" : "handgun case", hand[0], hand[1], hand[2], sg ? " with the pump" : "", floorY,
+                     floorY != fy0 ? ", hers was not sane" : "", c.t1, c.nh - 1, sqrtf(dx * dx + dz * dz), n, 10);
+    }
+}
+/* pt_renderer.c dc_flash_frame: another room or a load - the old smoke goes; 11.12.2026: and the casings */
+extern "C" void dcvk_smoke_clear(void) {
+    { std::lock_guard<std::mutex> lk(s_smkMx); s_smkN = 0; }
+    { std::lock_guard<std::mutex> lk(s_csgMx); s_csgN = 0; }
+}
 /* what of the air this frame has: the haze (its switch), the mist (its strength and the room's floor known), the smoke (a puff still
- * alive; the ones gone are dropped) */
+ * alive; the ones gone are dropped); 11.12.2026: the shell casings (one still lying) */
 static int air_wanted(void) {
     int a = s_pp[PP_VL_ON] > 0.5f ? AIR_HAZE : 0;
     if (s_mistOk && mist_amount() > 0.f) a |= AIR_MIST;
@@ -4892,12 +5069,22 @@ static int air_wanted(void) {
         s_smkN = n;
         if (n > 0) a |= AIR_SMOKE;
     }
+    {                                                       /* 11.12.2026: the casings - their clock goes on with the frames */
+        std::lock_guard<std::mutex> lk(s_csgMx);
+        const double now = csg_tick(), life = (double)csg_life();
+        int n = 0;
+        for (int i = 0; i < s_csgN; i++)
+            if (now - s_csg[i].t0 < life) s_csg[n++] = s_csg[i];
+        s_csgN = n;
+        if (n > 0) a |= AIR_CASINGS;
+    }
     return a;
 }
 /* the air block of this frame (vol_run, before the haze: it reads the mist), as dc_vol_common.glsl AirUBO has it: the mist by the
  * room - indoors barely there, under the sky a low ground mist - and the puffs still alive with their age now (the frames between
- * the ticks see them move on). The light of the room - its depth haze's colour (SH_UBO_ATM, cs_build). Returns the puffs */
-static int air_fill(int air) {
+ * the ticks see them move on). The light of the room - its depth haze's colour (SH_UBO_ATM, cs_build). Returns the puffs;
+ * 11.12.2026: ncsg - the shell casings (each where it is now) */
+static int air_fill(int air, int* ncsg) {
     float* F = s_fxUboShadow;
     for (int i = 0; i < 20; i++) F[i] = 0.f;
     F[5] = 900.f;                                               /* H: never 0 (dc_vol.frag divides by it) */
@@ -4930,8 +5117,29 @@ static int air_fill(int air) {
             n++;
         }
         F[12] = (float)n; F[13] = smoke_amount(); F[14] = blood_amount();
-        for (int i = 0; i < 3; i++) { const float a = amb[i] * 2.4f; F[16 + i] = a > 0.5f ? 0.5f : a; }
     }
+    if (air & (AIR_SMOKE | AIR_CASINGS))                        /* the room's light on the smoke and the casings */
+        for (int i = 0; i < 3; i++) { const float a = amb[i] * 2.4f; F[16 + i] = a > 0.5f ? 0.5f : a; }
+    int nc = 0;
+    if (air & AIR_CASINGS) {                                    /* 11.12.2026: the casings - where each is now, its axis */
+        std::lock_guard<std::mutex> lk(s_csgMx);
+        const double now = csg_tick();
+        const float life = csg_life();
+        for (int i = 0; i < s_csgN && nc < CSG_MAX; i++) {
+            const Casing& c = s_csg[i];
+            const float age = (float)(now - c.t0);
+            if (age < 0.f || age >= life) continue;             /* the pump has not thrown it yet; or its time is out */
+            float* q = F + CSG_AT + nc * 12;
+            csg_pos(c, age, q);
+            q[3] = fminf((life - age) / CSG_FADE, 1.f);
+            csg_axis(c, age, q + 4);
+            q[7] = (float)c.kind;
+            q[8] = c.floorY; q[9] = c.r; q[10] = c.len; q[11] = (float)(c.seed % 1021u) / 1020.f;
+            nc++;
+        }
+    }
+    F[15] = (float)nc;
+    *ncsg = nc;
     return n;
 }
 
@@ -5041,13 +5249,16 @@ static int volObjects(void) {
                        sfs = ok ? loadSpv("dc_smoke.frag.spv") : VK_NULL_HANDLE;
         if (!(mfs && v_mkPipe(pvs, mfs, 2, s_rpComp, &s_mPipe))) s_mPipe = VK_NULL_HANDLE;
         if (!(svs && sfs && v_mkPipe(svs, sfs, 3, s_rpComp, &s_sPipe))) s_sPipe = VK_NULL_HANDLE;
-        VkShaderModule mods[8] = { pvs, vfs, cfs, dvs, dfs, mfs, svs, sfs };
-        for (int i = 0; i < 8; i++) if (mods[i]) vkDestroyShaderModule(C->device, mods[i], nullptr);
+        /* 11.12.2026: the shell casings - premultiplied over, as the smoke */
+        VkShaderModule kvs = ok ? loadSpv("dc_casing.vert.spv") : VK_NULL_HANDLE, kfs = ok ? loadSpv("dc_casing.frag.spv") : VK_NULL_HANDLE;
+        if (!(kvs && kfs && v_mkPipe(kvs, kfs, 3, s_rpComp, &s_csgPipe))) s_csgPipe = VK_NULL_HANDLE;
+        VkShaderModule mods[10] = { pvs, vfs, cfs, dvs, dfs, mfs, svs, sfs, kvs, kfs };
+        for (int i = 0; i < 10; i++) if (mods[i]) vkDestroyShaderModule(C->device, mods[i], nullptr);
         if (!ok) { std::fprintf(stderr, "vol: no shaders\\dc_vol*.spv / dc_dust.*.spv or the pipeline failed to build - no volumetric light%c", 10); return 0; }
         s_vOk = 1;
         rlog("[VKR] vol (volumetric lamps + dust) ready\n");
-        std::fprintf(stderr, "vol: room mist %s, gun smoke %s%c", s_mPipe ? "ready" : "NOT built (dc_mist.frag.spv)",
-                     s_sPipe ? "ready" : "NOT built (dc_smoke.*.spv)", 10);
+        std::fprintf(stderr, "vol: room mist %s, gun smoke %s, shell casings %s%c", s_mPipe ? "ready" : "NOT built (dc_mist.frag.spv)",
+                     s_sPipe ? "ready" : "NOT built (dc_smoke.*.spv)", s_csgPipe ? "ready" : "NOT built (dc_casing.*.spv)", 10);
     }
     return 1;
 }
@@ -5103,7 +5314,8 @@ static int volEnsure(void) {
 static void vol_run(int w, int h, const float* view, const float* wp, const float* warp16, int air) {
     const float tsec = (float)fmod(vol_clock(), 3600.0);
     const int haze = (air & AIR_HAZE) != 0;
-    const int nsm = air_fill(air);                    /* 09.12.2026: the mist and the smoke - before the haze (it reads the mist) */
+    int ncsg = 0;
+    const int nsm = air_fill(air, &ncsg);             /* 09.12.2026: the mist and the smoke - before the haze (it reads the mist) */
     const float wq[4] = { warp16 ? warp16[0] : 0.f, warp16 ? warp16[1] : 0.f, warp16 ? warp16[2] : 0.f, warp16 ? warp16[3] : 1.f };
     const float wt[4] = { warp16 ? warp16[4] : 0.f, warp16 ? warp16[5] : 0.f, warp16 ? warp16[6] : 0.f, warp16 ? warp16[7] : 0.f };
     const float pcs[32] = { view[0], view[1], view[2], view[3], wp[0], wp[1], wp[2], wp[3],
@@ -5137,6 +5349,10 @@ static void vol_run(int w, int h, const float* view, const float* wp, const floa
     vkCmdPipelineBarrier(s_cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &c);
     begin(s_rpComp, s_fbComp, w, h);                                /* 2: сложение с кадром */
+    if (ncsg > 0 && s_csgPipe) {                                    /* 11.12.2026: the casings first - the mist veils them as the floor */
+        vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_csgPipe);
+        vkCmdDraw(s_cmd, (uint32_t)ncsg * 12u, 1, 0, 0);            /* two quads a case: all the shadows, then the cases */
+    }
     if ((air & AIR_MIST) && s_mPipe) {                              /* 09.12.2026: the mist first - the haze, the dust, the smoke over it */
         vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_mPipe);
         vkCmdDraw(s_cmd, 3, 1, 0, 0);
@@ -5157,9 +5373,9 @@ static void vol_run(int w, int h, const float* view, const float* wp, const floa
       if (dbg < 0) { const char* e = getenv("DC_VOL_LOG"); dbg = (e && *e == '1') ? 1 : 0; }
       if (dbg && (++k % 120) == 1 && s_shUboMap)
           std::fprintf(stderr, "vol: frame %s, game lamps %.0f (matrices %s), 'glows' lights %.0f, dust motes %d, t %.1f s; haze %s, mist %s"
-                               " (floor %.0f, %s), smoke puffs %d%c",
+                               " (floor %.0f, %s), smoke puffs %d, casings %d%c",
                        warp16 ? "B" : "A", s_shUboMap[256], s_shUboMap[259] > 0.5f ? "yes" : "no", s_shUboMap[285], haze ? nd : 0, tsec,
-                       haze ? "on" : "off", (air & AIR_MIST) ? "on" : "off", s_mistFloor, s_mistSky ? "open sky" : "indoors", nsm, 10); }
+                       haze ? "on" : "off", (air & AIR_MIST) ? "on" : "off", s_mistFloor, s_mistSky ? "open sky" : "indoors", nsm, ncsg, 10); }
 }
 
 /* ===== СВЕТ ОТ СВЕТЯЩИХСЯ ТЕКСТУР (25.09.2026 поздно) ===============================================================

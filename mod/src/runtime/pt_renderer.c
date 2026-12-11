@@ -12831,6 +12831,7 @@ void dc_ammo_write_note(uint32_t phys, int oldv, int newv) {
         { extern void dc_noise_shot(float w);    /* 11.12.2026: the noise of her shots (memory.c) - the raptors hear it */
           dc_noise_shot(phys == dc_ammo_addr(0x30) ? 3.0f : phys == dc_ammo_addr(0x10) ? (s_dart_shot_vb ? 0.5f : 2.0f) : 1.0f); }
         { extern void dc_focus_note_shot(void); dc_focus_note_shot(); }  /* reticle opens up */
+        { extern void dc_casings_probe_shot(void); dc_casings_probe_shot(); }   /* 11.12.2026: the game's own casings - a probe */
         { extern void dc_flash_shot(uint32_t cell); dc_flash_shot(phys); }   /* 25.09: вспышка выстрела как свет */
     }
 }
@@ -13056,6 +13057,7 @@ static uint32_t s_gl_same[4]; static int s_gl_nsame = 0; static uint64_t s_gl_sa
 static int s_gl_en = -1;
 static int dc_grenade_enabled(void) { if (s_gl_en < 0) { const char *e = getenv("DC_GRENADE"); s_gl_en = (e && *e == '0') ? 0 : 1; } return s_gl_en; }
 void dc_grenade_note_alloc(uint32_t entry, uint32_t ra) {
+    { extern void dc_casings_probe_alloc(uint32_t entry, uint32_t ra); dc_casings_probe_alloc(entry, ra); }   /* 11.12.2026 */
     { extern int dc_bloodprobe_on(void); extern uint64_t s_frame_count;     /* 27.10.2026: кто берёт записи эффектов после выстрела */
       static long n = 0; const uint32_t ep = entry & 0x1FFFFFu;
       if (entry && dc_bloodprobe_on() && s_gl.frame && s_frame_count - s_gl.frame < 300 && ++n <= 300)
@@ -17344,6 +17346,9 @@ static struct { int on, kind; double t0; float p[3], mul, radk; } s_fl;
 extern void dcvk_smoke_add(int kind, const float *p, const float *dir);
 extern int  dcvk_smoke_on(void);
 extern void dcvk_smoke_clear(void);
+/* 11.12.2026: THE SHELL CASINGS (gpu_vk_raster.cpp «THE SHELL CASINGS»): the spent case of a round - the handgun's, the shotgun's */
+extern void dcvk_casing_add(int kind, const float *hand, const float *fwd, float floorY);
+extern int  dcvk_casings_on(void);
 static float s_fl_view[3];
 static int   s_fl_view_ok = 0;
 static double fl_now_ms(void) {
@@ -17361,12 +17366,159 @@ static float fl_par(const char *key, int *idx) {
 static int fl_dbg(void) { static int d = -1; if (d < 0) { const char *e = getenv("DC_FLASH_DBG"); d = (e && *e == '1') ? 1 : 0; } return d; }
 static int s_fi_on = -2, s_fi_sstr = -2, s_fi_srad = -2, s_fi_sms = -2, s_fi_bstr = -2, s_fi_brad = -2, s_fi_bms = -2, s_fi_wrap = -2,
            s_fi_sync = -2;
+/* 11.12.2026: THE GAME'S OWN CASINGS - A PROBE (player: "let's do the casings"). The game throws spent cases of its own: its weapon
+ * takes entries of the effects pool for the flash and the cases (memory.c dc_trex_blood, dirty_ram_interp.c: "the effect pool got
+ * only the muzzle flash and the cases") and draws them from its effects page 896,256. Our cases (gpu_vk_raster.cpp «THE SHELL
+ * CASINGS») would fly beside them - so Shell Casings are off by default till the game's own are known well enough to be hidden.
+ * This probe tells them. For the first three shots of the handgun and of the shotgun (no darts) of a session, 4 s each (the next
+ * shot cuts it short): the entries the pool gives in the shot's frame and in the 1.5 s after it (who takes each; then at 0, 0.15,
+ * 0.4, 1 and 2.5 s its class +39, +47, state +60, +107 and place +32/+34/+36; the bytes of each new class as it is taken and a
+ * second later) and the pieces of the effects page drawn in the window (UV and size; new after the shot or drawn before it; when
+ * seen; how many a frame at first and at the end). The lines "casings probe:" of the log; DC_CASINGS_PROBE=0 - silent. */
+enum { CSGP_ENT = 6, CSGP_KEY = 24, CSGP_SHOTS = 3, CSGP_NAGE = 5, CSGP_RING = 8, CSGP_CLS = 16 };
+static const double CSGP_WIN = 4000.0, CSGP_TAKE = 1500.0;                  /* the window and the part of it the entries come in, ms */
+static const double CSGP_AGE[CSGP_NAGE] = { 0.0, 150.0, 400.0, 1000.0, 2500.0 };   /* the looks at an entry, ms after it was taken */
+typedef struct { uint32_t a, ra; double t; uint64_t f; } CsgpTake;
+typedef struct { uint32_t a, ra; double t; int next, cls0; int16_t p0[3]; } CsgpEnt;
+typedef struct { uint32_t key; int semi, isnew, back, cur, pf0, pf1, f0; long n; double run0, seen0, last; } CsgpKey;
+static struct {
+    int on, gun, shot, frames, ne, nk, lost, epoch;
+    double t0;                                       /* the shot (fl_now_ms) */
+    CsgpEnt e[CSGP_ENT];
+    CsgpKey k[CSGP_KEY];
+} s_csgp;
+static CsgpTake s_csgp_ring[CSGP_RING];             /* the last entries given - the shot's frame may take them before its round */
+static unsigned s_csgp_rn = 0;
+static int s_csgp_shots[2] = { 0, 0 }, s_csgp_ncls = 0;
+static struct { int cls, at0, at1; } s_csgp_cls[CSGP_CLS];   /* the classes whose bytes were shown */
+static int csgp_en(void) { static int e = -1; if (e < 0) { const char *s = getenv("DC_CASINGS_PROBE"); e = (s && *s == '0') ? 0 : 1; } return e; }
+static const char *csgp_gun(void) { return s_csgp.gun ? "shotgun" : "handgun"; }
+static void csgp_add(uint32_t a, uint32_t ra, double t) {
+    for (int i = 0; i < s_csgp.ne; i++) if (s_csgp.e[i].a == a) return;
+    if (s_csgp.ne >= CSGP_ENT) return;
+    CsgpEnt *e = &s_csgp.e[s_csgp.ne++];
+    memset(e, 0, sizeof *e);
+    e->a = a; e->ra = ra; e->t = t;
+    fprintf(stderr, "casings probe: %s shot %d - the effects pool gives entry %05X to %08X at %+.0f ms%c",
+            csgp_gun(), s_csgp.shot, (unsigned)a, (unsigned)ra, t - s_csgp.t0, 10);
+}
+static void csgp_dump(const uint8_t *r, uint32_t a, int cls, int late, double age) {
+    int i = 0;
+    for (; i < s_csgp_ncls; i++) if (s_csgp_cls[i].cls == cls) break;
+    if (i == s_csgp_ncls) {
+        if (s_csgp_ncls >= CSGP_CLS) return;
+        s_csgp_ncls++; s_csgp_cls[i].cls = cls; s_csgp_cls[i].at0 = 0; s_csgp_cls[i].at1 = 0;
+    }
+    int *done = late ? &s_csgp_cls[i].at1 : &s_csgp_cls[i].at0;
+    if (*done) return;
+    *done = 1;
+    char hex[124 * 3 + 1];
+    int o = 0;
+    for (int j = 0; j < 124; j++) o += snprintf(hex + o, sizeof hex - (size_t)o, j ? " %02X" : "%02X", (unsigned)r[a + (uint32_t)j]);
+    fprintf(stderr, "casings probe: entry %05X, class %d - its 124 bytes %.0f ms after it was taken: %s%c", (unsigned)a, cls, age, hex, 10);
+}
+static void csgp_sample(CsgpEnt *e, int first, int late, double now) {
+    const uint8_t *r = memory_get_ram_ptr(); if (!r) return;
+    const uint32_t a = e->a;
+    const int16_t x = (int16_t)(r[a + 32] | (r[a + 33] << 8)), y = (int16_t)(r[a + 34] | (r[a + 35] << 8)),
+                  z = (int16_t)(r[a + 36] | (r[a + 37] << 8));
+    const int cls = r[a + 39];
+    if (first) { e->p0[0] = x; e->p0[1] = y; e->p0[2] = z; e->cls0 = cls; }
+    fprintf(stderr, "casings probe: %s shot %d - entry %05X at %+.0f ms (%.0f ms after it was taken): class %d, +47 %d, state %d, "
+            "+107 %d, at %d,%d,%d (moved %d,%d,%d)%c", csgp_gun(), s_csgp.shot, (unsigned)a, now - s_csgp.t0, now - e->t, cls,
+            r[a + 47], r[a + 60], r[a + 107], x, y, z, x - e->p0[0], y - e->p0[1], z - e->p0[2], 10);
+    if (first || (late && cls == e->cls0)) csgp_dump(r, a, cls, !first, now - e->t);   /* as it is taken; a second later, if still it */
+}
+static void csgp_close(const char *why) {
+    if (!s_csgp.on) return;
+    s_csgp.on = 0;
+    int same = 0;
+    for (int i = 0; i < s_csgp.nk; i++) {
+        const CsgpKey *k = &s_csgp.k[i];
+        if (!k->isnew && !k->back && k->pf0 == k->pf1) { same++; continue; }
+        fprintf(stderr, "casings probe: %s shot %d - effects page uv %u,%u %ux%u%s: %s%s, seen %+.0f..%+.0f ms, drawn %ld times, "
+                "%d a frame at first and %d at the end%c", csgp_gun(), s_csgp.shot, (unsigned)(k->key & 255u),
+                (unsigned)((k->key >> 8) & 255u), (unsigned)((k->key >> 16) & 255u), (unsigned)(k->key >> 24), k->semi ? " (semi)" : "",
+                k->isnew ? "new after the shot" : "drawn before the shot", k->back ? ", gone and back" : "",
+                k->seen0 - s_csgp.t0, k->last - s_csgp.t0, k->n, k->pf0, k->pf1, 10);
+    }
+    fprintf(stderr, "casings probe: %s shot %d - done (%s) at %+.0f ms, %d frames: %d entries followed, %d more pieces of the page "
+            "drawn as before%s%c", csgp_gun(), s_csgp.shot, why, fl_now_ms() - s_csgp.t0, s_csgp.frames, s_csgp.ne, same,
+            s_csgp.lost ? ", some pieces not followed (too many)" : "", 10);
+}
+/* dc_ammo_write_note: a round written off - a shot */
+void dc_casings_probe_shot(void) {
+    if (!csgp_en()) return;
+    extern int dc_her_weapon_class(void);
+    extern uint64_t s_frame_count;
+    const int wc = dc_her_weapon_class();
+    const int gun = wc == 0x20 ? 0 : (wc == 0x10 && !dc_dart_loaded()) ? 1 : -1;
+    if (s_csgp.on) csgp_close("the next shot came");
+    if (gun < 0 || s_csgp_shots[gun] >= CSGP_SHOTS) return;
+    memset(&s_csgp, 0, sizeof s_csgp);
+    s_csgp.on = 1; s_csgp.gun = gun; s_csgp.shot = ++s_csgp_shots[gun];
+    s_csgp.t0 = fl_now_ms(); s_csgp.epoch = dc_light_epoch();
+    fprintf(stderr, "casings probe: %s shot %d - watching the game's effects pool and effects page for 4 s (single shots, please: "
+            "the next one cuts this short)%c", csgp_gun(), s_csgp.shot, 10);
+    for (int j = 0; j < CSGP_RING; j++) {                 /* taken in this frame before its round was written off - oldest first */
+        const CsgpTake *q = &s_csgp_ring[(s_csgp_rn + (unsigned)j) % CSGP_RING];
+        if (q->a && q->f == s_frame_count && s_csgp.t0 - q->t < 100.0) csgp_add(q->a, q->ra, q->t);
+    }
+}
+/* dc_grenade_note_alloc: the effects pool gave an entry (func_8005FFF8 returns it; ra - who asked) */
+void dc_casings_probe_alloc(uint32_t entry, uint32_t ra) {
+    if (!entry || !csgp_en()) return;
+    const uint32_t a = entry & 0x1FFFFFu;
+    if (a + 124u > 0x200000u) return;
+    extern uint64_t s_frame_count;
+    const double now = fl_now_ms();
+    CsgpTake *q = &s_csgp_ring[s_csgp_rn++ % CSGP_RING];
+    q->a = a; q->ra = ra; q->t = now; q->f = s_frame_count;
+    if (s_csgp.on && now - s_csgp.t0 <= CSGP_TAKE) csgp_add(a, ra, now);
+}
+/* dc_flash_sprite_note: a piece of the effects page drawn (key - its UV and size; run0 - since when it is drawn without a break) */
+static void csgp_fx(uint32_t key, int semi, double run0, double now) {
+    if (!s_csgp.on) return;                                           /* csgp_frame ends the window: its last frame counts too */
+    int i = 0;
+    for (; i < s_csgp.nk; i++) if (s_csgp.k[i].key == key) break;
+    if (i == s_csgp.nk) {
+        if (s_csgp.nk >= CSGP_KEY) { s_csgp.lost++; return; }
+        s_csgp.nk++;
+        memset(&s_csgp.k[i], 0, sizeof s_csgp.k[i]);
+        s_csgp.k[i].key = key; s_csgp.k[i].isnew = run0 >= s_csgp.t0 - 1.0; s_csgp.k[i].run0 = run0; s_csgp.k[i].seen0 = now;
+    }
+    CsgpKey *k = &s_csgp.k[i];
+    if (run0 > k->run0 + 0.5) { k->back = 1; k->run0 = run0; }   /* it was not drawn for a while and is drawn again */
+    if (semi) k->semi = 1;
+    k->last = now; k->n++; k->cur++;
+}
+/* dc_flash_frame, each frame of the world (A): the looks at the entries, the pieces drawn a frame, the end of the window */
+static void csgp_frame(void) {
+    if (!s_csgp.on) return;
+    if (dc_light_epoch() != s_csgp.epoch) { csgp_close("another room or a load"); return; }
+    const double now = fl_now_ms();
+    s_csgp.frames++;
+    for (int i = 0; i < s_csgp.nk; i++) {
+        CsgpKey *k = &s_csgp.k[i];
+        if (!k->f0) { k->pf0 = k->cur; k->f0 = 1; }
+        k->pf1 = k->cur; k->cur = 0;
+    }
+    for (int i = 0; i < s_csgp.ne; i++) {
+        CsgpEnt *e = &s_csgp.e[i];
+        const double age = now - e->t;
+        if (e->next >= CSGP_NAGE || age < CSGP_AGE[e->next]) continue;
+        const int prev = e->next;
+        while (e->next < CSGP_NAGE && age >= CSGP_AGE[e->next]) e->next++;
+        csgp_sample(e, prev == 0, prev <= 3 && e->next > 3, now);
+    }
+    if (now - s_csgp.t0 >= CSGP_WIN) csgp_close("its 4 s are over");
+}
 /* выстрел взведён: ждём спрайт вспышки игры (fl_sync), см. dc_flash_sprite_note */
 static struct { int on, kind; uint32_t cell; double t0; float p[3]; } s_fl_arm;   /* kind 0 выстрел, 1 взрыв (точка p) */
 /* 09.12.2026: fl_light_on - the flash's own light (F8 "Flashes": fl_on); dc_flash_on - the shot's and the blast's hooks are wanted:
  * for that light or for the gun smoke (gpu_vk_raster.cpp dcvk_smoke_on) - the smoke goes without the flash too */
 static int fl_light_on(void) { return fl_par("fl_on", &s_fi_on) > 0.5f; }
-int dc_flash_on(void) { return fl_light_on() || dcvk_smoke_on(); }
+int dc_flash_on(void) { return fl_light_on() || dcvk_smoke_on() || dcvk_casings_on(); }   /* 11.12.2026: or for the casings */
 
 /* огибающая 0..1: выстрел — ровная вершина четверть времени и быстрый спад; взрыв — короткий подъём, долгий спад и мерцание */
 static float fl_level(int kind, double t) {
@@ -17413,6 +17565,11 @@ static void fl_shot_now(uint32_t cell) {
         const int sk = radk > 2.f ? 2 : mul > 1.3f ? 1 : mul < 0.5f ? 4 : 0;
         const float dir[3] = { sinf(h), 0.f, cosf(h) };
         dcvk_smoke_add(sk, p, dir);
+        /* 11.12.2026: and the spent case out of the gun in her hand (back from the muzzle), to the floor under her feet */
+        if (sk == 0 || sk == 1) {
+            const float hand[3] = { p[0] - dir[0] * fwd, p[1], p[2] - dir[2] * fwd };
+            dcvk_casing_add(sk, hand, dir, ry);
+        }
     }
 }
 /* 09.12.2026: a grenade's blast at p of the room - the flash and the cloud of smoke */
@@ -17459,6 +17616,7 @@ void dc_flash_sprite_note(int tp, int u, int v, int w, int h, int semi) {
         if (now - k_[i].last > 100.0) k_[i].first = now;   /* перерыв — снова «новый» */
         k_[i].last = now;
     }
+    csgp_fx(key, semi, k_[i].first, now);                  /* 11.12.2026: the game's own casings - the probe */
     if (!s_fl_arm.on) return;
     const double t = now - s_fl_arm.t0;
     if (t > 400.0) {
@@ -17503,6 +17661,7 @@ void dc_flash_frame(int frameA) {
     static const float SHOT_COL[3] = { 1.00f, 0.80f, 0.52f }, BOOM_COL[3] = { 1.00f, 0.62f, 0.30f };
     { static int ep = -1; const int e = dc_light_epoch();          /* 19.10: вспышка прежней комнаты или мира до загрузки */
       if (e != ep) { ep = e; s_fl.on = 0; s_fl_arm.on = 0; s_fl_view_ok = 0; dcvk_smoke_clear(); } }   /* 09.12.2026: and the smoke */
+    if (frameA) csgp_frame();                                     /* 11.12.2026: the casings probe looks on */
     if (s_fl_arm.on) {
         const double ta = fl_now_ms() - s_fl_arm.t0;
         if (s_fl_arm.kind == 1 && ta > 250.0) {                /* взрыв светит всегда: огня игры не видно — сами */

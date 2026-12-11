@@ -190,6 +190,13 @@ chosen) - now and then a handgun round strikes three times as hard (in
 Modern only with the crosshair settled): a gold flash, a short buzz;
 Blood Mist - in Modern a dark red mist where a round goes into a
 creature, the shotgun's and the grenade's thicker (0% - off).
+Shell Casings (Combat, there too, off unless chosen): the handgun's
+spent brass and the shotgun's shells (as she works the pump) fly out
+to Regina's right, ring off the floor and lie there, half a minute at
+100% (up to 200%); darts and grenades leave none. casings.pump in
+data\dc_user.cfg (0.35) - the seconds from the shot to the pump. The
+game's own small casings still fly beside them for now; the lines
+casings probe: of the log tell how they are made.
 Camera Shake (Combat, there too): in Modern the camera shakes when
 Regina takes a blow and trembles while the game shakes the pad (its
 own Vibration on); it comes back where it was (100%, up to 200%,
