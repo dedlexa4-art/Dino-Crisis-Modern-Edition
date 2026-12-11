@@ -35,6 +35,10 @@ layout(binding = 4, std140) uniform ShadowUBO {
     vec4 pad144_[96];
     vec4 hq;          // кватернион её поворота в видовом пространстве кадра A (доля пути)
     vec4 hc;          // xyz - точка на её вертикальной оси (вид кадра A), w > 0.5 - доворот есть
+    // 09.12.2026: up to pq - only for the layout of the block (as dc_raster.vert)
+    vec4 bq[16];
+    vec4 bt[16];
+    vec4 pq;          // x > 0.5 - pairs of pieces instead of the camera (gpu_vk_raster.cpp pair_pc_make)
 } sh;
 
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -69,15 +73,18 @@ void main() {
         gl_Position = vec4(mesh_clip(pr, pc.view, p) * misc.x, min(128.0, q.z * 0.999), q.z);
         return;
     }
-    const bool actor = (v_info.w & 16) != 0;
-    const bool rigid = actor && pc.wd.w > 0.5;
-    if (warp && actor && !rigid && sh.hc.w > 0.5) q = sh.hc.xyz + qrot(sh.hq, q - sh.hc.xyz);   // 19.10: её доворот (dc_raster.vert)
-    if (warp && actor && !rigid) q += pc.wd.xyz;
+    // 09.12.2026: her attachment from mods (the gun in her hand, dc_meshrep.cpp owner_code 11) is hers as well (dc_mesh.vert);
+    // pairs of pieces (doors) - no camera of frame B and no turn of hers, as dc_fx.vert
+    const bool actor = (v_info.w & 16) != 0 || int(mi[I + 8].y + 0.5) == 11;
+    const bool pairs = warp && sh.pq.x > 0.5;
+    const bool rigid = !pairs && actor && pc.wd.w > 0.5;
+    if (warp && !pairs && actor && !rigid && sh.hc.w > 0.5) q = sh.hc.xyz + qrot(sh.hq, q - sh.hc.xyz);   // 19.10: её доворот (dc_raster.vert)
+    if (warp && !pairs && actor && !rigid) q += pc.wd.xyz;
     if (mode == 2) {
         const float sd = dot(sh.rfp.xyz, q) - sh.rfp.w;
         v_rfd = sd;
         q -= 2.0 * sd * sh.rfp.xyz;
     }
-    if (warp && !rigid) q = qrot(pc.wq, q) + pc.wt.xyz;
+    if (warp && !pairs && !rigid) q = qrot(pc.wq, q) + pc.wt.xyz;
     gl_Position = vec4(mesh_clip(pr, pc.view, q), min(128.0, q.z * 0.999), q.z);
 }

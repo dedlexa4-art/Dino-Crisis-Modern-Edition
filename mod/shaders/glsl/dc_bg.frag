@@ -62,5 +62,7 @@ void main() {
         int y = int(pc.view.y + v_uv.y * pc.view.w);
         c = px(x, y);
     }
-    out_color = vec4(c, 1.0);
+    // 11.12.2026: bit 23 - the seal pass comes after the main pass (gpu_vk_raster.cpp seal_run): the alpha 0.25 marks "no
+    // polygon drew here" for it (the 3D writes 1 or 0.5..1, the flat on top 0, the semi-transparent leave it); it puts 1 back
+    out_color = vec4(c, (pw & 8388608) != 0 ? 0.25 : 1.0);
 }

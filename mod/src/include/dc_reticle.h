@@ -37,6 +37,31 @@ typedef struct {
 
 void dc_reticle_draw(SDL_Renderer *r, const DcReticle *o);
 
+/* 09.12.2026: the ammo counter by the crosshair, the ring of her health after a blow and the flash of a critical shot
+ * (main.cpp dc_hud_frame decides, dc_hud_draw draws). The times are seconds of dc_hud_now(): the fades are worked out when
+ * drawn, so the frames between the ticks move them on too */
+typedef struct {
+    /* the ammo counter */
+    int    aim;          /* 1 - she aims now and the counter is wanted: it fades in; 0 - it fades out */
+    double aim_t;        /* when `aim` last changed, 0 - never */
+    float  aim_a0;       /* the counter's opacity at that moment */
+    int    wclass;       /* the weapon it counts: 0x10 shotgun, 0x20 handgun, 0x30 grenade gun, 0 - none */
+    int    loaded;       /* rounds in the weapon */
+    int    kind;         /* what is loaded (the shotgun: 0 buckshot, 1 slug, 2..4 darts S/M/L, 5 poison) */
+    float  size;         /* the crosshair's size (hud.reticle_size): how far from the centre the counter sits */
+    /* the health ring */
+    int    ring_on;      /* 1 - wanted and the living world is on the screen */
+    int    hp, hpmax;    /* her health now */
+    int    hp_from;      /* her health before the blow or the healing */
+    double ev_t;         /* when the blow or the healing was seen, 0 - never */
+    int    ev_heal;      /* 1 - healing, 0 - a blow */
+    /* a critical shot */
+    double crit_t;       /* when the last one landed, 0 - never */
+} DcHud;
+double dc_hud_now(void);
+float  dc_hud_ammo_alpha(const DcHud *h, double now);   /* the counter's opacity at `now`, 0..1 */
+void   dc_hud_draw(SDL_Renderer *r, const DcHud *h);
+
 /* 13.10.2026: строка сообщения (квиксейвы) прежним системным шрифтом (Bahnschrift), размер и место - как в деве:
  * x, y - левый верхний угол строки в логическом пространстве рендерера, цвет 0..255 */
 void dc_osd_text(SDL_Renderer *r, float x, float y, const char *s, int cr, int cg, int cb, int ca);

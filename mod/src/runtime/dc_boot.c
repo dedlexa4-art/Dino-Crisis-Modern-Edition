@@ -152,6 +152,22 @@ static const LogKeep s_keep[] = {
     /* the game and its data */
     { "disc: *", 2 }, { "hle: own kernel*", 2 }, { "room library: * rooms*", 1 }, { "mods: game files *", 1 },
     { "dc_settings: dc_user.cfg - *", 1 }, { "psxrecomp: *", 6 },
+    { "hard mode: *", 8 }, { "hard: *", 400 },   /* 03.12.2026: Hard Mode on/off and what it did to her HP (memory.c) */
+    { "extraraptor: *", 300 },         /* 09.12.2026: one more raptor (DC_EXTRA_RAPTOR, memory.c) - where it came or why not */
+    { "randitems: *", 600 },           /* 09.12.2026: the items of chance (DC_RAND_ITEMS, memory.c) - what was drawn where, laid, taken */
+    { "randfoes: *", 300 },            /* 09.12.2026: the creatures of chance (memory.c) - each one's share of the hits, its haste */
+    /* 11.12.2026: the lines the READMEs promise for the newest features - the filter dropped every one of them till now */
+    { "rumble: *", 12 },               /* the pad's motors: when the game first turns them on, the test buzz (main.cpp) */
+    { "shake: *", 20 },                /* the live camera: the blows she takes (main.cpp dc_shake_frame) */
+    { "noise: *", 48 },                /* Noise Draws Raptors: on or off, her shots (memory.c) */
+    { "casings: *", 20 },              /* our shell casings: the first twenty (gpu_vk_raster.cpp) */
+    { "casings probe: *", 520 },       /* the game's own casings: the first three shots of the handgun and of the shotgun (pt_renderer.c) */
+    { "seal: *", 4 }, { "lens: *", 4 }, { "fsr: *", 6 }, { "bloom/grade: *", 4 },   /* passes of the picture: on, built, targets */
+    /* 11.12.2026: the screens outside the world - the briefing's terminal (gpu_vk_raster.cpp): how each frame is taken, the
+     * frame copy (the afterglow) from the hi-res picture, a copy that came with a depth, a copy alone at the end of a frame */
+    { "raster: screen * frame:*", 40 }, { "raster: frame copy from the previous hi-res frame*", 20 },
+    { "raster: a frame without the frame copy*", 20 }, { "raster: the frame copy came*", 30 },
+    { "raster: screen * - the frame copy*", 60 }, { "raster: pause - *", 2 },
     { "cdrom: subchannel*", 4 }, { "game: stopped for good*", 2 },   /* 23.10.2026: LibCrypt discs (cdrom.c, main.cpp) */
     /* 23.10.2026: does the machine keep up - frames per second, frames skipped to stay in real time, the sound running dry */
     { "perf: *", 30 }, { "audio: queue*", 12 }, { "preload: *", 1 },
@@ -164,6 +180,7 @@ static const LogKeep s_keep[] = {
     { "splash: language selection*", 2 }, { "splash: about the mod*", 2 }, { "splash: controls layout*", 2 },
     { "splash: closed*", 4 }, { "quit: leaving the game*", 1 },
     { "titlequit: *", 4 },             /* 24.10.2026: the exit item of the main menu - which line of which version, or why none */
+    { "newgame: *", 40 },              /* 09.12.2026: HARD and the randomizer on the difficulty screen - the words, the choice, applied */
     { "talk2: speech *", 6 },          /* 24.10.2026: is the speech on the disc the recording the faces were made for */
     /* failures, wherever they come from */
     { "*FAILED*", 16 }, { "*failed*", 16 }, { "*VK_ERROR*", 8 }, { "*device lost*", 4 }, { "*not found*", 8 },
@@ -179,6 +196,10 @@ static const LogKeep s_keep[] = {
 static const LogKeep s_keep_diag[] = {
     { "warp: *", 20000 }, { "armwarp: *", 20000 }, { "pairwarp: *", 20000 }, { "piecewarp: *", 20000 },
     { "warpdump: *", 2000 },
+    { "aitrace: *", 30000 },           /* 03.12.2026: the creatures' states (DC_AI_TRACE=1, memory.c; DinoCrisisME_aitrace.bat) */
+    { "ramtrace: *", 6000 },           /* 03.12.2026: rare changes of the game's globals (DC_RAM_TRACE=1, memory.c; the same bat) */
+    { "randtrace: *", 8000 },          /* 03.12.2026: for a mode of chance - the rooms' items and creatures, what she picks up
+                                        * (DC_RAND_TRACE=1, memory.c and pt_renderer.c; DinoCrisisME_randtrace.bat) */
 };
 #define DC_LOG_DIAG_N ((int)(sizeof s_keep_diag / sizeof s_keep_diag[0]))
 static int s_diag_used[DC_LOG_DIAG_N];

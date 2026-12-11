@@ -617,6 +617,35 @@ unsigned pt_act_get(int pass, int k, int nmax, unsigned *model, int *kind, int *
     if (s->dh) { memcpy(D, s->dD, 9 * sizeof(float)); memcpy(T, s->dT, 3 * sizeof(float)); }
     return s->mask;
 }
+/* 09.12.2026 - MODELS FROM MODS BETWEEN TICKS: WHOSE BONES (dc_meshrep.cpp owner_code). A model from mods replaces only the
+ * game's builder of the character (dc_meshrep_actor): the projector still runs pt_dc_proj for every node of it, so the nodes of a
+ * replaced enemy (aw_capture) and her bones (skel_put) are in the snapshots of the passes just as for the game's model. The hook
+ * notes here whose context the actor of each slot is and hers in this pass; pt_aw_owner then tells the mesh whose motion to
+ * take: 0..9 - the rows of the actor of that slot, AW_SLOTS (10) - her bones, -1 - none (not projected in this pass, its
+ * snapshot is bad, DC_ACTOR_WARP=0) */
+static uint32_t s_aw_slot_ctx[AW_SLOTS];                 /* the context of slot k (one place of the array of actors) */
+static uint32_t s_aw_her_ctx = 0;
+static int s_aw_her_pass = -1;
+static void aw_owner_note(uint32_t s8, int player, int arow) {
+    extern int g_dc_pass_id;
+    const uint32_t c = s8 & 0x1FFFFFu;
+    if (player) { s_aw_her_ctx = c; s_aw_her_pass = g_dc_pass_id; return; }
+    if (arow >= 0 && arow < AW_SLOTS * AW_NMAX) s_aw_slot_ctx[arow / AW_NMAX] = c;
+}
+int pt_aw_owner(uint32_t ctx) {
+    extern int g_dc_pass_id;
+    const int pass = g_dc_pass_id;
+    const uint32_t c = ctx & 0x1FFFFFu;
+    if (!c) return -1;
+    if (s_aw_her_pass == pass && s_aw_her_ctx == c) return AW_SLOTS;
+    if (!pt_actor_warp_on()) return -1;
+    for (int k = 0; k < AW_SLOTS; k++) {
+        if (s_aw_slot_ctx[k] != c) continue;
+        const ActSnap *s = &s_act[pass & (AW_RING - 1)][k];
+        return (s->pass == pass && !s->bad && s->nn > 0) ? k : -1;
+    }
+    return -1;
+}
 static PGeoEnt s_pgeo[PGEO_HASH];
 static uint32_t s_pgeo_stamp = 1;   /* tentatively declared above the body-steady block */
 /* ⭐ 19.10.2026 (игрок: «прицел - ускорить»): «враг под перекрестием» (dc_aim_geom_any - перекрестие краснеет) и «чьё тело под
@@ -1314,6 +1343,49 @@ float dc_damage_mult(int weapon, float dist) {
         return lo + (hi - 0.05f - lo) * f;              /* 1.0 .. 1.15, then 1.2 */
     }
     return dc_focus_damage_scale();                     /* HANDGUN and the rest */
+}
+
+/* ===== 09.12.2026: THE CRITICAL SHOT (player: "do the combat and shooting first" - the remakes' critical hit) ==============
+ * Now and then a round of her handgun strikes three times as hard (crit.chance 0.10, crit.mult 3 in dc_user.cfg); the crosshair
+ * flashes gold and the pad gives a short buzz (main.cpp dc_hud_frame and dc_rumble_frame watch g_dc_crit_n). It makes the game
+ * easier, so it is off unless chosen (GRAPHICS > Experimental > Combat: Critical Shots, game.crit; DC_CRIT wins). In the Modern
+ * type with Focus Aim on only a round from a crosshair settled to the end and held may (the test of Focus Aim's x1.5 above:
+ * focus_curve(s_focus_shot) >= 0.985 and s_hold_shot >= focus_hold_time()), and the two multiply; with Focus Aim off and in the
+ * Original type any round of the handgun may. One roll a shot (g_real_shot_vb), within 30 frames of it, on the first hit of each
+ * creature; our own generator - the game's seed drives its damage rolls and behaviour. memory.c dc_focus_damage_half asks it for
+ * each hit of her handgun; the log says the rolls (crit:). */
+volatile unsigned g_dc_crit_n = 0;           /* critical shots so far */
+float dc_crit_mult(int wclass, int slot, int modern) {
+    extern float dc_cfg_extra(const char *id, float def);
+    extern uint64_t s_frame_count;
+    static uint64_t shot = 0;                /* the shot rolled for */
+    static int crit = 0, en = -2;
+    static unsigned done = 0;                /* the creatures it has already struck (a bit a slot) */
+    static uint32_t rs = 0;
+    if ((wclass & 0xF0) != 0x20 || slot < 0 || slot >= 10) return 1.f;
+    if (en == -2) { const char *e = getenv("DC_CRIT"); en = (e && *e) ? (*e != '0') : -1; }
+    if (!(en >= 0 ? en : dc_cfg_extra("game.crit", 0.f) >= 0.5f)) return 1.f;
+    if (!g_real_shot_vb || s_frame_count - g_real_shot_vb > 30) return 1.f;   /* no round of hers has just left the gun */
+    if (g_real_shot_vb != shot) {
+        shot = g_real_shot_vb; done = 0;
+        const int settled = focus_curve(s_focus_shot) >= 0.985f && s_hold_shot >= focus_hold_time();
+        const int may = (modern && g_opt_focus_mode >= 1) ? settled : 1;
+        if (!rs) { rs = 0x9E3779B9u ^ (uint32_t)(s_frame_count * 2654435761u); if (!rs) rs = 1u; }
+        rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5;
+        const float roll = (float)(rs >> 8) / 16777216.f;
+        const float chance = dc_cfg_extra("crit.chance", 0.10f);
+        crit = may && roll < chance;
+        if (crit) g_dc_crit_n++;
+        static long n = 0, nc = 0;
+        if (crit ? ++nc <= 200 : ++n <= 60)
+            fprintf(stderr, "crit: slot %d - %s (roll %.2f, chance %.2f; %s)%c", slot,
+                    crit ? "CRITICAL" : "no", (double)roll, (double)chance,
+                    !(modern && g_opt_focus_mode >= 1) ? "any round may in this mode"
+                        : settled ? "the crosshair settled and held" : "the crosshair was not settled and held - it may not", 10);
+    }
+    if (!crit || ((done >> slot) & 1u)) return 1.f;
+    done |= 1u << slot;
+    return dc_cfg_extra("crit.mult", 3.f);
 }
 
 /* ===== DAMAGE READOUT (2026-09-04, player: "можешь выводить в углу сколько
@@ -2219,6 +2291,7 @@ const char* dc_room_name(int room) {
     return "?";
 }
 static int  s_room_by_lba = -1;
+static int  s_room_lba_i = -1;     /* 09.12.2026: the sector range the last read of a room fell into (dc_room_disc_block) */
 
 static void rlba_load(void) {
     if (s_rlba_loaded) return;
@@ -2249,10 +2322,12 @@ void dc_room_note_lba(int lba) {
     rlba_load();
     for (int i = 0; i < s_rlba_n; i++)
         if (lba >= s_rlba[i].lo && lba < s_rlba[i].hi) {
+            s_room_lba_i = i;
             if (s_room_by_lba != s_rlba[i].room) {
                 s_room_by_lba = s_rlba[i].room;
                 fprintf(stderr, "room id: now room %d (sector %d)%c", s_room_by_lba, lba, 10);
             }
+            { extern void dc_rand_items_sector(void); dc_rand_items_sector(); }   /* 09.12.2026: DC_RAND_ITEMS - the items of chance laid at once (memory.c) */
             return;
         }
 }
@@ -2768,6 +2843,7 @@ void pt_dc_proj(CPUState *cpu, uint32_t modelPtr, uint32_t poolPtr) {
     if (s_pool_cur_bone >= 0) { extern int g_dc_pass_id; skel_put(g_dc_pass_id, s_pool_cur_bone, rN, trN, r9, tr3); }
     /* 29.10.2026: враги и NPC (слоты 0..9) - узел и снимок прохода для кадров между тактами (aw_capture) */
     s_pool_cur_arow = (!s_pool_cur_player && pt_actor_warp_on()) ? aw_capture(cpu->gpr[30], cpu->gpr[16], r9, tr3) : -1;
+    aw_owner_note(cpu->gpr[30], s_pool_cur_player, s_pool_cur_arow);   /* 09.12.2026: whose model from mods (pt_aw_owner) */
     /* phase forensics (DC_PHASEDBG=1): the FIRST player bone batch of each
      * display flip — the builder-slot camera Rc in force at the projection
      * instant, the composite row0, and the camera-removed world root. If the
@@ -4786,6 +4862,40 @@ static int rsub_load(int src) {
     free(s_rsub_mem);
     s_rsub_mem = m; s_rsub_len = blen; s_rsub_src = src; s_rsub_dst = -1; s_rsub_sig = 0; s_rsub_n = 0; s_rsub_live = 0;
     fprintf(stderr, "room subst: %s room block %u bytes read from the disc image (sectors %d..%d)%c", dc_room_name(src), blen, lo, hi - 1, 10);
+    return 1;
+}
+/* 09.12.2026: the room block of a room as its file on the disc image holds it - the reading of rsub_load (the sectors of
+ * rooms_lba.txt, the entries of the container, LZSS type 7 or raw type 0 at 0x80100000; mods\ files are honoured by
+ * cdrom_image_read_sector), for memory.c: the mode of chance for the items (DC_RAND_ITEMS) has to know the room's script
+ * before the game has unpacked it. The range the game is reading now is taken when it is this room's. *out is malloc'd, the
+ * caller frees it; byte 0 is 0x80100000 in the game. 0 - no such room, a sector not read, or no room block in the file */
+int dc_room_disc_block(int room, uint8_t **out, uint32_t *outlen) {
+    *out = NULL; *outlen = 0;
+    rlba_load();
+    int lo = -1, hi = -1;
+    if (s_room_lba_i >= 0 && s_room_lba_i < s_rlba_n && s_rlba[s_room_lba_i].room == room) {
+        lo = s_rlba[s_room_lba_i].lo; hi = s_rlba[s_room_lba_i].hi;
+    } else {
+        for (int i = 0; i < s_rlba_n; i++) if (s_rlba[i].room == room) { lo = s_rlba[i].lo; hi = s_rlba[i].hi; break; }
+    }
+    if (room < 0 || lo < 0 || hi <= lo || hi - lo > 4096) return 0;
+    const size_t flen = (size_t)(hi - lo) * 2048u;
+    uint8_t *f = (uint8_t *)malloc(flen);
+    if (!f) return 0;
+    for (int sct = lo; sct < hi; sct++)
+        if (!cdrom_image_read_sector((uint32_t)sct, f + (size_t)(sct - lo) * 2048u)) { free(f); return 0; }
+    uint8_t *blk = NULL; uint32_t blen = 0;
+    size_t pos = 0x800;
+    for (uint32_t off = 0; off + 16u <= 0x800u; off += 16u) {
+        const uint32_t t = rrm_u32(f, off), sz = rrm_u32(f, off + 4u), dest = rrm_u32(f, off + 8u);
+        if (t > 20u || sz == 0u || sz > flen || pos + sz > flen) break;
+        if (!blk && t == 7u) blk = rsub_lzss(f + pos, sz, &blen);
+        else if (!blk && t == 0u && dest == 0x80100000u) { blk = (uint8_t *)malloc(sz); if (blk) { memcpy(blk, f + pos, sz); blen = sz; } }
+        pos += sz; pos = (pos + 2047u) & ~(size_t)2047u;
+    }
+    free(f);
+    if (!blk || blen < 0x2Cu || blen > 0x100000u || rrm_u32(blk, 7u * 4u) != 0x80100028u) { free(blk); return 0; }
+    *out = blk; *outlen = blen;
     return 1;
 }
 
@@ -12718,7 +12828,10 @@ void dc_ammo_write_note(uint32_t phys, int oldv, int newv) {
                                       r2[0xB94D1], newv, (unsigned long long)s_frame_count, 10); } }
         { extern unsigned long long g_shot_log_vb; extern uint64_t s_frame_count;   /* 23.09: строка shot: (memory.c) */
           g_shot_log_vb = s_frame_count ? (unsigned long long)s_frame_count : 1ull; }
+        { extern void dc_noise_shot(float w);    /* 11.12.2026: the noise of her shots (memory.c) - the raptors hear it */
+          dc_noise_shot(phys == dc_ammo_addr(0x30) ? 3.0f : phys == dc_ammo_addr(0x10) ? (s_dart_shot_vb ? 0.5f : 2.0f) : 1.0f); }
         { extern void dc_focus_note_shot(void); dc_focus_note_shot(); }  /* reticle opens up */
+        { extern void dc_casings_probe_shot(void); dc_casings_probe_shot(); }   /* 11.12.2026: the game's own casings - a probe */
         { extern void dc_flash_shot(uint32_t cell); dc_flash_shot(phys); }   /* 25.09: вспышка выстрела как свет */
     }
 }
@@ -12944,6 +13057,7 @@ static uint32_t s_gl_same[4]; static int s_gl_nsame = 0; static uint64_t s_gl_sa
 static int s_gl_en = -1;
 static int dc_grenade_enabled(void) { if (s_gl_en < 0) { const char *e = getenv("DC_GRENADE"); s_gl_en = (e && *e == '0') ? 0 : 1; } return s_gl_en; }
 void dc_grenade_note_alloc(uint32_t entry, uint32_t ra) {
+    { extern void dc_casings_probe_alloc(uint32_t entry, uint32_t ra); dc_casings_probe_alloc(entry, ra); }   /* 11.12.2026 */
     { extern int dc_bloodprobe_on(void); extern uint64_t s_frame_count;     /* 27.10.2026: кто берёт записи эффектов после выстрела */
       static long n = 0; const uint32_t ep = entry & 0x1FFFFFu;
       if (entry && dc_bloodprobe_on() && s_gl.frame && s_frame_count - s_gl.frame < 300 && ++n <= 300)
@@ -17227,6 +17341,14 @@ void dc_shadow_draw(void) {
  * отнесённая от поверхности по нормали. Параметры — таблица «Картинки», группа 1 (dc_post_user.cfg, F8 «Вспышки…»);
  * DC_FLASH=0 — выключить; DC_FLASH_DBG=1 — строка на каждую вспышку и кадры её света. */
 static struct { int on, kind; double t0; float p[3], mul, radk; } s_fl;
+/* 09.12.2026: THE GUN SMOKE (gpu_vk_raster.cpp «THE ROOM MIST AND THE GUN SMOKE»): a puff at the muzzle after each shot (fl_shot_now),
+ * a cloud after a grenade's blast (fl_blast) - with the flash or without it (GRAPHICS > Experimental: Gun Smoke) */
+extern void dcvk_smoke_add(int kind, const float *p, const float *dir);
+extern int  dcvk_smoke_on(void);
+extern void dcvk_smoke_clear(void);
+/* 11.12.2026: THE SHELL CASINGS (gpu_vk_raster.cpp «THE SHELL CASINGS»): the spent case of a round - the handgun's, the shotgun's */
+extern void dcvk_casing_add(int kind, const float *hand, const float *fwd, float floorY);
+extern int  dcvk_casings_on(void);
 static float s_fl_view[3];
 static int   s_fl_view_ok = 0;
 static double fl_now_ms(void) {
@@ -17244,9 +17366,159 @@ static float fl_par(const char *key, int *idx) {
 static int fl_dbg(void) { static int d = -1; if (d < 0) { const char *e = getenv("DC_FLASH_DBG"); d = (e && *e == '1') ? 1 : 0; } return d; }
 static int s_fi_on = -2, s_fi_sstr = -2, s_fi_srad = -2, s_fi_sms = -2, s_fi_bstr = -2, s_fi_brad = -2, s_fi_bms = -2, s_fi_wrap = -2,
            s_fi_sync = -2;
+/* 11.12.2026: THE GAME'S OWN CASINGS - A PROBE (player: "let's do the casings"). The game throws spent cases of its own: its weapon
+ * takes entries of the effects pool for the flash and the cases (memory.c dc_trex_blood, dirty_ram_interp.c: "the effect pool got
+ * only the muzzle flash and the cases") and draws them from its effects page 896,256. Our cases (gpu_vk_raster.cpp «THE SHELL
+ * CASINGS») would fly beside them - so Shell Casings are off by default till the game's own are known well enough to be hidden.
+ * This probe tells them. For the first three shots of the handgun and of the shotgun (no darts) of a session, 4 s each (the next
+ * shot cuts it short): the entries the pool gives in the shot's frame and in the 1.5 s after it (who takes each; then at 0, 0.15,
+ * 0.4, 1 and 2.5 s its class +39, +47, state +60, +107 and place +32/+34/+36; the bytes of each new class as it is taken and a
+ * second later) and the pieces of the effects page drawn in the window (UV and size; new after the shot or drawn before it; when
+ * seen; how many a frame at first and at the end). The lines "casings probe:" of the log; DC_CASINGS_PROBE=0 - silent. */
+enum { CSGP_ENT = 6, CSGP_KEY = 24, CSGP_SHOTS = 3, CSGP_NAGE = 5, CSGP_RING = 8, CSGP_CLS = 16 };
+static const double CSGP_WIN = 4000.0, CSGP_TAKE = 1500.0;                  /* the window and the part of it the entries come in, ms */
+static const double CSGP_AGE[CSGP_NAGE] = { 0.0, 150.0, 400.0, 1000.0, 2500.0 };   /* the looks at an entry, ms after it was taken */
+typedef struct { uint32_t a, ra; double t; uint64_t f; } CsgpTake;
+typedef struct { uint32_t a, ra; double t; int next, cls0; int16_t p0[3]; } CsgpEnt;
+typedef struct { uint32_t key; int semi, isnew, back, cur, pf0, pf1, f0; long n; double run0, seen0, last; } CsgpKey;
+static struct {
+    int on, gun, shot, frames, ne, nk, lost, epoch;
+    double t0;                                       /* the shot (fl_now_ms) */
+    CsgpEnt e[CSGP_ENT];
+    CsgpKey k[CSGP_KEY];
+} s_csgp;
+static CsgpTake s_csgp_ring[CSGP_RING];             /* the last entries given - the shot's frame may take them before its round */
+static unsigned s_csgp_rn = 0;
+static int s_csgp_shots[2] = { 0, 0 }, s_csgp_ncls = 0;
+static struct { int cls, at0, at1; } s_csgp_cls[CSGP_CLS];   /* the classes whose bytes were shown */
+static int csgp_en(void) { static int e = -1; if (e < 0) { const char *s = getenv("DC_CASINGS_PROBE"); e = (s && *s == '0') ? 0 : 1; } return e; }
+static const char *csgp_gun(void) { return s_csgp.gun ? "shotgun" : "handgun"; }
+static void csgp_add(uint32_t a, uint32_t ra, double t) {
+    for (int i = 0; i < s_csgp.ne; i++) if (s_csgp.e[i].a == a) return;
+    if (s_csgp.ne >= CSGP_ENT) return;
+    CsgpEnt *e = &s_csgp.e[s_csgp.ne++];
+    memset(e, 0, sizeof *e);
+    e->a = a; e->ra = ra; e->t = t;
+    fprintf(stderr, "casings probe: %s shot %d - the effects pool gives entry %05X to %08X at %+.0f ms%c",
+            csgp_gun(), s_csgp.shot, (unsigned)a, (unsigned)ra, t - s_csgp.t0, 10);
+}
+static void csgp_dump(const uint8_t *r, uint32_t a, int cls, int late, double age) {
+    int i = 0;
+    for (; i < s_csgp_ncls; i++) if (s_csgp_cls[i].cls == cls) break;
+    if (i == s_csgp_ncls) {
+        if (s_csgp_ncls >= CSGP_CLS) return;
+        s_csgp_ncls++; s_csgp_cls[i].cls = cls; s_csgp_cls[i].at0 = 0; s_csgp_cls[i].at1 = 0;
+    }
+    int *done = late ? &s_csgp_cls[i].at1 : &s_csgp_cls[i].at0;
+    if (*done) return;
+    *done = 1;
+    char hex[124 * 3 + 1];
+    int o = 0;
+    for (int j = 0; j < 124; j++) o += snprintf(hex + o, sizeof hex - (size_t)o, j ? " %02X" : "%02X", (unsigned)r[a + (uint32_t)j]);
+    fprintf(stderr, "casings probe: entry %05X, class %d - its 124 bytes %.0f ms after it was taken: %s%c", (unsigned)a, cls, age, hex, 10);
+}
+static void csgp_sample(CsgpEnt *e, int first, int late, double now) {
+    const uint8_t *r = memory_get_ram_ptr(); if (!r) return;
+    const uint32_t a = e->a;
+    const int16_t x = (int16_t)(r[a + 32] | (r[a + 33] << 8)), y = (int16_t)(r[a + 34] | (r[a + 35] << 8)),
+                  z = (int16_t)(r[a + 36] | (r[a + 37] << 8));
+    const int cls = r[a + 39];
+    if (first) { e->p0[0] = x; e->p0[1] = y; e->p0[2] = z; e->cls0 = cls; }
+    fprintf(stderr, "casings probe: %s shot %d - entry %05X at %+.0f ms (%.0f ms after it was taken): class %d, +47 %d, state %d, "
+            "+107 %d, at %d,%d,%d (moved %d,%d,%d)%c", csgp_gun(), s_csgp.shot, (unsigned)a, now - s_csgp.t0, now - e->t, cls,
+            r[a + 47], r[a + 60], r[a + 107], x, y, z, x - e->p0[0], y - e->p0[1], z - e->p0[2], 10);
+    if (first || (late && cls == e->cls0)) csgp_dump(r, a, cls, !first, now - e->t);   /* as it is taken; a second later, if still it */
+}
+static void csgp_close(const char *why) {
+    if (!s_csgp.on) return;
+    s_csgp.on = 0;
+    int same = 0;
+    for (int i = 0; i < s_csgp.nk; i++) {
+        const CsgpKey *k = &s_csgp.k[i];
+        if (!k->isnew && !k->back && k->pf0 == k->pf1) { same++; continue; }
+        fprintf(stderr, "casings probe: %s shot %d - effects page uv %u,%u %ux%u%s: %s%s, seen %+.0f..%+.0f ms, drawn %ld times, "
+                "%d a frame at first and %d at the end%c", csgp_gun(), s_csgp.shot, (unsigned)(k->key & 255u),
+                (unsigned)((k->key >> 8) & 255u), (unsigned)((k->key >> 16) & 255u), (unsigned)(k->key >> 24), k->semi ? " (semi)" : "",
+                k->isnew ? "new after the shot" : "drawn before the shot", k->back ? ", gone and back" : "",
+                k->seen0 - s_csgp.t0, k->last - s_csgp.t0, k->n, k->pf0, k->pf1, 10);
+    }
+    fprintf(stderr, "casings probe: %s shot %d - done (%s) at %+.0f ms, %d frames: %d entries followed, %d more pieces of the page "
+            "drawn as before%s%c", csgp_gun(), s_csgp.shot, why, fl_now_ms() - s_csgp.t0, s_csgp.frames, s_csgp.ne, same,
+            s_csgp.lost ? ", some pieces not followed (too many)" : "", 10);
+}
+/* dc_ammo_write_note: a round written off - a shot */
+void dc_casings_probe_shot(void) {
+    if (!csgp_en()) return;
+    extern int dc_her_weapon_class(void);
+    extern uint64_t s_frame_count;
+    const int wc = dc_her_weapon_class();
+    const int gun = wc == 0x20 ? 0 : (wc == 0x10 && !dc_dart_loaded()) ? 1 : -1;
+    if (s_csgp.on) csgp_close("the next shot came");
+    if (gun < 0 || s_csgp_shots[gun] >= CSGP_SHOTS) return;
+    memset(&s_csgp, 0, sizeof s_csgp);
+    s_csgp.on = 1; s_csgp.gun = gun; s_csgp.shot = ++s_csgp_shots[gun];
+    s_csgp.t0 = fl_now_ms(); s_csgp.epoch = dc_light_epoch();
+    fprintf(stderr, "casings probe: %s shot %d - watching the game's effects pool and effects page for 4 s (single shots, please: "
+            "the next one cuts this short)%c", csgp_gun(), s_csgp.shot, 10);
+    for (int j = 0; j < CSGP_RING; j++) {                 /* taken in this frame before its round was written off - oldest first */
+        const CsgpTake *q = &s_csgp_ring[(s_csgp_rn + (unsigned)j) % CSGP_RING];
+        if (q->a && q->f == s_frame_count && s_csgp.t0 - q->t < 100.0) csgp_add(q->a, q->ra, q->t);
+    }
+}
+/* dc_grenade_note_alloc: the effects pool gave an entry (func_8005FFF8 returns it; ra - who asked) */
+void dc_casings_probe_alloc(uint32_t entry, uint32_t ra) {
+    if (!entry || !csgp_en()) return;
+    const uint32_t a = entry & 0x1FFFFFu;
+    if (a + 124u > 0x200000u) return;
+    extern uint64_t s_frame_count;
+    const double now = fl_now_ms();
+    CsgpTake *q = &s_csgp_ring[s_csgp_rn++ % CSGP_RING];
+    q->a = a; q->ra = ra; q->t = now; q->f = s_frame_count;
+    if (s_csgp.on && now - s_csgp.t0 <= CSGP_TAKE) csgp_add(a, ra, now);
+}
+/* dc_flash_sprite_note: a piece of the effects page drawn (key - its UV and size; run0 - since when it is drawn without a break) */
+static void csgp_fx(uint32_t key, int semi, double run0, double now) {
+    if (!s_csgp.on) return;                                           /* csgp_frame ends the window: its last frame counts too */
+    int i = 0;
+    for (; i < s_csgp.nk; i++) if (s_csgp.k[i].key == key) break;
+    if (i == s_csgp.nk) {
+        if (s_csgp.nk >= CSGP_KEY) { s_csgp.lost++; return; }
+        s_csgp.nk++;
+        memset(&s_csgp.k[i], 0, sizeof s_csgp.k[i]);
+        s_csgp.k[i].key = key; s_csgp.k[i].isnew = run0 >= s_csgp.t0 - 1.0; s_csgp.k[i].run0 = run0; s_csgp.k[i].seen0 = now;
+    }
+    CsgpKey *k = &s_csgp.k[i];
+    if (run0 > k->run0 + 0.5) { k->back = 1; k->run0 = run0; }   /* it was not drawn for a while and is drawn again */
+    if (semi) k->semi = 1;
+    k->last = now; k->n++; k->cur++;
+}
+/* dc_flash_frame, each frame of the world (A): the looks at the entries, the pieces drawn a frame, the end of the window */
+static void csgp_frame(void) {
+    if (!s_csgp.on) return;
+    if (dc_light_epoch() != s_csgp.epoch) { csgp_close("another room or a load"); return; }
+    const double now = fl_now_ms();
+    s_csgp.frames++;
+    for (int i = 0; i < s_csgp.nk; i++) {
+        CsgpKey *k = &s_csgp.k[i];
+        if (!k->f0) { k->pf0 = k->cur; k->f0 = 1; }
+        k->pf1 = k->cur; k->cur = 0;
+    }
+    for (int i = 0; i < s_csgp.ne; i++) {
+        CsgpEnt *e = &s_csgp.e[i];
+        const double age = now - e->t;
+        if (e->next >= CSGP_NAGE || age < CSGP_AGE[e->next]) continue;
+        const int prev = e->next;
+        while (e->next < CSGP_NAGE && age >= CSGP_AGE[e->next]) e->next++;
+        csgp_sample(e, prev == 0, prev <= 3 && e->next > 3, now);
+    }
+    if (now - s_csgp.t0 >= CSGP_WIN) csgp_close("its 4 s are over");
+}
 /* выстрел взведён: ждём спрайт вспышки игры (fl_sync), см. dc_flash_sprite_note */
 static struct { int on, kind; uint32_t cell; double t0; float p[3]; } s_fl_arm;   /* kind 0 выстрел, 1 взрыв (точка p) */
-int dc_flash_on(void) { return fl_par("fl_on", &s_fi_on) > 0.5f; }
+/* 09.12.2026: fl_light_on - the flash's own light (F8 "Flashes": fl_on); dc_flash_on - the shot's and the blast's hooks are wanted:
+ * for that light or for the gun smoke (gpu_vk_raster.cpp dcvk_smoke_on) - the smoke goes without the flash too */
+static int fl_light_on(void) { return fl_par("fl_on", &s_fi_on) > 0.5f; }
+int dc_flash_on(void) { return fl_light_on() || dcvk_smoke_on() || dcvk_casings_on(); }   /* 11.12.2026: or for the casings */
 
 /* огибающая 0..1: выстрел — ровная вершина четверть времени и быстрый спад; взрыв — короткий подъём, долгий спад и мерцание */
 static float fl_level(int kind, double t) {
@@ -17260,7 +17532,7 @@ static float fl_level(int kind, double t) {
     return rise * fall * flick;
 }
 static void fl_fire(int kind, const float p[3], float mul, float radk, const char *what) {
-    if (!dc_flash_on()) return;
+    if (!fl_light_on()) return;                                  /* 09.12.2026: the light's own switch */
     const double now = fl_now_ms();
     /* одна вспышка разом: новая сменяет прежнюю, но выстрел не гасит ещё яркий взрыв */
     if (s_fl.on && s_fl.kind == 1 && kind == 0 && fl_level(1, now - s_fl.t0) > 0.35f) return;
@@ -17289,6 +17561,21 @@ static void fl_shot_now(uint32_t cell) {
     const float h = (float)(rrm_s16(r, 0xB92B6u) & 0xFFF) * (6.2831853f / 4096.f);
     p[0] += sinf(h) * fwd; p[2] += cosf(h) * fwd;
     fl_fire(0, p, mul, radk, what);
+    {   /* 09.12.2026: and a puff of smoke at the muzzle along her heading: 0 handgun, 1 shotgun, 2 grenade launcher, 4 dart */
+        const int sk = radk > 2.f ? 2 : mul > 1.3f ? 1 : mul < 0.5f ? 4 : 0;
+        const float dir[3] = { sinf(h), 0.f, cosf(h) };
+        dcvk_smoke_add(sk, p, dir);
+        /* 11.12.2026: and the spent case out of the gun in her hand (back from the muzzle), to the floor under her feet */
+        if (sk == 0 || sk == 1) {
+            const float hand[3] = { p[0] - dir[0] * fwd, p[1], p[2] - dir[2] * fwd };
+            dcvk_casing_add(sk, hand, dir, ry);
+        }
+    }
+}
+/* 09.12.2026: a grenade's blast at p of the room - the flash and the cloud of smoke */
+static void fl_blast(const float p[3], const char *what) {
+    fl_fire(1, p, 1.f, 1.f, what);
+    dcvk_smoke_add(3, p, NULL);
 }
 /* ⭐ 25.09: свет — ВМЕСТЕ со спрайтом вспышки игры. Патрон списывается в начале анимации выстрела, а звезда у ствола
  * появляется позже (пистолет: +6 показанных кадров, ~100 мс; замер DC_PRESDUMP, слот 1) — свет на списании опережал её.
@@ -17329,6 +17616,7 @@ void dc_flash_sprite_note(int tp, int u, int v, int w, int h, int semi) {
         if (now - k_[i].last > 100.0) k_[i].first = now;   /* перерыв — снова «новый» */
         k_[i].last = now;
     }
+    csgp_fx(key, semi, k_[i].first, now);                  /* 11.12.2026: the game's own casings - the probe */
     if (!s_fl_arm.on) return;
     const double t = now - s_fl_arm.t0;
     if (t > 400.0) {
@@ -17342,7 +17630,7 @@ void dc_flash_sprite_note(int tp, int u, int v, int w, int h, int semi) {
                           fresh ? "new" : "old", hit ? " -> LIGHT" : "", 10);
     if (!hit) return;
     s_fl_arm.on = 0;
-    if (s_fl_arm.kind == 1) fl_fire(1, s_fl_arm.p, 1.f, 1.f, "grenade explosion (with the game's fire)");
+    if (s_fl_arm.kind == 1) fl_blast(s_fl_arm.p, "grenade explosion (with the game's fire)");
     else fl_shot_now(s_fl_arm.cell);
 }
 /* взрыв гранаты в точке p комнаты: с fl_sync — ждём огонь взрыва игры (облако появляется на 3-4 кадра позже конца гранаты) */
@@ -17354,7 +17642,7 @@ void dc_flash_boom(const float p[3]) {
         if (fl_dbg()) fprintf(stderr, "flash: armed by the grenade's end at %.0f,%.0f,%.0f, waiting for the game's fire%c", p[0], p[1], p[2], 10);
         return;
     }
-    fl_fire(1, p, 1.f, 1.f, "grenade explosion");
+    fl_blast(p, "grenade explosion");
 }
 /* F8: пробная вспышка — выстрел у кисти или взрыв в 1800 ед. перед Региной */
 void dc_flash_test(int kind) {
@@ -17364,6 +17652,7 @@ void dc_flash_test(int kind) {
     const float p[3] = { (float)rrm_s16(r, 0xB92ACu) + sinf(h) * 1800.f, (float)rrm_s16(r, 0xB92AEu) - 400.f,
                          (float)rrm_s16(r, 0xB92B0u) + cosf(h) * 1800.f };
     fl_fire(1, p, 1.f, 1.f, "test explosion");
+    dcvk_smoke_add(3, p, NULL);                                  /* 09.12.2026: and its cloud of smoke, as fl_blast */
 }
 /* каждый показанный кадр: frameA = 1 перед dcvk_render (точка вспышки пересчитывается в вид этого кадра),
  * 0 перед кадром B (точка та же — её вершины и карта в пространстве кадра A, меняется только яркость) */
@@ -17371,17 +17660,18 @@ void dc_flash_frame(int frameA) {
     extern void dcvk_flash_set(const float *pos, float rad, const float *col, float wrap);
     static const float SHOT_COL[3] = { 1.00f, 0.80f, 0.52f }, BOOM_COL[3] = { 1.00f, 0.62f, 0.30f };
     { static int ep = -1; const int e = dc_light_epoch();          /* 19.10: вспышка прежней комнаты или мира до загрузки */
-      if (e != ep) { ep = e; s_fl.on = 0; s_fl_arm.on = 0; s_fl_view_ok = 0; } }
+      if (e != ep) { ep = e; s_fl.on = 0; s_fl_arm.on = 0; s_fl_view_ok = 0; dcvk_smoke_clear(); } }   /* 09.12.2026: and the smoke */
+    if (frameA) csgp_frame();                                     /* 11.12.2026: the casings probe looks on */
     if (s_fl_arm.on) {
         const double ta = fl_now_ms() - s_fl_arm.t0;
         if (s_fl_arm.kind == 1 && ta > 250.0) {                /* взрыв светит всегда: огня игры не видно — сами */
-            s_fl_arm.on = 0; fl_fire(1, s_fl_arm.p, 1.f, 1.f, "grenade explosion (no fire sprite seen)"); }
+            s_fl_arm.on = 0; fl_blast(s_fl_arm.p, "grenade explosion (no fire sprite seen)"); }
         else if (ta > 400.0) s_fl_arm.on = 0;                 /* выстрел взведён, а вспышки так и не было (дротик) */
     }
     if (!s_fl.on) { dcvk_flash_set(0, 0.f, 0, 0.f); return; }
     const double t = fl_now_ms() - s_fl.t0;
     const float lv = fl_level(s_fl.kind, t);
-    if (lv <= 0.002f || !dc_flash_on()) { s_fl.on = 0; s_fl_view_ok = 0; dcvk_flash_set(0, 0.f, 0, 0.f); return; }
+    if (lv <= 0.002f || !fl_light_on()) { s_fl.on = 0; s_fl_view_ok = 0; dcvk_flash_set(0, 0.f, 0, 0.f); return; }
     if (frameA || !s_fl_view_ok) {
         const uint8_t *ram = memory_get_ram_ptr();
         float D[9], T[3], R[9], TR[3];
@@ -17416,7 +17706,7 @@ void dc_flash_put(const double o[9]) {
     static const float SHOT_COL[3] = { 1.00f, 0.80f, 0.52f }, BOOM_COL[3] = { 1.00f, 0.62f, 0.30f };
     const int k = (int)o[1];
     const float lv = (o[0] != 0.0 && o[5] != 0.0) ? fl_level(k, fl_now_ms() - o[2]) : 0.f;
-    if (lv <= 0.002f || !dc_flash_on()) { dcvk_flash_set(0, 0.f, 0, 0.f); return; }
+    if (lv <= 0.002f || !fl_light_on()) { dcvk_flash_set(0, 0.f, 0, 0.f); return; }
     const float view[3] = { (float)o[6], (float)o[7], (float)o[8] };
     const float I = lv * (float)o[3] * (k ? fl_par("fl_boom_str", &s_fi_bstr) : fl_par("fl_shot_str", &s_fi_sstr));
     const float rad = (float)o[4] * (k ? fl_par("fl_boom_rad", &s_fi_brad) : fl_par("fl_shot_rad", &s_fi_srad));
@@ -17602,8 +17892,25 @@ void dc_vol_frame(void) {
  * ног: в игре — позиция игрока (0xB92AC..B0), в сцене на движке — ноги первой группы заслонивших (как у теней: там позиция
  * игрока — не нарисованная Регина). Нормаль — «вверх» комнаты (ось Y вниз), в видовое пространство кадра через ту же камеру,
  * что у теней и вспышек (sh_camera), и развёрнута к камере. Зовётся из main.cpp в кадре A. */
+/* 09.12.2026: THE ROOM MIST (gpu_vk_raster.cpp «THE ROOM MIST AND THE GUN SMOKE»): its floor - under her feet (fy of the floor's
+ * plane below), followed slowly (stairs) and taken at once in another room or after a load; under the open sky (the moon's rooms) a
+ * low ground mist with the moon's tint (the room's ambient light, as the moon's own light has it) */
+extern void dcvk_mist_room(int ok, float floorY, int sky, const float *moon);
+static void mist_note(float fy) {
+    static int lr = -2, le = -2; static float fl = 0.f;
+    const int room = dc_room_effective(), e = dc_light_epoch();
+    if (room != lr || e != le) { lr = room; le = e; fl = fy; }
+    else fl += (fy - fl) * 0.03f;
+    float mc[3] = { 0.75f, 0.85f, 1.0f };
+    if (s_gdir_on) {
+        float mx = s_gdircol[0]; if (s_gdircol[1] > mx) mx = s_gdircol[1]; if (s_gdircol[2] > mx) mx = s_gdircol[2];
+        if (mx > 8.f) { mc[0] = s_gdircol[0] / mx; mc[1] = s_gdircol[1] / mx; mc[2] = s_gdircol[2] / mx; }
+    }
+    dcvk_mist_room(1, fl, moon_light_room(room), mc);
+}
 void dc_refl_frame(void) {
     extern void dcvk_refl_plane(const float *n, float d, int ok);
+    dcvk_mist_room(0, 0.f, 0, 0);                                       /* 09.12.2026: the mist's floor - none until mist_note below */
     const uint8_t *ram = memory_get_ram_ptr();
     float D[9], T[3], R[9], TR[3]; int gc = 0;
     if (!ram || !dc_room_live_on() || !dcvk_enabled() || !sh_camera(ram, 0, D, T, R, TR, &gc)) { dcvk_refl_plane(0, 0.f, 0); return; }
@@ -17620,6 +17927,7 @@ void dc_refl_frame(void) {
     const int orig_world = orig_pl && g_dc_orig_mode && !(dc_scripted_now() || dc_scene_flag_on() || dc_cut_camera());
     const int grp = gc != 0 && s_ocl_cnt > 0 && !orig_world;
     if (grp) { fx = s_ocl_c[0][0]; fy = s_ocl_hi[0][1]; fz = s_ocl_c[0][2]; }
+    mist_note(fy);                                                       /* 09.12.2026: the room mist's floor */
     const float up[3] = { -R[1], -R[4], -R[7] };                         /* R·(0,-1,0): «вверх» комнаты */
     float n[3] = { D[0]*up[0] + D[1]*up[1] + D[2]*up[2], D[3]*up[0] + D[4]*up[1] + D[5]*up[2], D[6]*up[0] + D[7]*up[1] + D[8]*up[2] };
     const float nl = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
@@ -18884,6 +19192,11 @@ static uint32_t ss_cmd_len(const uint8_t *ram, uint32_t pc) {
         uint32_t t = rrm_u32(ram, 0x19310u + (uint32_t)b2 * 4u);
         return (t == 0x80057464u) ? 48u : (t == 0x80057470u) ? 40u : (t == 0x8005747Cu) ? 36u : (t == 0x80057488u) ? 44u : (t == 0x800574B0u) ? 52u : 32u; }
     return s_op_size[op & 127];
+}
+/* 09.12.2026: the same length for memory.c (the extra raptor walks the room's script by it); 0 - an unknown command */
+int dc_script_cmd_len(const uint8_t *ram, uint32_t pc) {
+    if (!ram || pc + 64u > 0x200000u) return 0;
+    return (int)ss_cmd_len(ram, pc);
 }
 /* 28.09 (3): в коде подпрограммы sub ДО адреса pc_end (линейно, по всем веткам) есть команда SHOW слоту slot с видимостью want */
 static int ss_sub_had_show(const uint8_t *ram, int sub, uint32_t pc_end, int slot, int want) {
@@ -20322,6 +20635,165 @@ static void ig_build_begin(void) {
     for (int i = 0; i < s_ig_n; i++) { s_ig[i].live = 0; s_ig[i].nvis = 0; s_ig[i].cams = 0; s_ig[i].counted = 1; }
     s_ig_sig = 0;
 }
+/* ===== 03.12.2026, THE TRACE FOR A MODE OF CHANCE (player: "a mode of chance: random enemies, rounds and Med Paks; put into
+ * the log what it takes"). DC_RAND_TRACE=1 (DinoCrisisME_randtrace.bat), lines "randtrace:"; nothing of the game is changed.
+ * This is the side of the script; memory.c (rand_trace_tick) has the side of the living game. While a room is assembled
+ * (dc_room_script_build walks its initialization and the routines of its shots with the flags as they are):
+ *  (1) every command "create an item" (0x28 of kind 4, 44 bytes, the same one ig_note keeps) is kept: where it lies in the
+ *      script, in which routine, the item's kind (+28), the number of its flag of "taken" (bank 7, +32), the slot (+34), the
+ *      model (+36), its zone (+4..+19), the word "in a cabinet" (+40) and all its 44 bytes - the bytes +20..+27, +30, +31,
+ *      +35 are not known yet (the amount of rounds may be there). The set of the room goes to the log after a build
+ *      that found it, once for each state of its flags;
+ *  (2) the place of every command the walk went through (up to 4096) is kept: when a creature appears, memory.c asks which
+ *      of them hold its position (dc_rt_where) - that command is the one that puts it there; and the first build of each room
+ *      writes the walk itself (op and its two next bytes, "@" place), the routine of each shot after its "|". */
+#define RT_ITEMS 48
+#define RT_OPS   4096
+static int      s_rt_rec = 0;
+static uint32_t s_rt_item_pc[RT_ITEMS]; static int8_t s_rt_item_shot[RT_ITEMS]; static int s_rt_nitem = 0;
+static uint32_t s_rt_op_pc[RT_OPS];     static int8_t s_rt_op_shot[RT_OPS];     static int s_rt_nop = 0;
+static uint32_t s_rt_sig = 0;                       /* ss_room_sig of the build the sets are of */
+static int rt_env(void) { static int v = -1; if (v < 0) { const char *e = getenv("DC_RAND_TRACE"); v = (e && *e == '1') ? 1 : 0; } return v; }
+static void rt_build_begin(void) {
+    if (!rt_env()) return;
+    s_rt_rec = 1; s_rt_nitem = 0; s_rt_nop = 0; s_rt_sig = 0;
+}
+static void rt_op(uint32_t pc) {
+    if (!s_rt_rec || s_rt_nop >= RT_OPS) return;
+    s_rt_op_pc[s_rt_nop] = pc; s_rt_op_shot[s_rt_nop] = (int8_t)(s_ig_cam < 0 ? -1 : s_ig_cam > 126 ? 126 : s_ig_cam); s_rt_nop++;
+}
+static void rt_item(uint32_t pc) {
+    if (!s_rt_rec || pc + 44u > 0x200000u) return;
+    for (int i = 0; i < s_rt_nitem; i++) if (s_rt_item_pc[i] == pc) return;
+    if (s_rt_nitem >= RT_ITEMS) return;
+    s_rt_item_pc[s_rt_nitem] = pc; s_rt_item_shot[s_rt_nitem] = (int8_t)(s_ig_cam < 0 ? -1 : s_ig_cam > 126 ? 126 : s_ig_cam);
+    s_rt_nitem++;
+}
+static const char *rt_shot(int8_t s, char *b, size_t n) { if (s < 0) snprintf(b, n, "init"); else snprintf(b, n, "shot %d", s); return b; }
+static int rt_item_line(const uint8_t *ram, int i, char *o, int cap) {
+    const uint32_t pc = s_rt_item_pc[i];
+    char sh[16]; int n = 0;
+    const int flag = rrm_u16(ram, pc + 32u);
+    const int16_t x0 = rrm_s16(ram, pc + 4u), z0 = rrm_s16(ram, pc + 6u), x2 = rrm_s16(ram, pc + 12u), z2 = rrm_s16(ram, pc + 14u);
+    n += snprintf(o + n, (size_t)(cap - n), "script %06X (%s): kind %02X, flag 7/%d %s, slot %d, model %06X, at (%d,%d), cabinet %u; "
+                  "bytes", pc, rt_shot(s_rt_item_shot[i], sh, sizeof sh), rrm_u16(ram, pc + 28u), flag,
+                  flag ? (rb_flag(ram, 7, flag) ? "UP (taken)" : "down (here)") : "none", ram[pc + 34u],
+                  rrm_u32(ram, pc + 36u) & 0x1FFFFFu, x2 + (x0 - x2) / 2, z2 + (z0 - z2) / 2, rrm_u32(ram, pc + 40u));
+    for (uint32_t b = 0; b < 44u && n < cap - 4; b++) n += snprintf(o + n, (size_t)(cap - n), "%s%02X", (b & 3) ? "" : " ", ram[pc + b]);
+    return n;
+}
+static void rt_build_end(const uint8_t *ram) {
+    extern const char *dc_room_name(int room);
+    if (!s_rt_rec) return;
+    s_rt_rec = 0;
+    s_rt_sig = ss_room_sig(ram);
+    const int room = dc_room_current();
+    const char *rn = room >= 0 ? dc_room_name(room) : "-";
+    {   /* the items: once for each state of the room's flags of "taken" */
+        static uint32_t said[256]; static int nsaid = 0;
+        uint32_t h = 2166136261u ^ (uint32_t)(room + 7);
+        for (int i = 0; i < s_rt_nitem; i++) {
+            const int flag = rrm_u16(ram, s_rt_item_pc[i] + 32u);
+            h = (h ^ s_rt_item_pc[i]) * 16777619u;
+            h = (h ^ (uint32_t)(flag ? rb_flag(ram, 7, flag) : 2)) * 16777619u;
+        }
+        int had = 0;
+        for (int i = 0; i < nsaid; i++) if (said[i] == h) had = 1;
+        if (!had) {
+            if (nsaid < 256) said[nsaid++] = h;
+            fprintf(stderr, "randtrace: room %s - the script creates %d item(s)%s%c", rn, s_rt_nitem,
+                    s_rt_nitem ? ":" : " (none on the walk with the flags as they are)", 10);
+            for (int i = 0; i < s_rt_nitem; i++) {
+                char line[600];
+                rt_item_line(ram, i, line, (int)sizeof line);
+                fprintf(stderr, "randtrace:   item %d: %s%c", i, line, 10);
+            }
+        }
+    }
+    {   /* the walk itself, the first build of each room */
+        static int done[512];
+        if (room >= 0 && room < 512 && !done[room]) {
+            done[room] = 1;
+            char line[1000]; int n = 0, part = 1, shot = -2;
+            for (int i = 0; i < s_rt_nop; i++) {
+                const uint32_t pc = s_rt_op_pc[i];
+                if (s_rt_op_shot[i] != shot) {
+                    shot = s_rt_op_shot[i];
+                    char sh[16];
+                    n += snprintf(line + n, sizeof line - (size_t)n, " |%s:", rt_shot((int8_t)shot, sh, sizeof sh));
+                }
+                n += snprintf(line + n, sizeof line - (size_t)n, " %02X.%02X.%02X@%06X", ram[pc], ram[pc + 1u], ram[pc + 2u], pc);
+                if (n > 880 || i == s_rt_nop - 1) {
+                    fprintf(stderr, "randtrace: walk of %s [%d]:%s%c", rn, part++, line, 10);
+                    n = 0; line[0] = 0;
+                }
+            }
+            if (!s_rt_nop) fprintf(stderr, "randtrace: walk of %s - no command walked%c", rn, 10);
+        }
+    }
+}
+/* a flag of the game, read without the walk noting it (memory.c) */
+int dc_rt_flag(int bank, int bit) {
+    const uint8_t *ram = memory_get_ram_ptr();
+    if (!ram) return 0;
+    const int rec = s_flagq_rec;
+    s_flagq_rec = 0;
+    const int v = rb_flag(ram, bank, bit);
+    s_flagq_rec = rec;
+    return v;
+}
+/* the item of the room whose flag of "taken" is 7/flag, as a line; 0 - none */
+int dc_rt_item_of_flag(int flag, char *o, int cap) {
+    const uint8_t *ram = memory_get_ram_ptr();
+    if (!ram || !flag || !s_rt_sig || ss_room_sig(ram) != s_rt_sig) return 0;
+    for (int i = 0; i < s_rt_nitem; i++)
+        if (rrm_u16(ram, s_rt_item_pc[i] + 32u) == flag) { rt_item_line(ram, i, o, cap); return 1; }
+    return 0;
+}
+/* which of the commands of the last walk hold (x, z) - each with its bytes, " || " between them; then, if none does, the
+ * room block (0x100000..) is searched for x and z as neighbours (x,z or x,y,z), up to 4 places with their bytes */
+int dc_rt_where(int x, int y, int z, char *o, int cap) {
+    const uint8_t *ram = memory_get_ram_ptr();
+    int n = 0, hits = 0;
+    o[0] = 0;
+    if (!ram) return 0;
+    const int fresh = s_rt_sig && ss_room_sig(ram) == s_rt_sig;
+    for (int i = 0; fresh && i < s_rt_nop && n < cap - 200; i++) {
+        const uint32_t pc = s_rt_op_pc[i];
+        uint32_t end = pc + 64u;
+        for (int j = 0; j < s_rt_nop; j++) if (s_rt_op_pc[j] > pc && s_rt_op_pc[j] < end) end = s_rt_op_pc[j];
+        if (end > 0x200000u) continue;
+        int ox = -1, oz = -1, oy = -1;
+        for (uint32_t a = pc + 2u; a + 2u <= end; a += 2u) {
+            const int v = rrm_s16(ram, a);
+            if (ox < 0 && v == x) ox = (int)(a - pc);
+            else if (oz < 0 && v == z) oz = (int)(a - pc);
+        }
+        if (ox < 0 || oz < 0) continue;
+        for (uint32_t a = pc + 2u; a + 2u <= end; a += 2u)
+            if (rrm_s16(ram, a) == y && (int)(a - pc) != ox && (int)(a - pc) != oz) { oy = (int)(a - pc); break; }
+        char sh[16];
+        n += snprintf(o + n, (size_t)(cap - n), "%sscript %06X (%s) op %02X, x at +%d, z at +%d, y %s%d:", hits ? " || " : "", pc,
+                      rt_shot(s_rt_op_shot[i], sh, sizeof sh), ram[pc], ox, oz, oy >= 0 ? "at +" : "not in it ", oy >= 0 ? oy : y);
+        for (uint32_t a = pc; a < end && n < cap - 4; a++) n += snprintf(o + n, (size_t)(cap - n), "%s%02X", ((a - pc) & 3) ? "" : " ", ram[a]);
+        hits++;
+    }
+    if (hits) return hits;
+    if (!fresh) n += snprintf(o + n, (size_t)(cap - n), "(no walk of this room's script kept) ");
+    n += snprintf(o + n, (size_t)(cap - n), "no command of the walk holds it; in the room block:");
+    for (uint32_t a = 0x100000u; a + 8u < 0x1F0000u && hits < 4 && n < cap - 160; a += 2u) {
+        if (rrm_s16(ram, a) != x) continue;
+        int k;
+        if (rrm_s16(ram, a + 2u) == z) k = 2; else if (rrm_s16(ram, a + 4u) == z) k = 4; else continue;
+        const uint32_t from = a >= 0x100010u ? a - 16u : 0x100000u;
+        n += snprintf(o + n, (size_t)(cap - n), " [%06X x,%sz from %06X:", a, k == 4 ? "y," : "", from);
+        for (uint32_t b = from; b < a + 24u && n < cap - 4; b++) n += snprintf(o + n, (size_t)(cap - n), "%s%02X", ((b - from) & 3) ? "" : " ", ram[b]);
+        n += snprintf(o + n, (size_t)(cap - n), "]");
+        hits++;
+    }
+    if (!hits) snprintf(o + n, (size_t)(cap - n), " nowhere");
+    return 0;
+}
 /* конец проигрыша одной подпрограммы: предмет, созданный в ней и не спрятанный ею же после создания, - виден */
 static void ig_run_end(void) {
     for (int i = 0; i < s_ig_n; i++)
@@ -20336,6 +20808,7 @@ static void ig_slot_cmd(int slot, int on) {
 /* команда 0x28 вида 4 по адресу pc (44 б): A = pc + 4 - зона: четырёхугольник +0..15, +24 вид предмета, +28 номер флага взятия,
  * +30 слот таблицы, +32 модель, +36 не 0 - предмет в шкафу (hidden); место - середина p2..p0, y 0 (func_800574E0) */
 static void ig_note(const uint8_t *ram, uint32_t pc) {
+    rt_item(pc);                                  /* 03.12.2026: the trace for a mode of chance (rt_*) */
     if (pc + 44u > 0x200000u) return;
     const uint32_t A = pc + 4u;
     const uint16_t kind = rrm_u16(ram, A + 24u), flag = rrm_u16(ram, A + 28u);
@@ -20473,6 +20946,7 @@ static void rb_run(const uint8_t *ram, uint32_t base, int idx, int depth)
     int cond = 0, steps = 0;
     while (pc + 4u < 0x200000u && steps++ < 8000) {
         if (rb_seen(pc)) return;
+        rt_op(pc);                                         /* 03.12.2026: the trace for a mode of chance (rt_*) */
         uint8_t op = ram[pc];
         if (op == 0x04 || op == 0x10) return;                 /* return / end */
         if (op == 0x0F || op == 0x01) {                        /* call / fork */
@@ -21418,6 +21892,7 @@ void dc_room_script_build(void)
     char ph_act[256], ph_alt[256], ph_nav[256];
     rp_classify(ram, cams, ncam, phase, ph_act, ph_alt, ph_nav, (int)sizeof ph_act);
     s_ig_rec = 1; ig_run_next(-1);                /* 19.10: команды «создать предмет» этого прохода (ig_note) */
+    rt_build_begin();                             /* 03.12.2026: the trace for a mode of chance (rt_*) */
     rb_run(ram, scr, 0, 0);                       /* room init */
     for (uint32_t c = 0; c < ncam; c++) {
         uint32_t rec = cams + 4u + c * 68u;
@@ -21431,6 +21906,7 @@ void dc_room_script_build(void)
     }
     s_flagq_rec = 0;
     s_ig_rec = 0; ig_build_end(ram);
+    rt_build_end(ram);
     s_build_flagsig = rp_statesig(ram);
     for (int i = 0; i < s_flagq_n; i++) s_flagq_val[i] = (uint8_t)rb_flag(ram, (s_flagq[i] >> 8) & 0xFF, s_flagq[i] & 0xFF);   /* 21.09: для замера */
     s_build_phase_was = rp_phase(ram);

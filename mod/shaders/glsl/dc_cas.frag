@@ -32,10 +32,16 @@ void main() {
     // soft minimum and maximum: of the cross, plus of the whole 3x3 (so the range is 0..2)
     vec3 mn = min(min(min(d, e), min(f, b)), h);
     vec3 mx = max(max(max(d, e), max(f, b)), h);
+    const vec3 lo = mn, hi = mx;                        // the cross's own range (the limit of the result, below)
     mn += min(mn, min(min(a, c), min(g, i)));
     mx += max(mx, max(max(a, c), max(g, i)));
     // room to black and to white, against the brightest: near either limit - little or no sharpening
     const vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
     const vec3 w = amp * (-1.0 / mix(8.0, 5.0, clamp(pc.par.y, 0.0, 1.0)));   // negative: the cross is taken away
-    o = vec4(clamp(((b + d + f + h) * w + e) / (1.0 + 4.0 * w), 0.0, 1.0), pc.par.x > 0.5 ? e4.a : 1.0);
+    // 07.12.2026 (player: "the halo still has black dots"): THE RESULT STAYS WITHIN ITS CROSS. A pixel a little darker than its
+    // four neighbours on a lit field (a lamp's light on a wall, a thin dark line of a texture, a seam) went below 0 - pure black
+    // after the clamp: at 0.35 a pixel of 0.2 among four of 0.7 became 0. Near the lamps, where the halo then lay over it, it
+    // showed as a black dot. Now the pixel is pushed at most to the darkest / the brightest of the cross (as FidelityFX RCAS
+    // limits it): a soft edge is made steep as before, only the overshoot past the neighbours (the dark and light rings) is gone
+    o = vec4(clamp(((b + d + f + h) * w + e) / (1.0 + 4.0 * w), lo, hi), pc.par.x > 0.5 ? e4.a : 1.0);
 }

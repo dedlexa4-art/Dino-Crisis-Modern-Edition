@@ -16,7 +16,7 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 0.5, 1.0);        // по умолчанию — за краем цели (отброшено)
     v_col = vec3(0.0); v_uv = cq; v_w = 0.0;
     if (sh.vcfg.w < 0.5) return;                     // нет матриц «вид <-> комната»
-    const int nl = (pc.par.x > 0.0) ? int(sh.vcfg.x + 0.5) : 0, ng = (pc.par.y > 0.0) ? int(sh.spare.x + 0.5) : 0;
+    const int nl = (pc.par.x > 0.0) ? int(sh.vcfg.x + 0.5) : 0, ng = (pc.par.y > 0.0) ? min(int(sh.vspare.y + 0.5), 8) : 0;   // 09.12.2026: и без Materials
     const int nt = nl + ng;
     if (nt <= 0) return;
     const int li = id % nt;

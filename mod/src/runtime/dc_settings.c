@@ -441,6 +441,19 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Boutons de la manette et du clavier sur un seul écran", "Botões do controle e do teclado em uma tela",
       "ゲームパッドとキーボードの操作を一画面で", "手柄和键盘按键一览", "Tasti del controller e della tastiera in un'unica schermata",
       "أزرار وحدة التحكم ولوحة المفاتيح في شاشة واحدة" },
+    /* 03.12.2026: GAME -> Hard Mode (main.cpp g_opt_table, memory.c HARD MODE) */
+    { "Hard Mode", "Сложный режим", "Schwerer Modus", "Modo difícil", "Mode difficile", "Modo difícil", "ハードモード", "困难模式",
+      "Modalità difficile", "الوضع الصعب" },
+    { "Regina takes more damage, the dinosaurs need more hits, and there are no quicksaves: only the game's own save rooms. Off: as in the original game",
+      "Регина получает больше урона, динозаврам нужно больше попаданий, быстрых сохранений нет - только комнаты сохранения самой игры. Выкл - как в оригинальной игре",
+      "Regina erleidet mehr Schaden, die Dinosaurier brauchen mehr Treffer, und es gibt keine Schnellspeicherstände - nur die Speicherräume des Spiels. Aus: wie im Originalspiel",
+      "Regina recibe más daño, los dinosaurios necesitan más impactos y no hay guardados rápidos: solo las salas de guardado del juego. No: como en el juego original",
+      "Regina subit plus de dégâts, les dinosaures encaissent plus de tirs et il n'y a pas de sauvegardes rapides : seulement les salles de sauvegarde du jeu. Non : comme dans le jeu d'origine",
+      "Regina sofre mais dano, os dinossauros precisam de mais tiros e não há salvamentos rápidos: apenas as salas de salvamento do jogo. Não: como no jogo original",
+      "レジーナの受けるダメージが増え、恐竜を倒すにはより多くの攻撃が必要です。クイックセーブ・ロードはなく、ゲームのセーブ部屋のみ。オフ:オリジナル版と同じ",
+      "瑞吉娜受到的伤害更多，恐龙需要更多攻击才能倒下，并且没有快速存读档，只能在游戏自带的存档室存档。关：与原版游戏相同",
+      "Regina subisce più danni, i dinosauri richiedono più colpi e non ci sono salvataggi rapidi: solo le stanze di salvataggio del gioco. No: come nel gioco originale",
+      "تتلقى ريجينا ضررا أكبر، وتحتاج الديناصورات إلى ضربات أكثر، ولا يوجد حفظ سريع: غرف الحفظ في اللعبة فقط. إيقاف: كما في اللعبة الأصلية" },
     /* 15.09 вечер: «Control Type» стал «Game Type» на вкладке GAME */
     { "Game Type", "Тип игры", "Spielart", "Tipo de juego", "Type de jeu", "Tipo de jogo", "ゲームタイプ", "游戏类型",
       "Tipo di gioco", "نمط اللعب" },
@@ -1481,6 +1494,44 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "画面四角变暗，如同透过相机镜头。0%：关闭",
       "Gli angoli dell'immagine si scuriscono, come attraverso un obiettivo. 0%: disattivato",
       "تصبح زوايا الصورة أغمق، كما عبر عدسة الكاميرا. 0%: إيقاف" },
+    /* 11.12.2026: the lens (GRAPHICS > Experimental, beside the Vignette) */
+    { "Lens Distortion", "Дисторсия объектива", "Objektivverzerrung", "Distorsión de lente", "Distorsion de l'objectif",
+      "Distorção da lente", "レンズ歪み", "镜头畸变", "Distorsione dell'obiettivo", "تشوه العدسة" },
+    { "The 3D picture bends a little, as through a camera lens; the interface and text stay straight. 0%: off",
+      "3D-картинка слегка изгибается, как в объективе камеры; интерфейс и текст остаются ровными. 0% - выкл.",
+      "Das 3D-Bild wölbt sich leicht wie durch ein Kameraobjektiv; Oberfläche und Text bleiben gerade. 0%: aus",
+      "La imagen 3D se curva un poco, como a través de un objetivo de cámara; la interfaz y el texto siguen rectos. 0%: desactivado",
+      "L'image 3D se courbe un peu, comme à travers un objectif ; l'interface et le texte restent droits. 0% : désactivé",
+      "A imagem 3D se curva um pouco, como através de uma lente de câmera; a interface e o texto ficam retos. 0%: desligado",
+      "カメラのレンズを通したように3D映像がわずかに歪みます。インターフェースと文字はまっすぐのままです。0%:オフ",
+      "3D 画面会像透过相机镜头一样略微弯曲；界面和文字保持平直。0%：关闭",
+      "L'immagine 3D si curva un poco, come attraverso un obiettivo; l'interfaccia e il testo restano dritti. 0%: disattivato",
+      "تنحني الصورة ثلاثية الأبعاد قليلاً كما عبر عدسة الكاميرا، وتبقى الواجهة والنصوص مستقيمة. 0%: إيقاف" },
+    { "Chromatic Aberration", "Хроматическая аберрация", "Chromatische Aberration", "Aberración cromática",
+      "Aberration chromatique", "Aberração cromática", "色収差", "色差", "Aberrazione cromatica", "الزيغ اللوني" },
+    { "Towards the edges of the 3D picture its colours part a little, as in a real lens: red outwards, blue inwards. 0%: off",
+      "К краям 3D-картинки цвета слегка расходятся, как в настоящем объективе: красный наружу, синий внутрь. 0% - выкл.",
+      "Zu den Rändern des 3D-Bildes laufen die Farben leicht auseinander, wie bei einem echten Objektiv: Rot nach außen, Blau nach innen. 0%: aus",
+      "Hacia los bordes de la imagen 3D los colores se separan un poco, como en una lente real: el rojo hacia fuera, el azul hacia dentro. 0%: desactivado",
+      "Vers les bords de l'image 3D, les couleurs se séparent un peu, comme dans un vrai objectif : le rouge vers l'extérieur, le bleu vers l'intérieur. 0% : désactivé",
+      "Nas bordas da imagem 3D as cores se separam um pouco, como numa lente de verdade: o vermelho para fora, o azul para dentro. 0%: desligado",
+      "本物のレンズのように、3D映像の端に近づくほど色がわずかにずれます(赤は外側、青は内側へ)。0%:オフ",
+      "越靠近 3D 画面边缘，颜色越会像真实镜头那样略微分离：红色向外，蓝色向内。0%：关闭",
+      "Verso i bordi dell'immagine 3D i colori si separano un poco, come in un vero obiettivo: il rosso verso l'esterno, il blu verso l'interno. 0%: disattivato",
+      "عند أطراف الصورة ثلاثية الأبعاد تنفصل الألوان قليلاً كما في عدسة حقيقية: الأحمر إلى الخارج والأزرق إلى الداخل. 0%: إيقاف" },
+    /* 06.12.2026: the VHS filter */
+    { "VHS Filter", "Фильтр VHS", "VHS-Filter", "Filtro VHS", "Filtre VHS", "Filtro VHS", "VHSフィルター", "VHS 滤镜", "Filtro VHS",
+      "مرشح VHS" },
+    { "The look of a videotape on an old TV: colour that bleeds, tape noise, a wavering picture. The whole picture. 0%: off",
+      "Вид видеокассеты на старом телевизоре: расплывшийся цвет, шум плёнки, дрожащая картинка. На всё изображение. 0% - выкл.",
+      "Der Look einer Videokassette auf einem alten Fernseher: verlaufende Farben, Bandrauschen, ein zitterndes Bild. Für das ganze Bild. 0%: aus",
+      "El aspecto de una cinta de vídeo en un televisor antiguo: color corrido, ruido de cinta, imagen temblorosa. Toda la imagen. 0%: desactivado",
+      "L'aspect d'une cassette vidéo sur un vieux téléviseur : couleurs qui bavent, bruit de bande, image qui tremble. Toute l'image. 0% : désactivé",
+      "O visual de uma fita de vídeo numa TV antiga: cor que escorre, ruído da fita, imagem trêmula. A imagem inteira. 0%: desligado",
+      "古いテレビで見るビデオテープの雰囲気:にじむ色、テープノイズ、揺れる映像。画面全体にかかります。0%:オフ",
+      "老电视上播放录像带的效果：渗色、磁带噪点、画面抖动。作用于整个画面。0%：关闭",
+      "L'aspetto di una videocassetta su un vecchio televisore: colori che sbavano, rumore del nastro, immagine tremolante. Tutta l'immagine. 0%: disattivato",
+      "مظهر شريط فيديو على تلفاز قديم: ألوان سائلة وتشويش الشريط وصورة مهتزة. على الصورة كلها. 0%: إيقاف" },
     /* 03.12.2026: smooth outlines, close-up detail */
     { "Smooth Outlines", "Сглаживание контуров", "Glatte Konturen", "Contornos suaves", "Contours lisses", "Contornos suaves",
       "輪郭のスムージング", "平滑轮廓", "Contorni morbidi", "تنعيم الحواف" },
@@ -1545,6 +1596,122 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "远处的表面会像隔着空气一样微微融入房间自身的光线，让房间更有纵深。0%：关闭",
       "Le superfici lontane sfumano un poco nella luce propria della stanza, come nell'aria: la stanza acquista profondità. 0%: disattivato",
       "تتلاشى الأسطح البعيدة قليلاً في ضوء الغرفة نفسه كما في الهواء، فتكتسب الغرفة عمقاً. 0%: إيقاف" },
+    /* 09.12.2026: the room mist and the gun smoke */
+    { "Mist and Smoke", "Туман и дым", "Nebel und Rauch", "Niebla y humo", "Brume et fumée", "Névoa e fumaça", "霧と煙", "雾与烟",
+      "Nebbia e fumo", "الضباب والدخان" },
+    { "Room Mist", "Туман в комнатах", "Raumnebel", "Niebla en las salas", "Brume des pièces", "Névoa nas salas", "部屋の霧", "房间雾气",
+      "Nebbia nelle stanze", "ضباب الغرف" },
+    { "A mist drifts low over the floor in the room's own light: barely there indoors, a night ground mist under the open sky. 0%: off",
+      "Над полом стелется туман в собственном свете комнаты: в помещениях едва заметный, под открытым небом - ночной приземный туман. 0% - выкл.",
+      "Ein Nebel zieht tief über den Boden, im eigenen Licht des Raums: drinnen kaum zu sehen, unter freiem Himmel ein nächtlicher Bodennebel. 0%: aus",
+      "Una niebla se desliza a ras del suelo con la luz de la propia sala: apenas visible en interiores, una niebla nocturna a ras de suelo bajo el cielo abierto. 0%: desactivado",
+      "Une brume glisse au ras du sol dans la lumière de la pièce : à peine visible à l'intérieur, une brume nocturne rasante sous le ciel ouvert. 0% : désactivé",
+      "Uma névoa desliza rente ao chão na luz da própria sala: quase invisível em ambientes fechados, uma névoa noturna rasteira sob o céu aberto. 0%: desligado",
+      "部屋自身の光の中、床の上を低く霧が流れます。屋内ではかすかに、空の下では夜の地霧になります。0%:オフ",
+      "雾气在房间自身的光线中贴着地面低低飘动：室内几乎看不见，露天下则是夜晚的地面雾。0%：关闭",
+      "Una nebbia scorre bassa sul pavimento nella luce propria della stanza: appena visibile al chiuso, una nebbia notturna rasoterra sotto il cielo aperto. 0%: disattivato",
+      "ضباب ينساب منخفضاً فوق الأرض في ضوء الغرفة نفسه: بالكاد يُرى في الداخل، وضباب أرضي ليلي تحت السماء المفتوحة. 0%: إيقاف" },
+    { "Gun Smoke", "Пороховой дым", "Pulverdampf", "Humo de disparo", "Fumée des armes", "Fumaça dos disparos", "銃の煙", "枪口硝烟",
+      "Fumo degli spari", "دخان الطلقات" },
+    { "Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off",
+      "Каждый выстрел оставляет у ствола облачко дыма, дробовик - погуще; граната оставляет облако, которое оседает и тает. 0% - выкл.",
+      "Jeder Schuss hinterlässt am Lauf ein Rauchwölkchen, die Schrotflinte ein dichteres; eine Granate hinterlässt eine Wolke, die sich senkt und vergeht. 0%: aus",
+      "Cada disparo deja una bocanada de humo en el cañón, la escopeta una más densa; una granada deja una nube que se asienta y se desvanece. 0%: desactivado",
+      "Chaque tir laisse une bouffée de fumée au canon, le fusil à pompe une plus épaisse ; une grenade laisse un nuage qui retombe et se dissipe. 0% : désactivé",
+      "Cada disparo deixa uma baforada de fumaça no cano, a espingarda uma mais densa; uma granada deixa uma nuvem que assenta e se desfaz. 0%: desligado",
+      "撃つたびに銃口に煙が立ち、ショットガンはより濃く残ります。グレネードは沈みながら消えていく煙の雲を残します。0%:オフ",
+      "每次射击都会在枪口留下一团烟雾，霰弹枪的更浓；手榴弹会留下一团慢慢沉降、逐渐消散的烟云。0%：关闭",
+      "Ogni sparo lascia uno sbuffo di fumo alla bocca dell'arma, il fucile a pompa uno più denso; una granata lascia una nuvola che si posa e svanisce. 0%: disattivato",
+      "كل طلقة تترك نفخة دخان عند فوهة السلاح، وبندقية الصيد أكثف؛ والقنبلة تترك سحابة تهبط ثم تذوب. 0%: إيقاف" },
+    /* 09.12.2026: GRAPHICS > Experimental > Combat - the ammo counter, the health ring, the critical shot, the blood mist
+     * (the header "Combat" is translated above, for the GAME tab) */
+    { "Ammo Counter", "Счётчик патронов", "Munitionsanzeige", "Contador de munición", "Compteur de munitions", "Contador de munição",
+      "残弾表示", "弹药计数", "Contatore munizioni", "عداد الذخيرة" },
+    { "While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty",
+      "Пока Регина целится, у прицела видно, сколько патронов в оружии, а у дробовика - и чем он заряжен; мало - янтарный, пусто - красный",
+      "Solange Regina zielt, steht neben dem Fadenkreuz, wie viele Patronen in der Waffe sind, bei der Schrotflinte auch die Ladung; wenige: bernsteinfarben, leer: rot",
+      "Mientras Regina apunta, junto a la retícula se ven las balas del arma y la carga de la escopeta; ámbar si quedan pocas, rojo si está vacía",
+      "Quand Regina vise, les balles de son arme s'affichent près du réticule, avec la charge du fusil à pompe ; ambre s'il en reste peu, rouge si l'arme est vide",
+      "Enquanto Regina mira, as balas da arma aparecem junto à retícula, com a carga da espingarda; âmbar quando são poucas, vermelho quando vazia",
+      "レジーナが構えている間、照準の横に装填数を表示します(ショットガンは弾の種類も)。残り少ないと琥珀色、空になると赤",
+      "蕾吉娜瞄准时，准星旁显示枪内的子弹数，霰弹枪还会显示装填的弹种；子弹不多时为琥珀色，打空时为红色",
+      "Mentre Regina mira, accanto al mirino compaiono i colpi nell'arma, con la carica del fucile a pompa; ambra se sono pochi, rosso se è scarica",
+      "أثناء تصويب ريجينا يظهر بجانب علامة التصويب عدد الطلقات في سلاحها مع نوع حشوة بندقية الصيد؛ كهرماني عند قلتها وأحمر عند نفادها" },
+    { "Health Ring", "Кольцо здоровья", "Lebensring", "Anillo de salud", "Anneau de santé", "Anel de saúde", "体力リング", "生命环",
+      "Anello della salute", "حلقة الصحة" },
+    { "After a blow or healing, a ring of Regina's health shows for a moment in the bottom right corner",
+      "После удара или лечения в правом нижнем углу ненадолго появляется кольцо здоровья Регины",
+      "Nach einem Treffer oder einer Heilung erscheint unten rechts kurz ein Ring mit Reginas Gesundheit",
+      "Tras un golpe o una curación, un anillo con la salud de Regina aparece un momento en la esquina inferior derecha",
+      "Après un coup ou un soin, un anneau de la santé de Regina apparaît un instant en bas à droite",
+      "Depois de um golpe ou de uma cura, um anel com a saúde de Regina aparece por um momento no canto inferior direito",
+      "攻撃を受けたときや回復したとき、右下にレジーナの体力リングが少しのあいだ表示されます",
+      "受到攻击或治疗之后，右下角会短暂显示蕾吉娜的生命环",
+      "Dopo un colpo o una cura, un anello con la salute di Regina compare per un momento nell'angolo in basso a destra",
+      "بعد ضربة أو علاج تظهر لحظةً في الزاوية السفلية اليمنى حلقة صحة ريجينا" },
+    { "Critical Shots", "Критические выстрелы", "Kritische Treffer", "Disparos críticos", "Tirs critiques", "Tiros críticos",
+      "クリティカルショット", "暴击射击", "Colpi critici", "طلقات حاسمة" },
+    { "Now and then a handgun round strikes three times as hard (in Modern, only with the crosshair settled): a gold flash and a short buzz",
+      "Иногда пуля пистолета бьёт втрое сильнее (в современном типе - только при сведённом прицеле): золотая вспышка и короткая вибрация",
+      "Ab und zu trifft eine Pistolenkugel dreimal so hart (bei Modern nur mit ruhigem Fadenkreuz): ein goldener Blitz und ein kurzes Vibrieren",
+      "De vez en cuando una bala de pistola golpea el triple (en Moderno, solo con la retícula cerrada): un destello dorado y una vibración corta",
+      "De temps en temps, une balle de pistolet frappe trois fois plus fort (en Moderne, seulement réticule resserré) : un éclair doré et une brève vibration",
+      "De vez em quando uma bala de pistola atinge com o triplo da força (no Moderno, só com a retícula fechada): um brilho dourado e uma vibração curta",
+      "ハンドガンの弾がときどき3倍の威力で命中します(モダンでは照準を絞り切ったときのみ)。金色に光り、短く振動します",
+      "手枪子弹偶尔会造成三倍伤害(现代模式下仅限准星完全收拢时)：金色闪光并伴有短促振动",
+      "Ogni tanto un colpo di pistola colpisce tre volte più forte (in Moderno solo col mirino stretto): un lampo dorato e una breve vibrazione",
+      "أحياناً تضرب رصاصة المسدس بثلاثة أضعاف القوة (في النمط الحديث فقط مع علامة تصويب مستقرة): وميض ذهبي واهتزاز قصير" },
+    { "Blood Mist", "Кровавая дымка", "Blutnebel", "Niebla de sangre", "Brume de sang", "Névoa de sangue", "血煙", "血雾",
+      "Nebbia di sangue", "رذاذ الدم" },
+    { "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
+      "В современном типе там, где пуля входит в существо, вырывается тёмно-красная дымка, повисает и оседает; от дробовика и гранат - гуще. 0% - выкл.",
+      "Bei Modern bricht dort, wo ein Geschoss in eine Kreatur eindringt, ein dunkelroter Nebel hervor, schwebt und sinkt; bei Schrotflinte und Granaten dichter. 0%: aus",
+      "En Moderno, donde una bala entra en una criatura brota una niebla rojo oscuro que flota y se asienta; más densa con la escopeta y las granadas. 0%: desactivado",
+      "En Moderne, là où une balle entre dans une créature jaillit une brume rouge sombre qui flotte puis retombe ; plus dense au fusil à pompe et à la grenade. 0% : désactivé",
+      "No Moderno, onde uma bala entra numa criatura surge uma névoa vermelho-escura que paira e assenta; mais densa com a espingarda e as granadas. 0%: desligado",
+      "モダンでは、弾が生き物に当たった場所から暗赤色の血煙が噴き出し、漂って沈みます。ショットガンとグレネードではより濃くなります。0%:オフ",
+      "现代模式下，子弹打进生物的位置会喷出暗红色的血雾，悬停后慢慢沉降；霰弹枪和手榴弹的更浓。0%：关闭",
+      "In Moderno, dove un proiettile entra in una creatura esplode una nebbia rosso scuro che resta sospesa e si posa; più densa con il fucile a pompa e le granate. 0%: disattivato",
+      "في النمط الحديث، حيث تدخل الطلقة في مخلوق ينبثق رذاذ أحمر داكن يعلق في الهواء ثم يهبط؛ أكثف مع بندقية الصيد والقنابل. 0%: إيقاف" },
+    /* 11.12.2026: GRAPHICS > Experimental > Combat - the shell casings */
+    { "Shell Casings", "Гильзы", "Patronenhülsen", "Casquillos", "Douilles", "Cápsulas", "薬莢", "弹壳", "Bossoli",
+      "فوارغ الطلقات" },
+    { "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: at 100% till she leaves the room, below that they fade sooner (half a minute at 50%). 0%: off",
+      "Стреляные гильзы вылетают из пистолета и дробовика вправо от Регины, отскакивают от пола и лежат на нём: при 100% - пока она не уйдёт из комнаты, меньше - исчезают раньше (полминуты при 50%). 0% - выкл.",
+      "Leere Hülsen fliegen aus Pistole und Schrotflinte nach rechts von Regina, springen vom Boden ab und bleiben liegen: bei 100% bis sie den Raum verlässt, darunter verschwinden sie früher (bei 50% eine halbe Minute). 0%: aus",
+      "Los casquillos vacíos salen de la pistola y la escopeta hacia la derecha de Regina, rebotan en el suelo y se quedan allí: al 100% hasta que ella sale de la sala; por debajo desaparecen antes (medio minuto al 50%). 0%: desactivado",
+      "Les douilles vides jaillissent du pistolet et du fusil à pompe vers la droite de Regina, rebondissent sur le sol et y restent : à 100% jusqu'à ce qu'elle quitte la pièce, en dessous elles disparaissent plus tôt (une demi-minute à 50%). 0% : désactivé",
+      "As cápsulas vazias saem da pistola e da espingarda para a direita de Regina, quicam no chão e ficam lá: em 100% até ela sair da sala; abaixo disso somem antes (meio minuto em 50%). 0%: desligado",
+      "ハンドガンとショットガンの空薬莢がレジーナの右側へ飛び出し、床で跳ねてそのまま残ります。100%では部屋を出るまで残り、それ未満では早く消えます（50%で30秒）。0%:オフ",
+      "手枪和霰弹枪的空弹壳会向蕾吉娜的右侧弹出，在地上弹跳后留在那里：100% 时一直留到她离开房间，低于此值会更早消失（50% 时半分钟）。0%：关闭",
+      "I bossoli vuoti escono dalla pistola e dal fucile a pompa alla destra di Regina, rimbalzano sul pavimento e restano lì: al 100% finché lei non lascia la stanza, sotto spariscono prima (mezzo minuto al 50%). 0%: disattivato",
+      "تتطاير فوارغ الطلقات من المسدس وبندقية الصيد إلى يمين ريجينا، وترتد عن الأرض ثم تبقى عليها: عند 100% حتى تغادر الغرفة، وأقل من ذلك تختفي أسرع (نصف دقيقة عند 50%). 0%: إيقاف" },
+    /* 11.12.2026: GRAPHICS > Experimental > Combat - the live camera, the noise of her shots */
+    { "Camera Shake", "Тряска камеры", "Kamerawackeln", "Sacudida de cámara", "Tremblement de caméra", "Tremor da câmera",
+      "カメラの揺れ", "镜头震动", "Scossa della telecamera", "اهتزاز الكاميرا" },
+    { "In Modern the camera shakes when Regina takes a blow and trembles while the game shakes the pad. 0%: off",
+      "В современном типе камера вздрагивает, когда Регина получает удар, и дрожит, пока игра включает вибрацию. 0% - выкл.",
+      "Bei Modern wackelt die Kamera, wenn Regina einen Treffer einsteckt, und zittert, während das Spiel den Controller vibrieren lässt. 0%: aus",
+      "En Moderno la cámara se sacude cuando Regina recibe un golpe y tiembla mientras el juego hace vibrar el mando. 0%: desactivado",
+      "En Moderne, la caméra tremble quand Regina reçoit un coup et frémit pendant que le jeu fait vibrer la manette. 0% : désactivé",
+      "No Moderno a câmera treme quando Regina leva um golpe e estremece enquanto o jogo faz o controle vibrar. 0%: desligado",
+      "モダンでは、レジーナが攻撃を受けるとカメラが揺れ、ゲームがコントローラーを振動させている間は小さく震えます。0%:オフ",
+      "现代模式下，蕾吉娜受到攻击时镜头会晃动，游戏让手柄振动时镜头也会轻轻颤动。0%：关闭",
+      "In Moderno la telecamera sobbalza quando Regina subisce un colpo e trema mentre il gioco fa vibrare il controller. 0%: disattivato",
+      "في النمط الحديث تهتز الكاميرا عندما تتلقى ريجينا ضربة، وترتجف بينما تجعل اللعبة يد التحكم تهتز. 0%: إيقاف" },
+    { "Noise Draws Raptors", "Шум привлекает рапторов", "Lärm lockt Raptoren an", "El ruido atrae raptores",
+      "Le bruit attire les raptors", "O barulho atrai raptores", "銃声がラプトルを呼ぶ", "枪声引来迅猛龙", "Il rumore attira i raptor",
+      "الضجيج يجذب الرابتورات" },
+    { "Raptors hear Regina's shots: the more she fires, the likelier one more comes into a room with raptors. The noise fades in a minute or two",
+      "Рапторы слышат выстрелы Регины: чем больше она стреляет, тем вероятнее ещё один раптор в комнате, где они есть. Шум стихает за минуту-две",
+      "Raptoren hören Reginas Schüsse: Je mehr sie schießt, desto eher kommt ein weiterer in einen Raum mit Raptoren. Der Lärm verklingt in ein, zwei Minuten",
+      "Los raptores oyen los disparos de Regina: cuanto más dispara, más probable es que llegue otro a una sala con raptores. El ruido se apaga en uno o dos minutos",
+      "Les raptors entendent les tirs de Regina : plus elle tire, plus il est probable qu'un autre arrive dans une salle à raptors. Le bruit s'éteint en une ou deux minutes",
+      "Os raptores ouvem os tiros de Regina: quanto mais ela atira, mais provável que outro apareça numa sala com raptores. O barulho some em um ou dois minutos",
+      "ラプトルはレジーナの銃声を聞きつけます。撃つほど、ラプトルのいる部屋にもう1匹現れやすくなります。音は1、2分で静まります",
+      "迅猛龙能听到蕾吉娜的枪声：开枪越多，有迅猛龙的房间里越可能再多出一只。声音会在一两分钟内平息",
+      "I raptor sentono gli spari di Regina: più spara, più è probabile che un altro arrivi in una stanza con raptor. Il rumore svanisce in un minuto o due",
+      "تسمع الرابتورات طلقات ريجينا: كلما أطلقت أكثر زاد احتمال ظهور رابتور آخر في غرفة فيها رابتورات. يخفت الضجيج خلال دقيقة أو اثنتين" },
     /* 04.12.2026: Faster on Steam Deck */
     { "Performance", "Производительность", "Leistung", "Rendimiento", "Performances", "Desempenho", "パフォーマンス", "性能",
       "Prestazioni", "الأداء" },
@@ -1569,6 +1736,142 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
     { "These settings are already light", "Настройки уже облегчены", "Die Einstellungen sind bereits leicht",
       "Los ajustes ya son ligeros", "Les réglages sont déjà allégés", "As configurações já estão leves", "すでに軽い設定です",
       "设置已经是轻量的", "Le impostazioni sono già leggere", "الإعدادات خفيفة بالفعل" },
+    /* 03.12.2026: GRAPHICS > Experimental: VHS Chaos and VHS Tape (gpu_vk_raster.cpp vhs_direct) */
+    { "VHS Chaos", "Хаос VHS",
+      "VHS-Chaos", "Caos VHS",
+      "Chaos VHS", "Caos VHS",
+      "VHSの乱れ", "VHS 混乱度",
+      "Caos VHS", "فوضى VHS" },
+    { "How often and how wildly the tape plays up: tracking bands, jumps, rolls, snow, creases, a clogged head. 0%: calm", "Как часто и как сильно шалит плёнка: полосы трекинга, скачки, прокрутка кадра, снег, заломы, грязная головка. 0% - спокойно",
+      "Wie oft und wie stark das Band verrücktspielt: Tracking-Streifen, Sprünge, Durchlaufen, Schnee, Knicke, verschmutzter Kopf. 0%: ruhig", "Con qué frecuencia y fuerza falla la cinta: bandas de tracking, saltos, giros de imagen, nieve, pliegues, cabezal sucio. 0%: en calma",
+      "À quelle fréquence et avec quelle force la bande se dérègle : bandes de tracking, sauts, défilements, neige, plis, tête encrassée. 0% : calme", "Com que frequência e intensidade a fita falha: faixas de tracking, saltos, rolagens, chuvisco, vincos, cabeçote sujo. 0%: calma",
+      "テープが乱れる頻度と激しさ:トラッキングの帯、跳ね、画面の流れ、スノーノイズ、テープの折れ、ヘッドの汚れ。0%:穏やか", "磁带出故障的频率与剧烈程度：跟踪条纹、跳动、画面滚动、雪花、折痕、磁头脏污。0%：平静",
+      "Quanto spesso e quanto forte il nastro dà problemi: bande di tracking, salti, scorrimenti, neve, pieghe, testina sporca. 0%: calmo", "مدى تكرار أعطال الشريط وشدتها: أشرطة التتبع، القفزات، تمرير الصورة، التشويش الثلجي، الطيّات، رأس متّسخ. 0%: هادئ" },
+    { "VHS Tape", "Кассета VHS",
+      "VHS-Kassette", "Cinta VHS",
+      "Cassette VHS", "Fita VHS",
+      "VHSテープ", "VHS 磁带",
+      "Cassetta VHS", "شريط VHS" },
+    { "The tape the picture plays from: a fresh one, a rental copy, a worn one, or a copy made from a copy", "С какой кассеты идёт картинка: новая, прокатная, затёртая или копия с копии",
+      "Von welcher Kassette das Bild läuft: neu, aus der Videothek, abgenutzt oder eine Kopie einer Kopie", "De qué cinta sale la imagen: nueva, de videoclub, gastada o copia de una copia",
+      "La cassette d'où vient l'image : neuve, de vidéoclub, usée ou copie d'une copie", "De que fita vem a imagem: nova, de locadora, gasta ou cópia de uma cópia",
+      "映像を再生するテープ:新品、レンタル品、すり減ったテープ、コピーのコピー", "画面来自哪盘磁带：全新、租赁带、磨损带，或翻录的翻录",
+      "Da quale cassetta viene l'immagine: nuova, a noleggio, consumata o copia di una copia", "الشريط الذي تُعرض منه الصورة: جديد، أو مستأجر، أو بالٍ، أو نسخة عن نسخة" },
+    { "Fresh Tape", "Новая кассета",
+      "Neue Kassette", "Cinta nueva",
+      "Cassette neuve", "Fita nova",
+      "新品テープ", "全新磁带",
+      "Cassetta nuova", "شريط جديد" },
+    { "Rental Copy", "Прокатная копия",
+      "Videotheks-Kopie", "Copia de videoclub",
+      "Copie de vidéoclub", "Cópia de locadora",
+      "レンタル品", "租赁带",
+      "Copia a noleggio", "نسخة مستأجرة" },
+    { "Worn Tape", "Затёртая кассета",
+      "Abgenutzte Kassette", "Cinta gastada",
+      "Cassette usée", "Fita gasta",
+      "すり減ったテープ", "磨损磁带",
+      "Cassetta consumata", "شريط بالٍ" },
+    { "Copy of a Copy", "Копия с копии",
+      "Kopie einer Kopie", "Copia de copia",
+      "Copie de copie", "Cópia de cópia",
+      "コピーのコピー", "翻录的翻录",
+      "Copia di copia", "نسخة عن نسخة" },
+    /* 05.12.2026: GRAPHICS > Experimental > Low Health (gpu_vk_raster.cpp hurt_direct, dc_hurt.frag) */
+    { "Low Health", "Низкое здоровье",
+      "Wenig Gesundheit", "Salud baja",
+      "Santé faible", "Saúde baixa",
+      "体力低下", "低生命值",
+      "Salute bassa", "صحة منخفضة" },
+    { "Low Health Effect", "Эффект ранения",
+      "Effekt bei Verletzung", "Efecto de heridas",
+      "Effet de blessure", "Efeito de ferimento",
+      "負傷の演出", "受伤效果",
+      "Effetto ferite", "تأثير الإصابة" },
+    { "As Regina weakens the edges darken and a red mask beats with her heart; a blow flashes red. 0%: off", "Когда Регина слабеет, края темнеют, а красная маска бьётся в такт её сердцу; удар вспыхивает красным. 0% - выкл.",
+      "Wird Regina schwächer, dunkeln die Ränder ab und eine rote Maske schlägt mit ihrem Herzen; ein Treffer blitzt rot. 0%: aus", "Cuando Regina se debilita, los bordes se oscurecen y una máscara roja late con su corazón; un golpe destella en rojo. 0%: desactivado",
+      "Quand Regina faiblit, les bords s'assombrissent et un masque rouge bat avec son cœur ; un coup jette un éclair rouge. 0% : désactivé", "Quando Regina enfraquece, as bordas escurecem e uma máscara vermelha pulsa com o coração dela; um golpe pisca em vermelho. 0%: desligado",
+      "レジーナが弱るほど画面の端が暗くなり、赤いマスクが鼓動に合わせて脈打ちます。攻撃を受けると赤く光ります。0%:オフ", "蕾吉娜越虚弱，画面边缘越暗，红色遮罩随她的心跳搏动；受到攻击时边缘闪红。0%：关闭",
+      "Quando Regina si indebolisce, i bordi si scuriscono e una maschera rossa pulsa col suo cuore; un colpo lampeggia di rosso. 0%: disattivato", "كلما ضعفت ريجينا أظلمت الحواف ونبض قناع أحمر مع قلبها؛ والضربة تومض بالأحمر. 0%: إيقاف" },
+    { "Low Health Style", "Стиль ранения",
+      "Verletzungsstil", "Estilo de heridas",
+      "Style de blessure", "Estilo de ferimento",
+      "負傷の演出スタイル", "受伤效果风格",
+      "Stile ferite", "نمط الإصابة" },
+    { "Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat", "Классика: тёмные края и красный пульс. Ремейк: ещё прожилки, блёкнущий цвет и края, смазанные на каждом ударе сердца",
+      "Klassisch: dunkle Ränder und ein roter Puls. Remake: dazu Adern, verblassende Farben und Ränder, die bei jedem Schlag verwischen", "Clásico: bordes oscuros y un pulso rojo. Remake: además venas, color que se apaga y bordes que se emborronan con cada latido",
+      "Classique : bords sombres et pouls rouge. Remake : en plus des veines, des couleurs qui pâlissent et des bords flous à chaque battement", "Clássico: bordas escuras e um pulso vermelho. Remake: também veias, cores desbotando e bordas que borram a cada batida",
+      "クラシック:暗い縁と赤い脈動。リメイク:さらに血管、色あせ、鼓動ごとににじむ縁", "经典：边缘变暗并有红色脉动。重制版：另有血管纹路、褪色，以及每次心跳时变模糊的边缘",
+      "Classico: bordi scuri e un battito rosso. Remake: anche vene, colori che sbiadiscono e bordi che sfocano a ogni battito", "كلاسيكي: حواف داكنة ونبض أحمر. ريميك: وأيضاً عروق وألوان تبهت وحواف تتشوش مع كل نبضة" },
+    { "Classic", "Классика",
+      "Klassisch", "Clásico",
+      "Classique", "Clássico",
+      "クラシック", "经典",
+      "Classico", "كلاسيكي" },
+    { "Remake", "Ремейк",
+      "Remake", "Remake",
+      "Remake", "Remake",
+      "リメイク", "重制版",
+      "Remake", "ريميك" },
+    { "Heartbeat Vibration", "Вибрация сердцебиения",
+      "Herzschlag-Vibration", "Vibración del latido",
+      "Vibration du cœur", "Vibração dos batimentos",
+      "鼓動の振動", "心跳振动",
+      "Vibrazione del battito", "اهتزاز نبض القلب" },
+    { "In danger the pad beats with Regina's heart, as strongly as its vibration is set", "В опасности геймпад бьётся в такт сердцу Регины - с той силой, что задана для вибрации",
+      "In Gefahr schlägt das Gamepad mit Reginas Herz, so stark wie seine Vibration eingestellt ist", "En peligro el mando late con el corazón de Regina, con la fuerza de vibración ajustada",
+      "En danger, la manette bat avec le cœur de Regina, aussi fort que sa vibration est réglée", "Em perigo o controle pulsa com o coração de Regina, com a força de vibração definida",
+      "危険な状態では、コントローラーがレジーナの鼓動に合わせて振動します(強さは振動の設定どおり)", "危险状态下，手柄会随蕾吉娜的心跳振动，强度取决于振动设置",
+      "In pericolo il controller pulsa col cuore di Regina, con la forza di vibrazione impostata", "في الخطر تنبض يد التحكم مع قلب ريجينا بقوة الاهتزاز المضبوطة" },
+    /* 09.12.2026: GRAPHICS > Experimental > Upscaling (gpu_vk_raster.cpp fsr_*, main.cpp dc_raster_copy) */
+    { "Upscaling", "Масштабирование",
+      "Hochskalierung", "Escalado",
+      "Mise à l'échelle", "Ampliação",
+      "アップスケーリング", "画面放大",
+      "Ridimensionamento", "تكبير الصورة" },
+    { "Upscaling Filter", "Фильтр масштабирования",
+      "Skalierungsfilter", "Filtro de escalado",
+      "Filtre de mise à l'échelle", "Filtro de ampliação",
+      "アップスケーリング方式", "放大方式",
+      "Filtro di ridimensionamento", "مرشح التكبير" },
+    { "How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture",
+      "Как картинка увеличивается до экрана: плавное растяжение или AMD FSR 1.0 - чёткие края и мелкие детали. Только когда экран больше картинки",
+      "Wie das Bild auf den Bildschirm vergrößert wird: weiches Strecken oder AMD FSR 1.0 - scharfe Kanten und feine Details. Nur wenn der Bildschirm größer als das Bild ist",
+      "Cómo se amplía la imagen a la pantalla: un estirado suave o AMD FSR 1.0, con bordes nítidos y detalles finos. Solo cuando la pantalla es mayor que la imagen",
+      "Comment l'image est agrandie à l'écran : un étirement doux, ou AMD FSR 1.0 - des bords nets et des détails fins. Seulement si l'écran est plus grand que l'image",
+      "Como a imagem é ampliada para a tela: um esticamento suave ou AMD FSR 1.0 - bordas nítidas e detalhes finos. Só quando a tela é maior que a imagem",
+      "映像を画面まで拡大する方法:なめらかな引き伸ばし、またはAMD FSR 1.0(くっきりした輪郭と細部)。画面が映像より大きいときのみ",
+      "画面放大到屏幕的方式：平滑拉伸，或 AMD FSR 1.0——边缘清晰、细节丰富。仅在屏幕大于画面时生效",
+      "Come l'immagine viene ingrandita sullo schermo: uno stiramento morbido o AMD FSR 1.0, con bordi nitidi e dettagli fini. Solo se lo schermo è più grande dell'immagine",
+      "طريقة تكبير الصورة إلى الشاشة: تمديد ناعم، أو AMD FSR 1.0 بحواف حادة وتفاصيل دقيقة. فقط عندما تكون الشاشة أكبر من الصورة" },
+    { "Bilinear", "Билинейный",
+      "Bilinear", "Bilineal",
+      "Bilinéaire", "Bilinear",
+      "バイリニア", "双线性",
+      "Bilineare", "ثنائي الخطية" },
+    { "FSR Sharpness", "Резкость FSR",
+      "FSR-Schärfe", "Nitidez de FSR",
+      "Netteté FSR", "Nitidez do FSR",
+      "FSRのシャープネス", "FSR 锐化",
+      "Nitidezza FSR", "حدة FSR" },
+    { "How sharp FSR makes the enlarged picture; with FSR it takes the place of Sharpening. 0%: none",
+      "Насколько резкой FSR делает увеличенную картинку; с FSR она заменяет «Резкость». 0% - без неё",
+      "Wie scharf FSR das vergrößerte Bild macht; mit FSR ersetzt sie das Nachschärfen. 0%: keine",
+      "Qué tan nítida deja FSR la imagen ampliada; con FSR sustituye al Enfoque. 0%: ninguna",
+      "La netteté que FSR donne à l'image agrandie ; avec FSR, elle remplace l'Accentuation. 0% : aucune",
+      "Quão nítida o FSR deixa a imagem ampliada; com FSR substitui a Nitidez. 0%: nenhuma",
+      "FSRで拡大した映像のシャープさ。FSR使用時は「シャープネス」の代わりになります。0%:なし",
+      "FSR 放大后画面的锐利程度；启用 FSR 时取代“锐化”。0%：无",
+      "Quanto FSR rende nitida l'immagine ingrandita; con FSR sostituisce la Nitidezza. 0%: nessuna",
+      "مدى حدة الصورة المكبرة بواسطة FSR؛ ومع FSR تحل محل زيادة الحدة. 0%: بلا حدة" },
+    /* 09.12.2026: the words of the new-game screen in the letters of the title strips (gpu.c ng_build) - capitals, as
+     * the strips have them; their language is that of the game's strips (dc_tr_lang), not of the menu. Spanish without
+     * the accent, as its FACIL has none */
+    { "HARD", "СЛОЖНО", "SCHWER", "DIFICIL", "DIFFICILE", "DIFÍCIL", "ハード", "困难", "DIFFICILE", "صعب" },
+    { "RANDOMIZER", "РАНДОМАЙЗЕР", "RANDOMIZER", "ALEATORIO", "ALÉATOIRE", "ALEATÓRIO", "ランダマイザー", "随机化",
+      "CASUALE", "عشوائي" },
+    { "ON", "ВКЛ", "AN", "SÍ", "OUI", "SIM", "オン", "开", "SÌ", "تشغيل" },
+    { "OFF", "ВЫКЛ", "AUS", "NO", "NON", "NÃO", "オフ", "关", "NO", "إيقاف" },
 };
 
 /* Перевод строки меню. На английском (язык 0) возвращает её же — поиск не
@@ -1582,6 +1885,14 @@ const char *dc_tr(const char *en) {
         for (size_t i = 0; i < sizeof s_tr / sizeof s_tr[0]; i++)
             if (strcmp(s_tr[i][0], en) == 0) return s_tr[i][1];
     return en;   /* нет перевода — показываем как есть, а не пустоту */
+}
+/* 09.12.2026: a string of the table in the language given - the words of the new-game screen go in the language of the
+ * game's own strips, not of the menu (gpu.c ng_build) */
+const char *dc_tr_lang(const char *en, int lang) {
+    if (lang <= 0 || lang >= DC_LANG_COUNT || !en) return en;
+    for (size_t i = 0; i < sizeof s_tr8 / sizeof s_tr8[0]; i++)
+        if (strcmp(s_tr8[i][0], en) == 0) return s_tr8[i][lang] ? s_tr8[i][lang] : en;
+    return en;
 }
 
 static int s_open;
@@ -1867,11 +2178,57 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
                                                     * 4 bleach bypass (DC_GRADE wins) */
     { "gfx.grain",     0.0f,  0.f, 1.f, 0.0f },    /* film grain over the 3D picture, 0 - off (DC_GRAIN wins) */
     { "gfx.vignette",  0.0f,  0.f, 1.f, 0.0f },    /* darker corners of the picture, 0 - off (DC_VIGNETTE wins) */
+    { "gfx.lens",      0.0f,  0.f, 1.f, 0.0f },    /* 11.12.2026: the 3D picture bent as by a camera lens, 0 - off (DC_LENS wins) */
+    { "gfx.lens_ca",   0.0f,  0.f, 1.f, 0.0f },    /* its colours part towards the edges (chromatic aberration), 0 - off (DC_LENS_CA) */
+    { "gfx.vhs",       0.0f,  0.f, 1.f, 0.0f },    /* 06.12.2026: the VHS filter over the whole picture, 0 - off (DC_VHS wins) */
+    { "gfx.vhs_chaos", 0.5f,  0.f, 1.f, 0.5f },    /* 03.12.2026: how often and how wildly the tape plays up, 0 - never (DC_VHS_CHAOS) */
+    { "gfx.vhs_tape",  1.0f,  0.f, 3.f, 1.0f },    /* the tape: 0 fresh, 1 a rental copy, 2 worn, 3 a copy of a copy (DC_VHS_TAPE) */
+    { "gfx.hurt",      1.0f,  0.f, 1.f, 1.0f },    /* 05.12.2026: the wounds on the screen at low health, 0 - off (DC_HURT wins) */
+    { "gfx.hurt_style", 1.0f, 0.f, 1.f, 1.0f },    /* 0 classic (the darkness, the red pulse), 1 as the remakes (DC_HURT_STYLE) */
+    { "gfx.hurt_pad",  1.0f,  0.f, 1.f, 1.0f },    /* in danger the pad beats with her heart (DC_HURT_PAD wins) */
+    { "hurt.from",     0.6f, 0.2f, 1.f, 0.6f },    /* her share of HP where the edges begin to darken (no menu row) */
+    { "hurt.red",      0.45f, 0.15f, 1.f, 0.45f }, /* and where the red begins */
+    { "gfx.upscale",   1.0f,  0.f, 1.f, 1.0f },    /* 09.12.2026: the picture onto a bigger screen: 0 - bilinear, 1 - AMD FSR 1.0 (DC_FSR wins) */
+    { "gfx.fsr_sharp", 0.8f,  0.f, 1.f, 0.8f },    /* FSR's own sharpening (RCAS) in place of gfx.sharpen, 0 - none (DC_FSR_SHARP wins) */
     { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
     { "gfx.detail",    0.5f,  0.f, 1.f, 0.5f },    /* a fine grain of the material close to the camera, 0 - off (DC_DETAIL wins) */
     { "gfx.contact",   0.6f,  0.f, 1.f, 0.6f },    /* 03.12.2026: a soft shadow under the characters' feet (DC_CONTACT wins) */
     { "gfx.rim",       0.4f,  0.f, 1.f, 0.4f },    /* a thin light along the characters' edges (DC_RIM wins) */
     { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
+    { "gfx.mist",      0.5f,  0.f, 1.f, 0.5f },    /* 09.12.2026: a mist low over the floor in the room's light, 0 - off (DC_MIST wins) */
+    { "gfx.smoke",     0.7f,  0.f, 1.f, 0.7f },    /* puffs of smoke after shots, a cloud after a grenade, 0 - off (DC_SMOKE wins) */
+    /* 09.12.2026: COMBAT (player: "do the combat and shooting first") - GRAPHICS > Experimental > Combat */
+    { "gfx.bloodmist", 0.7f,  0.f, 1.f, 0.7f },    /* a dark red mist where her round goes into a creature, 0 - off (DC_BLOODMIST wins) */
+    { "hud.ammo",      1.0f,  0.f, 1.f, 1.0f },    /* while she aims, the rounds in her gun by the crosshair (DC_HUD_AMMO wins) */
+    { "hud.health",    1.0f,  0.f, 1.f, 1.0f },    /* after a blow or healing, the ring of her health for a moment (DC_HUD_HEALTH) */
+    { "game.crit",     0.0f,  0.f, 1.f, 0.0f },    /* now and then a round of her handgun strikes crit.mult times as hard (DC_CRIT) */
+    { "crit.chance",   0.10f, 0.f, 1.f, 0.10f },   /* its chance a shot (no menu row) */
+    { "crit.mult",     3.0f,  1.f, 10.f, 3.0f },   /* how many times as hard (no menu row) */
+    /* 11.12.2026 (player: "add even more from the remakes") - GRAPHICS > Experimental > Combat */
+    { "cam.shake",     1.0f,  0.f, 2.f, 1.0f },    /* the camera shakes on a blow, trembles with the game's motors, 0 - off (DC_CAM_SHAKE) */
+    { "game.noise",    0.0f,  0.f, 1.f, 0.0f },    /* her shots draw one more raptor into the rooms with raptors (DC_NOISE wins) */
+    { "noise.max",     0.5f,  0.f, 1.f, 0.5f },    /* the most the noise gives a visit (no menu row) */
+    /* 11.12.2026 (player: "let's do the casings") - GRAPHICS > Experimental > Combat */
+    { "gfx.casings",   0.0f,  0.f, 1.f, 0.0f },    /* the spent cases fly out and lie on the floor, 1 - till she leaves the room (11.12.2026;
+                                                   * was 0..2, half a minute at 1), less - a minute at full, 0 - off (DC_CASINGS);
+                                                   * off by default: the game's own cases fly too (pt_renderer.c, the probe) */
+    { "casings.pump",  0.35f, 0.f, 1.f, 0.35f },   /* the shotgun's shell comes out with the pump, seconds after the shot (no menu row) */
+    /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
+    { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
+    { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
+    { "hard.heal",     0.7f, 0.1f, 1.f, 0.7f },    /* stage 2: what a Med Pak heals is multiplied by this */
+    { "hard.bleed",    2.0f,  1.f, 6.f, 2.0f },    /* stage 2: bleeding takes this many times as much */
+    { "hard.haste",    4.0f,  1.f, 8.f, 4.0f },    /* stage 3: the raptor's clocks of stamping before a strike run this fast */
+    /* 09.12.2026: the new-game screen (main.cpp dc_newgame_apply) sets these; memory.c ri_cfg reads them (DC_RAND_ITEMS wins) */
+    { "rand.items",    0.0f,  0.f, 1.f, 0.0f },    /* the items of chance: 1 - the rounds and medicines of the rooms drawn anew */
+    { "rand.seed",     1.0f,  1.f, 9999999.f, 1.0f },  /* their seed - a new one at every NEW GAME with the randomizer on */
+    /* 09.12.2026: the creatures of chance (memory.c), with the randomizer on; 0 - that part off */
+    { "rand.raptor",      0.15f, 0.f, 1.f,  0.15f },   /* one more raptor in a room with raptors: the share of the visits */
+    { "rand.raptor.hard", 0.35f, 0.f, 1.f,  0.35f },   /* the same in Hard */
+    { "rand.tough",       0.2f,  0.f, 0.6f, 0.2f },    /* each raptor and pteranodon its own share of her hits: the spread */
+    { "rand.tough.hard",  0.3f,  0.f, 0.6f, 0.3f },    /* the same in Hard, on top of hard.dinohp */
+    { "rand.haste",       0.35f, 0.f, 0.8f, 0.35f },   /* Hard: each raptor its own haste before a strike (times hard.haste) */
+    { "rand.bite",        0.25f, 0.f, 0.6f, 0.25f },   /* Hard: each blow she takes its own weight (times hard.taken) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
@@ -1886,6 +2243,7 @@ float dc_cfg_extra(const char *id, float def) {
         if (strcmp(id, s_extra[i].id) == 0) return s_extra[i].v;
     return def;
 }
+int dc_cfg_extra_set(const char *id, float v) { return extra_set(id, v); }   /* 09.12.2026: main.cpp, the new-game screen */
 
 /* 01.12.2026 (player: "can you add all your settings to the menu? Let it be text and not so pretty"): THE SUBPAGE
  * GRAPHICS > Experimental. The table of the menu lives in main.cpp (a file of the framework); dc_menu_init puts these rows
@@ -1913,11 +2271,37 @@ MINE_ROW(mine_bloom, "gfx.bloom")
 MINE_ROW(mine_grade, "gfx.grade")
 MINE_ROW(mine_grain, "gfx.grain")
 MINE_ROW(mine_vignette, "gfx.vignette")
+MINE_ROW(mine_lens, "gfx.lens")                      /* 11.12.2026: the lens */
+MINE_ROW(mine_lensca, "gfx.lens_ca")
+MINE_ROW(mine_vhs, "gfx.vhs")
+MINE_ROW(mine_vhschaos, "gfx.vhs_chaos")
+MINE_ROW(mine_vhstape, "gfx.vhs_tape")
+static const char *s_ch_vhstape[] = { "Fresh Tape", "Rental Copy", "Worn Tape", "Copy of a Copy", NULL };
+MINE_ROW(mine_hurt, "gfx.hurt")                      /* 05.12.2026: the wounds on the screen */
+MINE_ROW(mine_hurtstyle, "gfx.hurt_style")
+MINE_ROW(mine_hurtpad, "gfx.hurt_pad")
+/* 09.12.2026 (player: "still no vibration on the Steam Deck"): turning Heartbeat Vibration on gives one short buzz of the
+ * pad (main.cpp dc_pad_test_buzz) - a test that its motors answer at all, also with the game paused */
+extern void dc_pad_test_buzz(void);
+static void mine_hurtpad_buzz_set(float v) { mine_hurtpad_set(v); if (v >= 0.5f) dc_pad_test_buzz(); }
+static const char *s_ch_hurtstyle[] = { "Classic", "Remake", NULL };
+MINE_ROW(mine_upscale, "gfx.upscale")                /* 09.12.2026: FSR 1.0 */
+MINE_ROW(mine_fsrsharp, "gfx.fsr_sharp")
+static const char *s_ch_upscale[] = { "Bilinear", "FSR 1.0", NULL };
 MINE_ROW(mine_texedge, "gfx.texedge")
 MINE_ROW(mine_detail, "gfx.detail")
 MINE_ROW(mine_contact, "gfx.contact")
 MINE_ROW(mine_rim, "gfx.rim")
 MINE_ROW(mine_depthfog, "gfx.depthfog")
+MINE_ROW(mine_mist, "gfx.mist")                      /* 09.12.2026: the room mist and the gun smoke */
+MINE_ROW(mine_smoke, "gfx.smoke")
+MINE_ROW(mine_bloodmist, "gfx.bloodmist")            /* 09.12.2026: combat */
+MINE_ROW(mine_hudammo, "hud.ammo")
+MINE_ROW(mine_hudhealth, "hud.health")
+MINE_ROW(mine_crit, "game.crit")
+MINE_ROW(mine_shake, "cam.shake")                    /* 11.12.2026: the live camera, the noise of her shots */
+MINE_ROW(mine_noise, "game.noise")
+MINE_ROW(mine_casings, "gfx.casings")                /* 11.12.2026: the shell casings */
 static const char *s_ch_grade[] = { "As Is", "Cinematic", "Cold Horror", "Warm Film", "Bleach Bypass", NULL };
 static const char *s_ch_aniso[] = { "Off", "2x", "4x", "8x", "16x", NULL };
 static float mine_aniso_get(void) {                  /* the value 1, 2, 4, 8, 16 in the file - the choice 0..4 here */
@@ -1957,6 +2341,13 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_scrfilter_get, mine_scrfilter_set, 0, NULL },
     { NULL, "Screen Crispness", "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_scrsharp_get, mine_scrsharp_set, 100.0f, NULL },
+    /* 09.12.2026 (player: a monitor now - "do 1"): gpu_vk_raster.cpp fsr_*, main.cpp dc_raster_copy */
+    { NULL, "Upscaling", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Upscaling Filter",
+      "How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_upscale, mine_upscale_get, mine_upscale_set, 0, NULL },
+    { NULL, "FSR Sharpness", "How sharp FSR makes the enlarged picture; with FSR it takes the place of Sharpening. 0%: none",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.8f, NULL, mine_fsrsharp_get, mine_fsrsharp_set, 100.0f, NULL },
     { NULL, "Picture", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Sharpening", "Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_sharpen_get, mine_sharpen_set, 100.0f, NULL },
@@ -1977,6 +2368,27 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_grain_get, mine_grain_set, 100.0f, NULL },
     { NULL, "Vignette", "The corners of the picture grow darker, as through a camera lens. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vignette_get, mine_vignette_set, 100.0f, NULL },
+    /* 11.12.2026 (player: "add even more from the remakes"): gpu_vk_raster.cpp lens_run, dc_lens.frag */
+    { NULL, "Lens Distortion", "The 3D picture bends a little, as through a camera lens; the interface and text stay straight. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_lens_get, mine_lens_set, 100.0f, NULL },
+    { NULL, "Chromatic Aberration",
+      "Towards the edges of the 3D picture its colours part a little, as in a real lens: red outwards, blue inwards. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_lensca_get, mine_lensca_set, 100.0f, NULL },
+    { NULL, "VHS Filter", "The look of a videotape on an old TV: colour that bleeds, tape noise, a wavering picture. The whole picture. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_vhs_get, mine_vhs_set, 100.0f, NULL },
+    { NULL, "VHS Chaos", "How often and how wildly the tape plays up: tracking bands, jumps, rolls, snow, creases, a clogged head. 0%: calm",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_vhschaos_get, mine_vhschaos_set, 100.0f, NULL },
+    { NULL, "VHS Tape", "The tape the picture plays from: a fresh one, a rental copy, a worn one, or a copy made from a copy",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 3, 1, 1, s_ch_vhstape, mine_vhstape_get, mine_vhstape_set, 0, NULL },
+    /* 05.12.2026 (player: "at low health - darker edges and a red mask that pulses at the edges"): gpu_vk_raster.cpp hurt_* */
+    { NULL, "Low Health", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Low Health Effect", "As Regina weakens the edges darken and a red mask beats with her heart; a blow flashes red. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 1.0f, NULL, mine_hurt_get, mine_hurt_set, 100.0f, NULL },
+    { NULL, "Low Health Style",
+      "Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat",
+      0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_hurtstyle, mine_hurtstyle_get, mine_hurtstyle_set, 0, NULL },
+    { NULL, "Heartbeat Vibration", "In danger the pad beats with Regina's heart, as strongly as its vibration is set",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hurtpad_get, mine_hurtpad_buzz_set, 0, NULL },
     { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
@@ -1984,6 +2396,41 @@ static const DcOpt s_mine[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_rim_get, mine_rim_set, 100.0f, NULL },
     { NULL, "Depth Haze", "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_depthfog_get, mine_depthfog_set, 100.0f, NULL },
+    /* 09.12.2026 (player: "1, 2 and 3"): gpu_vk_raster.cpp "THE ROOM MIST AND THE GUN SMOKE" */
+    { NULL, "Mist and Smoke", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Room Mist",
+      "A mist drifts low over the floor in the room's own light: barely there indoors, a night ground mist under the open sky. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_mist_get, mine_mist_set, 100.0f, NULL },
+    { NULL, "Gun Smoke",
+      "Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_smoke_get, mine_smoke_set, 100.0f, NULL },
+    /* 09.12.2026 (player: "do the combat and shooting first"): main.cpp dc_hud_frame (the counter, the ring), pt_renderer.c
+     * dc_crit_mult (the critical shot), gpu_vk_raster.cpp dcvk_blood_add (the blood mist) */
+    { NULL, "Combat", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Ammo Counter",
+      "While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudammo_get, mine_hudammo_set, 0, NULL },
+    { NULL, "Health Ring",
+      "After a blow or healing, a ring of Regina's health shows for a moment in the bottom right corner",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudhealth_get, mine_hudhealth_set, 0, NULL },
+    { NULL, "Critical Shots",
+      "Now and then a handgun round strikes three times as hard (in Modern, only with the crosshair settled): a gold flash and a short buzz",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_crit_get, mine_crit_set, 0, NULL },
+    { NULL, "Blood Mist",
+      "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_bloodmist_get, mine_bloodmist_set, 100.0f, NULL },
+    /* 11.12.2026 (player: "let's do the casings"): gpu_vk_raster.cpp "THE SHELL CASINGS" (dcvk_casing_add, dc_casing.vert/.frag) */
+    { NULL, "Shell Casings",
+      "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: at 100% till she leaves the room, below that they fade sooner (half a minute at 50%). 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_casings_get, mine_casings_set, 100.0f, NULL },
+    /* 11.12.2026 (player: "add even more from the remakes"): main.cpp dc_shake_frame (the live camera), memory.c
+     * dc_noise_shot (the noise of her shots: one more raptor by extra_raptor_tick) */
+    { NULL, "Camera Shake",
+      "In Modern the camera shakes when Regina takes a blow and trembles while the game shakes the pad. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 2, 0.05f, 1.0f, NULL, mine_shake_get, mine_shake_set, 100.0f, NULL },
+    { NULL, "Noise Draws Raptors",
+      "Raptors hear Regina's shots: the more she fires, the likelier one more comes into a room with raptors. The noise fades in a minute or two",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_noise_get, mine_noise_set, 0, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
@@ -2749,6 +3196,7 @@ static void mine_reset(float v) {
     int n = 0;
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
         float d = s_extra[i].d;
+        if (strncmp(s_extra[i].id, "rand.", 5) == 0) continue;   /* 09.12.2026: the new-game screen's choice, not a picture's */
         for (int k = 0; k < s_def_n; k++)
             if (strcmp(s_def_key[k], s_extra[i].id) == 0) d = s_def_val[k];
         if (fabsf(s_extra[i].v - d) > 1e-4f) { extra_set(s_extra[i].id, d); n++; }
@@ -2796,6 +3244,7 @@ static int fast_off(const char *id) {
     o->set(off);
     return 1;
 }
+/* 09.12.2026: the room mist and the gun smoke stay as they are - one pass over the pixels and a few hundred particles, light for the Deck */
 static void mine_fast(float v) {
     (void)v;
     int n = fast_choice("scr.render", "720p", 1) + fast_choice("gfx.aa", "FXAA", 0) + fast_choice("gfx.ao", "Low", 1);
