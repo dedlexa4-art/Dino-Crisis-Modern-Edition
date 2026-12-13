@@ -14,6 +14,8 @@ Update: run the new Setup and install into the same folder - your saves, setting
 
 Remove the game: `Uninstall.exe` in its folder.
 
+Portable: the game folder can be moved with the disc image in it.
+
 Without the setup window: download `DinoCrisisME_unpacked.zip` from Releases (the same files Setup carries), unpack it and run from that folder:
 
 ```
@@ -58,6 +60,7 @@ mod\tools\python\python.exe -I installer\dcme_install.py -DiscPath "D:\Dino Cris
 - A steady terminal at the start of the game: the briefing's terminal, where Regina reads the message, and the other terminals of the game lay a copy of the last picture at half its brightness under each new page - their afterglow. A frame now and then lost its page under that copy and flashed as the picture before it at half its brightness. The copy is now drawn flat, in the game's order, under the page; and when a frame is due after the copy but before its page, the whole frame of the other buffer is shown, or the previous picture stays (two frames in a row at most), and the copy waits for its page in the next frame. `DC_COPY_2D=0` and `DC_COPY_TAIL=0` turn the two parts off, for tests; the lines `raster: the frame copy came` and `raster: screen 1 - the frame copy alone` of the log say when they worked
 - More frames on the Steam Deck: the shader of the 3D picture needs far fewer registers (on the Deck's GPU 10 groups of pixels at a time instead of 6, also in frames with a shot's flash), the mod's effects that are off leave the shader altogether, and the halo's blur takes fewer samples. One press lowers the heavy settings: Modern Options > Graphics > Experimental > Faster on Steam Deck - Render Resolution 720p, FXAA, Ambient Occlusion Low; Shadows, Lamp Haze, Materials, Smooth Outlines, Surface Relief and Close-Up Detail off (each can be turned back by hand)
 - Anisotropic filtering of the HD textures from mods (Modern Options > Graphics > Experimental: Anisotropic Filtering, after a restart). The settings of that page are kept in `data\dc_user.cfg` (`gfx.texfilter`, `gfx.texsharp`, `gfx.texfar`, `gfx.sharpen`, `gfx.screenfilter`, `gfx.screensharp`, `gfx.dither`, `gfx.lightsoft`, `gfx.aolit`, `gfx.aniso`, `gfx.texedge`, `gfx.relief`, `gfx.detail`, `gfx.contact`, `gfx.rim`, `gfx.depthfog`, `gfx.mist`, `gfx.smoke`, `gfx.bloodmist`, `gfx.casings`, `casings.pump`, `hud.ammo`, `hud.health`, `game.crit`, `cam.shake`, `game.noise`, `noise.max`, `gfx.bloom`, `gfx.grade`, `gfx.grain`, `gfx.vignette`, `gfx.lens`, `gfx.lens_ca`, `gfx.vhs`, `gfx.vhs_chaos`, `gfx.vhs_tape`, `gfx.hurt`, `gfx.hurt_style`, `gfx.hurt_pad`, `hurt.from`, `hurt.red`, `gfx.upscale`, `gfx.fsr_sharp`, `mods.maps`, `mods.texdump`); the `DC_*` variables of the environment win over them, for tests
+- HD texture packs: unpack the pack into a folder in `mods\Third-Party Texture Packs` and start the game
 - Mod support: a mods folder the game picks up while running, and [Dino Crisis ME Studio](https://github.com/Rotmill/Dino-Crisis-Studio) to export and replace characters, rooms, textures, sounds and videos
 - Models from mods move as smoothly as the game's own: in the frames between the game's ticks each bone of a character from mods (Regina, a creature, an NPC) and of a weapon from mods in her hand goes its share of the way to the next pose, along the same bones the game's own models follow - a model from mods no longer stands at the pose of the tick and then jumps (`DC_MESH_WARP=0` - as before)
 - Textures exported by the game itself, without Studio: Modern Options > Graphics > Experimental > Export Game Textures (or `DC_TEX_DUMP=1`) - each texture the game draws goes to `texdump\textures\<room>\` next to `DinoCrisisME.exe` as a PNG with its line of `index.txt`, ready to draw over and put into `mods`; `mod/tools/texpack_check.py` takes that folder as the originals
@@ -82,9 +85,11 @@ Your own Dino Crisis disc image (Track 1 `.bin` or `.cue`), one of:
 | Dino Crisis (Italy) PAL | SLES-02210 | + `.sbi` |
 | Dino Crisis (Spain) PAL | SLES-02211 | + `.sbi` |
 | Dino Crisis (Japan) | SLPS-02180 | |
-| Dino Crisis, Russian translations | SLUS-00922 | the USA disc translated: VIT / Akella (also v2 and ViT v3), Vector, Golden Leon, Enterity, RGR Studio, Paradox |
+| Dino Crisis, Russian translations | SLUS-00922 | the USA disc translated: VIT / Akella (also v2 and ViT v3), Vector, Golden Leon, Enterity, RGR Studio, Paradox, Paradox / Akella |
 | Dino Crisis, Russian voice-over | SLPS-02180 | the Japanese disc, by SRU |
 | Dino Crisis, Arabic translation | SLPS-02180 | by abodora |
+| Dino Crisis, Brazilian Portuguese | SLUS-00922 | the USA disc patched with the fan translation v1.3 by Lion-Man, Master_Luc and ajkmetiuk |
+| Dino Crisis, Polish | SLUS-00922 | the USA disc patched with the fan translation 0.9.0-beta.1 by RetroFajne.pl |
 
 `.sbi` is the LibCrypt file of a PAL disc, next to the image (the same file DuckStation uses).
 
@@ -92,12 +97,14 @@ Windows 10 or 11, 64-bit, a graphics card with Vulkan.
 
 ## Known issues
 
-- Integrated graphics. At the first start the game turns its graphics down once: Shadows off, Ambient Occlusion Low, Anti-Aliasing SMAA. You can change them in Modern Options > Graphics.
+- Integrated graphics. At the first start the game turns its graphics down once: Shadows off, Ambient Occlusion Low, Anti-Aliasing SMAA, and Render Resolution 720p if it is still slow. You can change them in Modern Options > Graphics.
 - Windows 11 Smart App Control. If setup stops at "Recompiling the game to C", this Windows feature is probably on. It only lets through apps it already knows, and the game is built from your disc right on your PC, so to Windows it is a brand-new app. To install and play, set Smart App Control to Off (Windows Security > App & browser control > Smart App Control settings) and run setup again.
 
 ## Reporting a problem
 
 Send the log to the developer: `DinoCrisisME_log.txt` next to `DinoCrisisME.exe`, or `install-log.txt` in the install folder if setup stopped. For motion that jerks, start the game with `DinoCrisisME_diag.bat` from Releases (put it next to `DinoCrisisME.exe`): the log then also tells what the frames between the game's ticks did. Attach it to an [issue](https://github.com/dedlexa4-art/Dino-Crisis-Modern-Edition/issues), or use the Discord link in the game's main menu.
+
+The game runs slow: press F1 in the game, play the slow part, press F1 again and send `DinoCrisisME_perf.txt` (next to `DinoCrisisME.exe`) too.
 
 ## What is in this repository
 
