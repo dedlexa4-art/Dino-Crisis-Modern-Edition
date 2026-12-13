@@ -40,10 +40,12 @@
 #include "dc_settings.h"          /* коды DC_MENU_* */
 #include "dc_splash_layout.h"     /* прямоугольники, места подписей, коды языков — сгенерированы render.py */
 #include "dc_menu_atlas.h"        /* атлас строк меню настроек — тоже render.py */
+#include "dc_font.h"              /* 13.12.2026: strings the atlas lacks - drawn here (mt_dyn) */
 #include "dc_binds.h"             /* 04.10 (6): назначения кнопок — строки подстраниц и своя раскладка на вкладке клавиатуры */
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1073,12 +1075,209 @@ static int         s_msb_on, s_msb_drag, s_msb_n, s_msb_fit, s_msel_seen = -1;
 static float       s_msb_x0, s_msb_x1, s_msb_y0, s_msb_h, s_msb_ty, s_msb_th, s_msb_grab;
 static int sb_old(void) { static int v = -1; if (v < 0) { const char *e = SDL_getenv("DC_MENU_SB_OLD"); v = (e && *e == '1') ? 1 : 0; } return v; }
 
+/* ⭐ 13.12.2026 (player: "In the new version a window in the corner shows how the game looks while you change the graphics...
+ * I want my graphics settings on that same tab"): STRINGS THE ATLAS LACKS - DRAWN HERE. The atlas (render.py, not in the
+ * repo) holds the strings of v1.08's rows only, and a tab with any other string fell back to the old text menu - without the
+ * window with the game. Now a missing string is registered (mt_need, in mt_page_ok) and drawn with dc_font, in the language
+ * of the menu (dc_tr_lang), into a texture of its own per language: white letters, alpha - their coverage, the same as the
+ * atlas, so the tints and blit_piece work unchanged. Its number is DC_MT_N + its place in s_mtd; mt_r / mt_t give its frame
+ * and texture. Sizes as the atlas has them (the capitals of LBL 15 px in a 28 px line, HDR 17 in 29 - bold and in capitals,
+ * VAL 15 in 26, the hint 684 px wide by lines of 28, Arabic to the right). DC_MENU_DYN=0 - as it was (the old menu) */
+static int mt_dyn_on(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = SDL_getenv("DC_MENU_DYN"); v = (e && *e == '0') ? 0 : 1; }
+    return v;
+}
+struct MtDyn { int cat; std::string key; };
+static std::vector<MtDyn>    s_mtd;
+static std::vector<float>    s_mtd_rect[DC_MT_LANGS];       /* 4 per string, as k_mt_rect */
+static std::vector<uint32_t> s_mtd_px[DC_MT_LANGS];         /* ARGB, MTD_W wide */
+static int                   s_mtd_h[DC_MT_LANGS], s_mtd_cx[DC_MT_LANGS], s_mtd_cy[DC_MT_LANGS], s_mtd_rowh[DC_MT_LANGS];
+static size_t                s_mtd_done[DC_MT_LANGS];
+static SDL_Texture          *s_mtd_tex[DC_MT_LANGS];
+static int                   s_mtd_tex_h[DC_MT_LANGS], s_mtd_gen[DC_MT_LANGS];
+static const float           k_mt_zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+enum { MTD_W = 2048, MTD_MAX = 1024, MTD_HINT_W = 684 };
+
 static int mt_find(int cat, const char *key)
 {
     if (!key) return -1;
     for (int i = 0; i < DC_MT_N; i++)
         if (k_mt_key[i].cat == cat && std::strcmp(k_mt_key[i].key, key) == 0) return i;
+    for (size_t d = 0; d < s_mtd.size(); d++)
+        if (s_mtd[d].cat == cat && s_mtd[d].key == key) return DC_MT_N + (int)d;
     return -1;
+}
+/* the frame of string i in language L (a string of ours not drawn yet - an empty one) and its texture */
+static const float *mt_r(int L, int i)
+{
+    if (i < DC_MT_N) return k_mt_rect[L][i];
+    const size_t d = (size_t)(i - DC_MT_N);
+    return d < s_mtd_done[L] ? &s_mtd_rect[L][d * 4] : k_mt_zero;
+}
+static SDL_Texture *mt_t(SDL_Texture *ta, int L, int i) { return i < DC_MT_N ? ta : s_mtd_tex[L]; }
+/* the string in the atlas, or one more of ours; -1 - neither (DC_MENU_DYN=0, no font, a kind we do not draw) */
+static int mt_need(int cat, const char *key)
+{
+    const int i = mt_find(cat, key);
+    if (i >= 0 || !key) return i;
+    if (!mt_dyn_on() || !dc_font_ready() || s_mtd.size() >= MTD_MAX) return -1;
+    if (cat != DC_MT_LBL && cat != DC_MT_HDR && cat != DC_MT_VAL && cat != DC_MT_DIG && cat != DC_MT_HINT &&
+        cat != DC_MT_NOTE && cat != DC_MT_TAB) return -1;
+    s_mtd.push_back(MtDyn{ cat, key });
+    return DC_MT_N + (int)s_mtd.size() - 1;
+}
+
+/* UTF-8: one code point (bad bytes - one by one) and back */
+static const char *mtd_next(const char *p, unsigned *cp)
+{
+    const unsigned char c = (unsigned char)*p;
+    int n = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+    if (n < 0) { *cp = c; return p + 1; }
+    unsigned v = n == 0 ? c : n == 1 ? (c & 0x1F) : n == 2 ? (c & 0x0F) : (c & 0x07);
+    for (int k = 1; k <= n; k++) {
+        if (((unsigned char)p[k] & 0xC0) != 0x80) { *cp = c; return p + 1; }
+        v = (v << 6) | ((unsigned char)p[k] & 0x3F);
+    }
+    *cp = v;
+    return p + 1 + n;
+}
+static void mtd_put(std::string &o, unsigned v)
+{
+    if (v < 0x80) o += (char)v;
+    else if (v < 0x800) { o += (char)(0xC0 | (v >> 6)); o += (char)(0x80 | (v & 0x3F)); }
+    else if (v < 0x10000) { o += (char)(0xE0 | (v >> 12)); o += (char)(0x80 | ((v >> 6) & 0x3F)); o += (char)(0x80 | (v & 0x3F)); }
+    else { o += (char)(0xF0 | (v >> 18)); o += (char)(0x80 | ((v >> 12) & 0x3F)); o += (char)(0x80 | ((v >> 6) & 0x3F)); o += (char)(0x80 | (v & 0x3F)); }
+}
+/* headers are in capitals, as the atlas draws them: Latin, Latin-1, Greek, Cyrillic */
+static std::string mtd_upper(const char *s)
+{
+    std::string o;
+    for (const char *p = s; *p; ) {
+        unsigned v;
+        p = mtd_next(p, &v);
+        if (v >= 'a' && v <= 'z') v -= 32;
+        else if (v >= 0xE0 && v <= 0xFE && v != 0xF7) v -= 32;
+        else if (v >= 0x100 && v <= 0x17F && (v & 1) && v != 0x131 && v != 0x138 && v != 0x149 && v != 0x17F) v -= 1;
+        else if (v >= 0x3B1 && v <= 0x3C9 && v != 0x3C2) v -= 32;
+        else if (v >= 0x430 && v <= 0x44F) v -= 32;
+        else if (v >= 0x450 && v <= 0x45F) v -= 80;
+        else if (v >= 0x460 && v <= 0x4FF && (v & 1)) v -= 1;
+        mtd_put(o, v);
+    }
+    return o;
+}
+/* the hint into lines no wider than w: by words; a run without spaces (Chinese, Japanese) - by characters */
+static std::vector<std::string> mtd_wrap(const std::string &t, int px, int w)
+{
+    std::vector<std::string> tok;
+    for (const char *p = t.c_str(); *p; ) {
+        const char *q = p;
+        unsigned v;
+        const char *n = mtd_next(p, &v);
+        if (v == ' ' || v >= 0x2E80) { tok.emplace_back(p, n); p = n; continue; }
+        while (*q) {
+            const char *nq = mtd_next(q, &v);
+            if (v == ' ' || v >= 0x2E80) break;
+            q = nq;
+        }
+        tok.emplace_back(p, q);
+        p = q;
+    }
+    std::vector<std::string> lines;
+    std::string cur;
+    for (const std::string &k : tok) {
+        if (k == "\n") continue;
+        const std::string tryl = cur + k;
+        if (cur.empty() || dc_font_text_width_px(tryl.c_str(), px, 0, 0) <= w) { if (!(cur.empty() && k == " ")) cur = tryl; continue; }
+        while (!cur.empty() && cur.back() == ' ') cur.pop_back();
+        lines.push_back(cur);
+        cur = (k == " ") ? std::string() : k;
+    }
+    while (!cur.empty() && cur.back() == ' ') cur.pop_back();
+    if (!cur.empty() || lines.empty()) lines.push_back(cur);
+    return lines;
+}
+/* draw the strings registered since the last time into language L's sheet; the texture - anew when the sheet grew or the
+ * device was reset (g_dc_ren_gen), else only updated */
+extern int g_dc_ren_gen;
+static void mt_dyn_build(SDL_Renderer *r, int L)
+{
+    if (L < 0 || L >= DC_MT_LANGS || s_mtd.empty()) return;
+    if (s_mtd_tex[L] && s_mtd_gen[L] != g_dc_ren_gen) { SDL_DestroyTexture(s_mtd_tex[L]); s_mtd_tex[L] = nullptr; }
+    if (s_mtd_done[L] == s_mtd.size() && s_mtd_tex[L]) return;
+    const Uint64 t0 = SDL_GetPerformanceCounter();
+    const size_t from = s_mtd_done[L];
+    struct Kind { int cap, style, bold, h, base; };
+    auto kind = [](int cat) -> Kind {
+        const int hb = dc_font_has_bold() ? 0 : 1;
+        switch (cat) {
+        case DC_MT_HDR: return Kind{ 17, 1, hb, 29, 24 };
+        case DC_MT_TAB: return Kind{ 14, 1, hb, 25, 20 };
+        case DC_MT_VAL: case DC_MT_DIG: return Kind{ 15, 0, 0, 26, 21 };
+        default: return Kind{ 15, 0, 0, 28, 22 };             /* LBL, HINT (a line), NOTE */
+        }
+    };
+    s_mtd_rect[L].resize(s_mtd.size() * 4);
+    std::vector<unsigned char> cov;
+    for (size_t d = from; d < s_mtd.size(); d++) {
+        const MtDyn &m = s_mtd[d];
+        const Kind k = kind(m.cat);
+        const int px = dc_font_fit_px(k.cap, k.style);
+        const char *tr = dc_tr_lang(m.key.c_str(), L);
+        std::string txt = (m.cat == DC_MT_HDR) ? mtd_upper(tr ? tr : m.key.c_str()) : std::string(tr ? tr : m.key.c_str());
+        std::vector<std::string> lines;
+        if (m.cat == DC_MT_HINT) lines = mtd_wrap(txt, px, MTD_HINT_W);
+        else lines.push_back(txt);
+        int tw = 0;
+        for (const std::string &ln : lines) tw = std::max(tw, dc_font_text_width_px(ln.c_str(), px, k.style, k.bold));
+        const int bw = (m.cat == DC_MT_HINT) ? MTD_HINT_W : std::max(1, tw);
+        const int bh = k.h * (int)lines.size();
+        const int cw = std::min(bw + 8, (int)MTD_W), ch = bh + 8;
+        if (s_mtd_cx[L] + cw > MTD_W) { s_mtd_cx[L] = 0; s_mtd_cy[L] += s_mtd_rowh[L]; s_mtd_rowh[L] = 0; }
+        const int x0 = s_mtd_cx[L], y0 = s_mtd_cy[L];
+        if (y0 + ch > s_mtd_h[L]) {                            /* the sheet grows by 256 rows */
+            const int nh = ((y0 + ch + 255) / 256) * 256;
+            s_mtd_px[L].resize((size_t)MTD_W * (size_t)nh, 0x00FFFFFFu);
+            s_mtd_h[L] = nh;
+        }
+        for (size_t li = 0; li < lines.size(); li++) {
+            const int lw = dc_font_text_width_px(lines[li].c_str(), px, k.style, k.bold);
+            const int lx = (m.cat == DC_MT_HINT && L == DC_LANG_AR) ? std::max(0, MTD_HINT_W - lw) : 0;
+            const int bw2 = cw, bh2 = k.h + 8;
+            cov.assign((size_t)bw2 * (size_t)bh2, 0);
+            dc_font_render_cov(lines[li].c_str(), px, k.style, k.bold, cov.data(), bw2, bh2, 4 + lx, 4 + k.base);
+            const int yl = y0 + (int)li * k.h;
+            for (int yy = 0; yy < bh2; yy++) {
+                const int ty = yl + yy;
+                if (ty < 0 || ty >= s_mtd_h[L]) continue;
+                uint32_t *row = &s_mtd_px[L][(size_t)ty * MTD_W];
+                for (int xx = 0; xx < bw2 && x0 + xx < MTD_W; xx++) {
+                    const unsigned a = cov[(size_t)yy * bw2 + xx];
+                    const unsigned old = row[x0 + xx] >> 24;
+                    if (a > old) row[x0 + xx] = (a << 24) | 0x00FFFFFFu;
+                }
+            }
+        }
+        float *q = &s_mtd_rect[L][d * 4];
+        q[0] = (float)(x0 + 4); q[1] = (float)(y0 + 4); q[2] = (float)bw; q[3] = (float)bh;
+        s_mtd_cx[L] += cw;
+        s_mtd_rowh[L] = std::max(s_mtd_rowh[L], ch);
+    }
+    s_mtd_done[L] = s_mtd.size();
+    if (s_mtd_tex[L] && s_mtd_tex_h[L] != s_mtd_h[L]) { SDL_DestroyTexture(s_mtd_tex[L]); s_mtd_tex[L] = nullptr; }
+    if (!s_mtd_tex[L]) {
+        s_mtd_tex[L] = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, MTD_W, s_mtd_h[L]);
+        if (!s_mtd_tex[L]) { std::fprintf(stderr, "menu: strings texture %dx%d: %s\n", MTD_W, s_mtd_h[L], SDL_GetError()); return; }
+        SDL_SetTextureBlendMode(s_mtd_tex[L], SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(s_mtd_tex[L], SDL_ScaleModeLinear);
+        s_mtd_tex_h[L] = s_mtd_h[L];
+        s_mtd_gen[L] = g_dc_ren_gen;
+    }
+    SDL_UpdateTexture(s_mtd_tex[L], nullptr, s_mtd_px[L].data(), MTD_W * 4);
+    std::fprintf(stderr, "menu: %d strings not in the atlas drawn for %s in %.0f ms\n", (int)(s_mtd.size() - from),
+                 k_splash_lang_code[L], (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
 }
 
 /* Ширина числа из цифр атласа; -1 — какого-то знака в атласе нет. */
@@ -1089,7 +1288,7 @@ static float mt_num_width(int L, const char *s)
         const char k[2] = { *p, 0 };
         const int i = mt_find(DC_MT_DIG, k);
         if (i < 0) return -1.0f;
-        w += k_mt_rect[L][i][2];
+        w += mt_r(L, i)[2];
     }
     return w;
 }
@@ -1099,30 +1298,34 @@ static int mt_page_ok(int L, const DcMenuRow *rows, int n)
 {
     auto miss = [](const char *what) -> int {
         if (!s_mt_warned) {
-            std::fprintf(stderr, "menu: the atlas has no string '%s' - the old menu (run render.py)\n", what);
+            std::fprintf(stderr, "menu: the atlas has no string '%s' - the old menu (run render.py; DC_MENU_DYN=0 or no font)\n", what);
             s_mt_warned = 1;
         }
         return 0;
     };
     for (int p = 0; p < dc_menu_page_count(); p++)
-        if (mt_find(DC_MT_TAB, dc_menu_page_key(p)) < 0) return miss(dc_menu_page_key(p));
+        if (mt_need(DC_MT_TAB, dc_menu_page_key(p)) < 0) return miss(dc_menu_page_key(p));
     if (const char *st = dc_menu_sub_title())                      /* 04.10 (6): подстраница назначений */
-        if (mt_find(DC_MT_TAB, st) < 0) return miss(st);
+        if (mt_need(DC_MT_TAB, st) < 0) return miss(st);
     for (int i = 0; i < n; i++) {
         const DcMenuRow &r = rows[i];
-        if (mt_find(DC_MT_HDR, r.title) < 0) return miss(r.title);
-        if (r.type != DC_OPT_HEADER && mt_find(DC_MT_LBL, r.title) < 0) return miss(r.title);
-        if (r.hint && mt_find(DC_MT_HINT, r.hint) < 0) return miss(r.hint);
-        if (r.value_key && mt_find(DC_MT_VAL, r.value_key) < 0) return miss(r.value_key);
+        if (mt_need(DC_MT_HDR, r.title) < 0) return miss(r.title);
+        if (r.type != DC_OPT_HEADER && mt_need(DC_MT_LBL, r.title) < 0) return miss(r.title);
+        if (r.hint && mt_need(DC_MT_HINT, r.hint) < 0) return miss(r.hint);
+        if (r.value_key && mt_need(DC_MT_VAL, r.value_key) < 0) return miss(r.value_key);
+        for (const char *c = r.value_num; *c; c++) {              /* 13.12.2026: a sign not in the atlas - drawn here */
+            const char k[2] = { *c, 0 };
+            if (mt_need(DC_MT_DIG, k) < 0) return miss(r.value_num);
+        }
         if (r.value_num[0] && mt_num_width(L, r.value_num) < 0.0f) return miss(r.value_num);
         if (r.choices)
             for (const char *const *c = r.choices; *c; c++)
-                if (mt_find(DC_MT_VAL, *c) < 0) return miss(*c);
+                if (mt_need(DC_MT_VAL, *c) < 0) return miss(*c);
         if (r.type == DC_OPT_BIND) {                               /* 04.10 (6): подписи входов и «нажмите…» */
             for (int k = 0; k < r.bind_n - r.bind_fixed; k++)       /* 01.11: неизменных нет в атласе - строка без них */
-                if (!r.bind_lbl[k] || mt_find(DC_MT_VAL, r.bind_lbl[k]) < 0) return miss(r.bind_lbl[k] ? r.bind_lbl[k] : "(bind)");
+                if (!r.bind_lbl[k] || mt_need(DC_MT_VAL, r.bind_lbl[k]) < 0) return miss(r.bind_lbl[k] ? r.bind_lbl[k] : "(bind)");
             static const char *const need[] = { "Not assigned", "Press a key", "Press a button", "/" };
-            for (const char *s : need) if (mt_find(DC_MT_VAL, s) < 0) return miss(s);
+            for (const char *s : need) if (mt_need(DC_MT_VAL, s) < 0) return miss(s);
         }
     }
     return 1;
@@ -1136,21 +1339,22 @@ static void menu_bind_value(SDL_Renderer *r, SDL_Texture *ta, int L, const DcMen
 {
     const Rgba vc = on ? C_ON : Rgba{ 242, 245, 246, 204 };
     auto put = [&](int idx, float x, Rgba c) {
-        SDL_SetTextureColorMod(ta, c.r, c.g, c.b);
-        SDL_SetTextureAlphaMod(ta, c.a);
-        blit_piece(r, ta, k_mt_rect[L][idx], x, y + 1.0f + (54.0f - k_mt_rect[L][idx][3]) * 0.5f, sc, ox, oy);
+        SDL_Texture *const t = mt_t(ta, L, idx);
+        SDL_SetTextureColorMod(t, c.r, c.g, c.b);
+        SDL_SetTextureAlphaMod(t, c.a);
+        blit_piece(r, t, mt_r(L, idx), x, y + 1.0f + (54.0f - mt_r(L, idx)[3]) * 0.5f, sc, ox, oy);
     };
     if (rw.capturing) {
         const int ip = mt_find(DC_MT_VAL, rw.bind_dev == DCB_PAD ? "Press a button" : "Press a key");
         if (ip < 0) return;
         const float t = (float)(SDL_GetTicks() % 1200u) / 1200.0f;
         const Uint8 a = (Uint8)(140.0f + 115.0f * std::fabs(std::sin(t * 3.14159265f)));
-        put(ip, xr - k_mt_rect[L][ip][2], Rgba{ C_TEAL.r, C_TEAL.g, C_TEAL.b, a });
+        put(ip, xr - mt_r(L, ip)[2], Rgba{ C_TEAL.r, C_TEAL.g, C_TEAL.b, a });
         return;
     }
     if (rw.bind_n <= 0) {
         const int in = mt_find(DC_MT_VAL, "Not assigned");
-        if (in >= 0) put(in, xr - k_mt_rect[L][in][2], Rgba{ 242, 245, 246, 110 });
+        if (in >= 0) put(in, xr - mt_r(L, in)[2], Rgba{ 242, 245, 246, 110 });
         return;
     }
     SDL_Texture *ti = (rw.bind_dev == DCB_PAD) ? tex_get(r, "ui_padicons.png") : nullptr;
@@ -1164,21 +1368,21 @@ static void menu_bind_value(SDL_Renderer *r, SDL_Texture *ta, int L, const DcMen
         const int il = rw.bind_lbl[k] ? mt_find(DC_MT_VAL, rw.bind_lbl[k]) : -1;
         if (icon < 0 && il < 0) continue;                    /* неизменной подписи нет в атласе (render.py не прогнан) */
         if (drawn && isl >= 0) {
-            x -= 12.0f + k_mt_rect[L][isl][2];
+            x -= 12.0f + mt_r(L, isl)[2];
             put(isl, x, Rgba{ 242, 245, 246, 110 });
             x -= 12.0f;
         }
         const int fixed = (k >= nb);
         const Rgba c = fixed ? Rgba{ 242, 245, 246, 140 } : vc;
         if (icon >= 0) {
-            if (icon == DCS_DPAD && il >= 0) { x -= k_mt_rect[L][il][2]; put(il, x, c); x -= 6.0f; }   /* стрелка крестовины */
+            if (icon == DCS_DPAD && il >= 0) { x -= mt_r(L, il)[2]; put(il, x, c); x -= 6.0f; }   /* стрелка крестовины */
             const float *q = pad_icon(icon, 0);
             x -= q[2];
             SDL_SetTextureColorMod(ti, 255, 255, 255);
             SDL_SetTextureAlphaMod(ti, fixed ? 140 : on ? 255 : 215);
             blit_piece(r, ti, q, x, y + (56.0f - q[3]) * 0.5f, sc, ox, oy);
         } else {
-            x -= k_mt_rect[L][il][2];
+            x -= mt_r(L, il)[2];
             put(il, x, c);
         }
         drawn++;
@@ -1204,9 +1408,10 @@ static void kb_custom_present(SDL_Renderer *r, int L, float sc, float ox, float 
     const float colw = 720.0f, gap = 96.0f, x0 = (1920.0f - 2.0f * colw - gap) * 0.5f;
     float ycol[2] = { 196.0f, 196.0f };
     auto put = [&](int idx, float x, float yy, Rgba c) {
-        SDL_SetTextureColorMod(ta, c.r, c.g, c.b);
-        SDL_SetTextureAlphaMod(ta, c.a);
-        blit_piece(r, ta, k_mt_rect[L][idx], x, yy, sc, ox, oy);
+        SDL_Texture *const t = mt_t(ta, L, idx);
+        SDL_SetTextureColorMod(t, c.r, c.g, c.b);
+        SDL_SetTextureAlphaMod(t, c.a);
+        blit_piece(r, t, mt_r(L, idx), x, yy, sc, ox, oy);
     };
     auto line = [&](float x, float yy, float w, Rgba c) {
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
@@ -1219,14 +1424,14 @@ static void kb_custom_present(SDL_Renderer *r, int L, float sc, float ox, float 
         const float x = x0 + (float)g.col * (colw + gap);
         float &yy = ycol[g.col];
         const int ih = mt_find(DC_MT_HDR, g.title);
-        if (ih >= 0) { put(ih, x, yy, C_TEAL); yy += k_mt_rect[L][ih][3] + 12.0f; }
+        if (ih >= 0) { put(ih, x, yy, C_TEAL); yy += mt_r(L, ih)[3] + 12.0f; }
         line(x, yy, colw, Rgba{ 127, 227, 214, 89 });
         for (int j = 0; j < g.n; j++) {
             const int a = g.acts[j];
             if (a == DCB_MAP && !dcb_map_button()) continue;
             const float rh = 46.0f;
             const int il = mt_find(DC_MT_LBL, dc_bind_title(mode, a));   /* 01.11: Turn Left / Turn Right у танкового движения */
-            if (il >= 0) put(il, x + 4.0f, yy + (rh - k_mt_rect[L][il][3]) * 0.5f, C_TEXT);
+            if (il >= 0) put(il, x + 4.0f, yy + (rh - mt_r(L, il)[3]) * 0.5f, C_TEXT);
             int c[DCB_MAX + 2];
             const int nb = dcb_get(mode, DCB_KB, a, c);
             int nall = nb;
@@ -1241,8 +1446,8 @@ static void kb_custom_present(SDL_Renderer *r, int L, float sc, float ox, float 
             }
             float xr = x + colw - 4.0f;
             if (nall <= 0 && ina >= 0) {
-                xr -= k_mt_rect[L][ina][2];
-                put(ina, xr, yy + (rh - k_mt_rect[L][ina][3]) * 0.5f, Rgba{ 242, 245, 246, 110 });
+                xr -= mt_r(L, ina)[2];
+                put(ina, xr, yy + (rh - mt_r(L, ina)[3]) * 0.5f, Rgba{ 242, 245, 246, 110 });
             }
             int drawn = 0;
             for (int k = nall - 1; k >= 0; k--) {
@@ -1250,12 +1455,12 @@ static void kb_custom_present(SDL_Renderer *r, int L, float sc, float ox, float 
                 const int iv = lb ? mt_find(DC_MT_VAL, lb) : -1;
                 if (iv < 0) continue;
                 if (drawn && isl >= 0) {
-                    xr -= 10.0f + k_mt_rect[L][isl][2];
-                    put(isl, xr, yy + (rh - k_mt_rect[L][isl][3]) * 0.5f, Rgba{ 242, 245, 246, 110 });
+                    xr -= 10.0f + mt_r(L, isl)[2];
+                    put(isl, xr, yy + (rh - mt_r(L, isl)[3]) * 0.5f, Rgba{ 242, 245, 246, 110 });
                     xr -= 10.0f;
                 }
-                xr -= k_mt_rect[L][iv][2];
-                put(iv, xr, yy + (rh - k_mt_rect[L][iv][3]) * 0.5f, k >= nb ? Rgba{ 242, 245, 246, 140 } : C_ON);
+                xr -= mt_r(L, iv)[2];
+                put(iv, xr, yy + (rh - mt_r(L, iv)[3]) * 0.5f, k >= nb ? Rgba{ 242, 245, 246, 140 } : C_ON);
                 drawn++;
             }
             yy += rh;
@@ -1310,13 +1515,15 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
     std::snprintf(foot, sizeof foot, "ui_ft_%s_%s_%s.png", sub ? "bind" : "opt", dc_menu_dev() ? pad_dev_code() : "kb", code);
     SDL_Texture *ta = tex_get(r, name);
     if (!ta) { s_mt_ok[L] = -1; return; }            /* со следующего кадра — прежнее меню */
+    if (const char *nk = dc_menu_note_key()) if (*nk) mt_need(DC_MT_NOTE, nk);   /* 13.12.2026: a message not in the atlas */
+    mt_dyn_build(r, L);                               /* 13.12.2026: strings not in the atlas (mt_need) - into their texture */
     {   /* 03.11.2026: строки атласа ниже его картинки рисуются пустыми (так пропадали сообщения и стрелки) - в журнал раз */
         static signed char checked[DC_MT_LANGS];
         int th = 0;
         if (!checked[L] && SDL_QueryTexture(ta, nullptr, nullptr, nullptr, &th) == 0) {
             checked[L] = 1;
             int lost = 0;
-            for (int i = 0; i < DC_MT_N; i++) if (k_mt_rect[L][i][1] + k_mt_rect[L][i][3] > (float)th) lost++;
+            for (int i = 0; i < DC_MT_N; i++) if (mt_r(L, i)[1] + mt_r(L, i)[3] > (float)th) lost++;
             if (lost) std::fprintf(stderr, "menu: %d atlas strings lie below the bottom of %s (%d px) - they draw empty (run render.py)\n",
                                    lost, name, th);
         }
@@ -1352,14 +1559,16 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
         fill(x1 - 1.0f, y0 + 1.0f, 1.0f, y1 - y0 - 2.0f, bd);
     };
     auto text = [&](int idx, float x, float y, Rgba c) {
-        SDL_SetTextureColorMod(ta, c.r, c.g, c.b);
-        SDL_SetTextureAlphaMod(ta, c.a);
-        blit_piece(r, ta, k_mt_rect[L][idx], x, y, sc, ox, oy);
+        SDL_Texture *const t = mt_t(ta, L, idx);
+        SDL_SetTextureColorMod(t, c.r, c.g, c.b);
+        SDL_SetTextureAlphaMod(t, c.a);
+        blit_piece(r, t, mt_r(L, idx), x, y, sc, ox, oy);
     };
     auto text_rot = [&](int idx, float x, float y, Rgba c, double angle) {
-        SDL_SetTextureColorMod(ta, c.r, c.g, c.b);
-        SDL_SetTextureAlphaMod(ta, c.a);
-        blit_piece_rot(r, ta, k_mt_rect[L][idx], x, y, sc, ox, oy, angle);
+        SDL_Texture *const t = mt_t(ta, L, idx);
+        SDL_SetTextureColorMod(t, c.r, c.g, c.b);
+        SDL_SetTextureAlphaMod(t, c.a);
+        blit_piece_rot(r, t, mt_r(L, idx), x, y, sc, ox, oy, angle);
     };
 
     /* ---- лента вкладок: дословно ctrl.html — поля ленты 6, зазор 8, поля вкладки 10/26 */
@@ -1369,8 +1578,8 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
     float tw = 0.0f, th = 0.0f;
     for (int p = 0; p < np; p++) {
         ti[p] = mt_find(DC_MT_TAB, dc_menu_page_key(p));
-        tw += k_mt_rect[L][ti[p]][2] + 54.0f;        /* текст + поля 26+26 + рамка 1+1 */
-        th = std::fmax(th, k_mt_rect[L][ti[p]][3]);
+        tw += mt_r(L, ti[p])[2] + 54.0f;        /* текст + поля 26+26 + рамка 1+1 */
+        th = std::fmax(th, mt_r(L, ti[p])[3]);
     }
     const float bw = tw + 8.0f * (float)(np - 1) + 14.0f, bh = th + 22.0f + 14.0f;
     const float bx = G.tabs_cx - bw * 0.5f;                       /* 12.11.2026: над списком (было 960 - середина кадра) */
@@ -1378,7 +1587,7 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
     float x = bx + 7.0f;
     s_mtabs = np;
     for (int p = 0; p < np; p++) {
-        const float w = k_mt_rect[L][ti[p]][2] + 54.0f, y = (float)M_TABS_Y + 7.0f, h = th + 22.0f;
+        const float w = mt_r(L, ti[p])[2] + 54.0f, y = (float)M_TABS_Y + 7.0f, h = th + 22.0f;
         if (p == cur) box(x, y, w, h, Rgba{ 127, 227, 214, 36 }, C_TEAL);
         text(ti[p], x + 27.0f, y + 11.0f, p == cur ? C_ON : Rgba{ 242, 245, 246, 140 });
         s_mtab[p][0] = x; s_mtab[p][1] = y; s_mtab[p][2] = w; s_mtab[p][3] = h;
@@ -1393,7 +1602,7 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
     /* 04.10 (6): заголовок подстраницы назначений над списком; справа — для какого типа игры и какой шаблон */
     if (sub) {
         const int it = mt_find(DC_MT_TAB, dc_menu_sub_title());
-        if (it >= 0) text(it, G.list_x + 4.0f, (float)M_LIST_Y - 14.0f - k_mt_rect[L][it][3], C_TEAL);
+        if (it >= 0) text(it, G.list_x + 4.0f, (float)M_LIST_Y - 14.0f - mt_r(L, it)[3], C_TEAL);
         /* «Тип игры  СОВРЕМЕННЫЙ    Шаблон раскладки  СВОЙ» — подписи строк вкладок GAME и CONTROLS из атласа */
         /* 10.10: тип игры - тот, чью раскладку правят (строка «For Game Type»), шаблон - этого устройства */
         const int sdev = (std::strcmp(dc_menu_sub_title(), "GAMEPAD") == 0) ? DCB_PAD : DCB_KB;
@@ -1405,10 +1614,10 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
             float x1 = G.list_x + G.list_w - 21.0f;
             const float yb = (float)M_LIST_Y - 14.0f;
             const Rgba dim = Rgba{ 242, 245, 246, 140 };
-            x1 -= k_mt_rect[L][il][2]; text(il, x1, yb - k_mt_rect[L][il][3], C_ON);
-            x1 -= 10.0f + k_mt_rect[L][ll][2]; text(ll, x1, yb - k_mt_rect[L][ll][3] + 2.0f, dim);
-            x1 -= 34.0f + k_mt_rect[L][ig][2]; text(ig, x1, yb - k_mt_rect[L][ig][3], C_ON);
-            x1 -= 10.0f + k_mt_rect[L][lg][2]; text(lg, x1, yb - k_mt_rect[L][lg][3] + 2.0f, dim);
+            x1 -= mt_r(L, il)[2]; text(il, x1, yb - mt_r(L, il)[3], C_ON);
+            x1 -= 10.0f + mt_r(L, ll)[2]; text(ll, x1, yb - mt_r(L, ll)[3] + 2.0f, dim);
+            x1 -= 34.0f + mt_r(L, ig)[2]; text(ig, x1, yb - mt_r(L, ig)[3], C_ON);
+            x1 -= 10.0f + mt_r(L, lg)[2]; text(lg, x1, yb - mt_r(L, lg)[3] + 2.0f, dim);
         }
     }
     float colw = 0.0f;
@@ -1416,14 +1625,14 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
         const DcMenuRow &rw = rows[i];
         if (rw.type == DC_OPT_DEVICE && rw.choices) {             /* 04.10 (6): «4.» + самая длинная подпись */
             const float pw = mt_num_width(L, "4.") + 10.0f;
-            for (const char *const *c = rw.choices; *c; c++) colw = std::fmax(colw, pw + k_mt_rect[L][mt_find(DC_MT_VAL, *c)][2]);
+            for (const char *const *c = rw.choices; *c; c++) colw = std::fmax(colw, pw + mt_r(L, mt_find(DC_MT_VAL, *c))[2]);
         } else if (rw.type == DC_OPT_ENUM && rw.choices) {
-            for (const char *const *c = rw.choices; *c; c++) colw = std::fmax(colw, k_mt_rect[L][mt_find(DC_MT_VAL, *c)][2]);
+            for (const char *const *c = rw.choices; *c; c++) colw = std::fmax(colw, mt_r(L, mt_find(DC_MT_VAL, *c))[2]);
         } else if (rw.type == DC_OPT_BIND) {
             /* назначения — каждая строка своей ширины, по правому краю; колонку стрелок не трогают */
         } else if (rw.type == DC_OPT_BOOL) {
-            colw = std::fmax(colw, k_mt_rect[L][mt_find(DC_MT_VAL, "On")][2]);
-            colw = std::fmax(colw, k_mt_rect[L][mt_find(DC_MT_VAL, "Off")][2]);
+            colw = std::fmax(colw, mt_r(L, mt_find(DC_MT_VAL, "On"))[2]);
+            colw = std::fmax(colw, mt_r(L, mt_find(DC_MT_VAL, "Off"))[2]);
         } else if (rw.value_num[0]) {
             colw = std::fmax(colw, mt_num_width(L, rw.value_num));
         }
@@ -1438,7 +1647,7 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
     for (int i = 0; i < n; i++)
         if ((rows[i].type == DC_OPT_INT || rows[i].type == DC_OPT_FLOAT) && rows[i].value_num[0]) {
             const int il = mt_find(DC_MT_LBL, rows[i].title);
-            if (il >= 0) lab_max = std::fmax(lab_max, k_mt_rect[L][il][2]);
+            if (il >= 0) lab_max = std::fmax(lab_max, mt_r(L, il)[2]);
         }
     const int fit_rows = (int)((G.list_bot - (float)M_LIST_Y) / (float)M_ROW_H);   /* 12.11.2026: было (M_PANEL_Y - 20 - M_LIST_Y) / M_ROW_H */
     int sel_k = 0;
@@ -1468,7 +1677,7 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
             /* 03.11.2026: складной раздел (CHEATS) выбирается, как строка; справа стрелка: вправо - свёрнут, вниз - раскрыт */
             const int hon = rw.fold && on;
             if (hon) box(G.list_x, y, G.list_w, (float)M_ROW_H, Rgba{ 127, 227, 214, 36 }, C_TEAL);
-            text(ih, G.list_x + 4.0f, y + (float)M_ROW_H - 13.0f - k_mt_rect[L][ih][3], hon ? C_ON : C_TEAL);
+            text(ih, G.list_x + 4.0f, y + (float)M_ROW_H - 13.0f - mt_r(L, ih)[3], hon ? C_ON : C_TEAL);
             if (!hon) fill(G.list_x, y + (float)M_ROW_H - 1.0f, G.list_w, 1.0f, Rgba{ 127, 227, 214, 89 });
             if (rw.fold) {
                 const float fx = G.list_x + G.list_w - 21.0f - 11.0f, fcy = y + 28.0f;
@@ -1483,7 +1692,7 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
         if (on) box(G.list_x, y, G.list_w, (float)M_ROW_H, Rgba{ 127, 227, 214, 36 }, C_TEAL);
         else    fill(G.list_x, y + (float)M_ROW_H - 1.0f, G.list_w, 1.0f, Rgba{ 242, 245, 246, 23 });
         const int il = mt_find(DC_MT_LBL, rw.title);
-        text(il, G.list_x + 23.0f, y + 1.0f + (54.0f - k_mt_rect[L][il][3]) * 0.5f, on ? C_ON : C_TEXT);
+        text(il, G.list_x + 23.0f, y + 1.0f + (54.0f - mt_r(L, il)[3]) * 0.5f, on ? C_ON : C_TEXT);
 
         const float xr = G.list_x + G.list_w - 21.0f;             /* правый край группы значения */
         const float cy = y + 28.0f;                               /* середина строки */
@@ -1502,24 +1711,24 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
         }
         int iv = -1;
         float vw;
-        if (rw.value_key) { iv = mt_find(DC_MT_VAL, rw.value_key); vw = k_mt_rect[L][iv][2]; }
+        if (rw.value_key) { iv = mt_find(DC_MT_VAL, rw.value_key); vw = mt_r(L, iv)[2]; }
         else vw = mt_num_width(L, rw.value_num);
         const float pre = (rw.type == DC_OPT_DEVICE && rw.value_num[0]) ? mt_num_width(L, rw.value_num) + 10.0f : 0.0f;
         vw += pre;                                                /* 04.10 (6): «2.» перед подписью геймпада */
         const float cw = std::fmax(colw, vw);
         const float colx = chr_x - 18.0f - cw;                    /* колонка, текст по центру */
         const float tx = colx + (cw - vw) * 0.5f;
-        const float vh = (iv >= 0) ? k_mt_rect[L][iv][3] : k_mt_rect[L][i0][3];
+        const float vh = (iv >= 0) ? mt_r(L, iv)[3] : mt_r(L, i0)[3];
         const float ty = y + 1.0f + (54.0f - vh) * 0.5f;
         const Rgba vc = on ? C_ON : Rgba{ 242, 245, 246, 204 };
         if (iv >= 0 && pre > 0.0f) {
             float px = tx;
-            const float dy = y + 1.0f + (54.0f - k_mt_rect[L][i0][3]) * 0.5f;
+            const float dy = y + 1.0f + (54.0f - mt_r(L, i0)[3]) * 0.5f;
             for (const char *p = rw.value_num; *p; p++) {
                 const char kk[2] = { *p, 0 };
                 const int id = mt_find(DC_MT_DIG, kk);
                 text(id, px, dy, vc);
-                px += k_mt_rect[L][id][2];
+                px += mt_r(L, id)[2];
             }
             text(iv, tx + pre, ty, vc);
         } else if (iv >= 0) {
@@ -1530,7 +1739,7 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
                 const char kk[2] = { *p, 0 };
                 const int id = mt_find(DC_MT_DIG, kk);
                 text(id, px, ty, vc);
-                px += k_mt_rect[L][id][2];
+                px += mt_r(L, id)[2];
             }
         }
         const float chl_x = colx - 18.0f - 11.0f;                 /* рамка левой стрелки */
@@ -1605,9 +1814,9 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
     float pan_h = G.pan_h;
     if (!G.prev) {                                                /* 12.11.2026: прежняя раскладка - плашка растёт под подсказку */
         float need = 21.0f + 20.0f;
-        if (sr_h >= 0) need += k_mt_rect[L][sr_h][3] + 12.0f;
-        if (sr_p >= 0) need += k_mt_rect[L][sr_p][3];
-        if (in >= 0) need += 6.0f + k_mt_rect[L][in][3];
+        if (sr_h >= 0) need += mt_r(L, sr_h)[3] + 12.0f;
+        if (sr_p >= 0) need += mt_r(L, sr_p)[3];
+        if (in >= 0) need += 6.0f + mt_r(L, in)[3];
         pan_h = std::fmax(pan_h, std::ceil(need));
     }
     box(G.pan_x, G.pan_y, G.pan_w, pan_h, Rgba{ 242, 245, 246, 5 }, Rgba{ 242, 245, 246, 31 });
@@ -1616,14 +1825,14 @@ extern "C" void dc_menu_ui_present(SDL_Renderer *r, int lw, int lh)
      * пояснение под ними (его полоса в атласе - во всю ширину плашки, текст в ней уже справа); 12.11.2026 - и полоса
      * пояснения к правому полю (в прежней раскладке плашка шире полосы) */
     auto px = [&](int idx) {
-        return L == DC_LANG_AR ? G.pan_x + G.pan_w - 25.0f - k_mt_rect[L][idx][2] : G.pan_x + 25.0f;
+        return L == DC_LANG_AR ? G.pan_x + G.pan_w - 25.0f - mt_r(L, idx)[2] : G.pan_x + 25.0f;
     };
     if (sr && sr_h >= 0) {
         text(sr_h, px(sr_h), py, C_TEAL);
-        py += k_mt_rect[L][sr_h][3] + 12.0f;
+        py += mt_r(L, sr_h)[3] + 12.0f;
         if (sr_p >= 0) {
             text(sr_p, px(sr_p), py, C_TEXT);
-            py += k_mt_rect[L][sr_p][3];
+            py += mt_r(L, sr_p)[3];
         }
     }
     if (in >= 0) text(in, px(in), py + 6.0f, C_TEAL);

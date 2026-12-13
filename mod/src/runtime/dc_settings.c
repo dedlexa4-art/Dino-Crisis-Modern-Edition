@@ -1564,8 +1564,8 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller" },
     { "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller",
       "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller" },
-    /* 01.12.2026: the subpage GRAPHICS > Experimental - the settings of the mod's renderer (s_mine below). Its strings are not
-     * in the menu atlas, so the subpage is drawn by the text menu (dc_menu_draw) */
+    /* 01.12.2026: the settings of the mod's renderer (s_mine_* below; on the tabs since 13.12.2026). Their strings are not in
+     * the menu atlas: dc_splash.cpp draws them with dc_font (mt_dyn) in the language from here */
     { "TEXTURES & PICTURE", "ТЕКСТУРЫ И КАРТИНКА", "TEXTUREN & BILD", "TEXTURAS E IMAGEN", "TEXTURES ET IMAGE",
       "TEXTURAS E IMAGEM", "テクスチャと映像", "纹理与画质", "TEXTURE E IMMAGINE", "الخامات والصورة" },
     { "Game Textures", "Текстуры игры", "Spieltexturen", "Texturas del juego", "Textures du jeu", "Texturas do jogo",
@@ -4042,6 +4042,16 @@ static void utf8_pop(char *s) {
 /* 01.11.2026: строки, которые показываются не всегда (вкладка CHEATS - только то, что игра умеет); фильтр задаёт main.cpp */
 static int (*s_row_vis)(int opt);
 void dc_menu_set_row_filter(int (*visible)(int opt)) { s_row_vis = visible; }
+/* 13.12.2026: our rows stand among main.cpp's (dc_menu_init, s_all) - main.cpp's filters take the number of a row in ITS
+ * table, so the menu's number goes through s_all_orig (-1: a row of ours, always shown, never folded) */
+static DcOpt *s_all;                                 /* main.cpp's rows and ours (dc_menu_init) */
+static int   *s_all_orig;
+static int menu_to_main(int i) { return (s_all_orig && s_opts == s_all) ? s_all_orig[i] : i; }
+static int row_vis(int i) {
+    if (!s_row_vis) return 1;
+    const int o = menu_to_main(i);
+    return o < 0 ? 1 : s_row_vis(o);
+}
 
 /* ⭐ 03.11.2026 (игрок: «во вкладке Cheats есть типа оглавление разделов... сделай еще, чтобы их можно было складывать... ты
  * вот заходишь во вкладку Cheats, и там все закрытые разделы. И ты выбираешь открыть нужный раздел, типа враги. Кликаешь по
@@ -4052,6 +4062,7 @@ void dc_menu_set_row_filter(int (*visible)(int opt)) { s_row_vis = visible; }
  * («Expand All»), раскрывает все, а когда все раскрыты, называется «Collapse All» и сворачивает. DC_MENU_FOLD=0 - как было. */
 static int  (*s_fold_page)(int page);
 static int  (*s_fold_free)(int opt);
+static int fold_free(int i) { if (!s_fold_free) return 0; const int o = menu_to_main(i); return o < 0 ? 0 : s_fold_free(o); }
 static void (*s_fold_all)(float v);
 static unsigned char s_fold_open[1024];               /* раскрыт ли раздел: по номеру строки его заголовка */
 static int  s_fold_focus = -1;                        /* раздел, раскрытый щелчком или OK: dc_splash.cpp поднимает его наверх */
@@ -4081,11 +4092,11 @@ static int fold_is_head(int i) {
 static int fold_open(int i) { return i >= 0 && i < (int)sizeof s_fold_open && s_fold_open[i]; }
 /* заголовок раздела строки i; -1 - строка вне разделов (или её заголовок не виден - тогда сворачивать нечем) */
 static int fold_head(int i) {
-    if (i < 0 || i >= s_count || s_opts[i].type == DC_OPT_HEADER || !fold_page(s_opts[i].page) || (s_fold_free && s_fold_free(i)))
+    if (i < 0 || i >= s_count || s_opts[i].type == DC_OPT_HEADER || !fold_page(s_opts[i].page) || fold_free(i))
         return -1;
     for (int j = i - 1; j >= 0; j--)
         if (s_opts[j].page == s_opts[i].page && s_opts[j].type == DC_OPT_HEADER)
-            return (fold_is_head(j) && (!s_row_vis || s_row_vis(j))) ? j : -1;
+            return (fold_is_head(j) && row_vis(j)) ? j : -1;
     return -1;
 }
 static int fold_hidden(int i) { const int h = fold_head(i); return h >= 0 && !fold_open(h); }
@@ -4097,7 +4108,7 @@ static void fold_set(int h, int open, int focus) {
 static void fold_enter(void) { memset(s_fold_open, 0, sizeof s_fold_open); s_fold_focus = -1; }
 static int fold_all_open(int page) {
     for (int j = 0; j < s_count; j++)
-        if (s_opts[j].page == page && fold_is_head(j) && (!s_row_vis || s_row_vis(j)) && !fold_open(j)) return 0;
+        if (s_opts[j].page == page && fold_is_head(j) && row_vis(j) && !fold_open(j)) return 0;
     return 1;
 }
 void dc_menu_fold_all(void) {
@@ -4105,7 +4116,7 @@ void dc_menu_fold_all(void) {
     for (int j = 0; j < s_count; j++) if (s_opts[j].page == s_page && fold_is_head(j)) fold_set(j, open, 0);
 }
 int dc_menu_fold_focus(void) { const int f = s_fold_focus; s_fold_focus = -1; return f; }
-static int opt_on_page(int i) { return s_opts[i].page == s_page && (!s_row_vis || s_row_vis(i)) && !fold_hidden(i); }
+static int opt_on_page(int i) { return s_opts[i].page == s_page && row_vis(i) && !fold_hidden(i); }
 static int opt_selectable(int i) { return s_opts[i].type != DC_OPT_HEADER || fold_is_head(i); }
 
 /* ---- подстраницы и назначения кнопок (04.10 вечер, 6) ------------------------------------------ */
@@ -4115,16 +4126,11 @@ static int          s_sub_parent = -1, s_sub_parent_sel = -1;   /* откуда 
 static int          s_cap_opt = -1, s_cap_add;                   /* строка назначения ждёт новую клавишу/кнопку */
 static int        (*s_cfg_rd)(const char *, const char *);
 static void       (*s_cfg_wr)(FILE *);
-/* 01.12.2026: the subpage of the mod's renderer settings (GRAPHICS > Experimental, s_mine): a page no row of main.cpp uses */
-static int          s_mine_page = -1;
-static const char  *const MINE_TITLE = "TEXTURES & PICTURE";
-static void mine_place(void);
 static int is_sub(int page) {
-    return (s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count) || (page >= 0 && page == s_mine_page);
+    return s_sub_count > 0 && page >= s_sub_first && page < s_sub_first + s_sub_count;
 }
 void dc_menu_set_subpages(const char **titles, int first_page, int count) {
     s_sub_titles = titles; s_sub_first = first_page; s_sub_count = count;
-    mine_place();                                     /* 01.12.2026: our subpage stays past these */
 }
 void dc_menu_set_cfg_ext(int (*rd)(const char *, const char *), void (*wr)(FILE *)) { s_cfg_rd = rd; s_cfg_wr = wr; }
 static int        (*s_dev_count)(void);
@@ -4132,7 +4138,6 @@ static const char *(*s_dev_label)(int);
 void dc_menu_set_dev_hooks(int (*count)(void), const char *(*label)(int)) { s_dev_count = count; s_dev_label = label; }
 int  dc_menu_page_parent(void) { return is_sub(s_page) ? s_sub_parent : s_page; }
 const char *dc_menu_sub_title(void) {
-    if (s_page >= 0 && s_page == s_mine_page) return MINE_TITLE;   /* not in the atlas: the text menu draws the subpage */
     return is_sub(s_page) ? s_sub_titles[s_page - s_sub_first] : NULL;
 }
 int  dc_menu_capturing(void) { return (s_open && s_cap_opt >= 0) ? 1 + (int)(s_opts[s_cap_opt].hi + 0.5f) : 0; }
@@ -4349,10 +4354,10 @@ static const char *cfg_path(void) { return "dc_user.cfg"; }
 /* 30.11.2026: SETTINGS WITHOUT A MENU ROW, kept in dc_user.cfg all the same. The menu's table lives in main.cpp (a file of
  * the framework); these belong to the mod's renderer (gpu_vk_raster.cpp asks for them by name, dc_cfg_extra). dc_menu_load
  * reads them and menu_write writes them back - a line the table does not know would be lost at the next save. */
-/* 01.12.2026: and now they have menu rows too - GRAPHICS > Experimental opens the subpage s_mine (below); d - the value a
- * new install has (Restore Defaults there takes dc_user_default.cfg first, as dc_menu_reset_page does) */
+/* 01.12.2026: and now they have menu rows too (s_mine_* below, on the tabs since 13.12.2026); d - the value a new install
+ * has (the tab's Restore Defaults takes dc_user_default.cfg first, dc_menu_reset_page). 13.12.2026: gfx.texfilter is gone -
+ * it is the key of main.cpp's own row GRAPHICS > Texture Filtering (v1.08), which the renderer follows */
 static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
-    { "gfx.texfilter", 1.0f,  0.f, 1.f, 1.0f },    /* the game's textures: 0 - their own sharp texels, 1 - smooth, no seams */
     { "gfx.texsharp",  0.35f, 0.f, 1.f, 0.35f },   /* how crisp the smooth texels are: 0 - soft (bilinear) ... 1 - crisp */
     { "gfx.sharpen",   0.35f, 0.f, 1.f, 0.35f },   /* sharpening of the 3D picture (contrast adaptive): 0 - off ... 1 */
     { "gfx.screenfilter", 1.0f, 0.f, 1.f, 1.0f },  /* 2D screens, pictures, videos: 1 - smooth, 0 - pixel by pixel */
@@ -4432,9 +4437,9 @@ int dc_cfg_extra_set(const char *id, float v) { return extra_set(id, v); }   /* 
  * values live in s_extra (dc_user.cfg, dc_cfg_extra), the renderer reads them every frame; anisotropic filtering - after a
  * restart. The environment's DC_* switches still win over them (tests). */
 #define MINE_ROW(fn, key) \
+    static const char fn##_key[] = key; \
     static float fn##_get(void) { return dc_cfg_extra(key, 0.0f); } \
     static void fn##_set(float v) { extra_set(key, v); }
-MINE_ROW(mine_texfilter, "gfx.texfilter")
 MINE_ROW(mine_texsharp, "gfx.texsharp")
 MINE_ROW(mine_texfar, "gfx.texfar")
 MINE_ROW(mine_scrfilter, "gfx.screenfilter")
@@ -4491,16 +4496,16 @@ static void mine_aniso_set(float v) {
     const int i = (int)(v + 0.5f);
     extra_set("gfx.aniso", (float)(1 << (i < 0 ? 0 : i > 4 ? 4 : i)));
 }
-static void mine_open(float v);
-static void mine_reset(float v);
 static void mine_fast(float v);
-static const DcOpt s_mine_entry =
-    { NULL, "Experimental", NULL, 0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_open, 0, NULL };
-static const DcOpt s_mine[] = {
+/* 13.12.2026 (player: "In the new version a window in the corner shows how the game looks while you change the graphics, as
+ * in the remake... I want my graphics settings on that same tab"): NO SUBPAGE ANY MORE - the rows stand on the tabs among
+ * main.cpp's own, before the tab's Restore Defaults (dc_menu_init): the picture on GRAPHICS after v1.08's Experimental rows,
+ * where the window with the game shows each change; what is not a picture - on GAME (combat) and CAMERA (Camera Shake).
+ * dc_splash.cpp draws their strings itself when the menu atlas lacks them (mt_dyn), so the tabs keep the new look. The
+ * tab's Restore Defaults now covers them too (dc_menu_reset_page, by s_mine_key). "Smooth Textures" is gone - v1.08's
+ * Texture Filtering is the same setting */
+static const DcOpt s_mine_gfx[] = {
     { NULL, "Game Textures", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
-    { NULL, "Smooth Textures",
-      "The game's textures are filtered smoothly, without seams between neighbours. Off: the original sharp texels",
-      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_texfilter_get, mine_texfilter_set, 0, NULL },
     { NULL, "Texture Crispness", "How crisp the smooth textures are: 0% soft, 100% crisp",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_texsharp_get, mine_texsharp_set, 100.0f, NULL },
     { NULL, "Steady Distant Textures",
@@ -4566,8 +4571,6 @@ static const DcOpt s_mine[] = {
     { NULL, "Low Health Style",
       "Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat",
       0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_hurtstyle, mine_hurtstyle_get, mine_hurtstyle_set, 0, NULL },
-    { NULL, "Heartbeat Vibration", "In danger the pad beats with Regina's heart, as strongly as its vibration is set",
-      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hurtpad_get, mine_hurtpad_buzz_set, 0, NULL },
     { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
@@ -4586,15 +4589,6 @@ static const DcOpt s_mine[] = {
     /* 09.12.2026 (player: "do the combat and shooting first"): main.cpp dc_hud_frame (the counter, the ring), pt_renderer.c
      * dc_crit_mult (the critical shot), gpu_vk_raster.cpp dcvk_blood_add (the blood mist) */
     { NULL, "Combat", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
-    { NULL, "Ammo Counter",
-      "While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty",
-      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudammo_get, mine_hudammo_set, 0, NULL },
-    { NULL, "Health Ring",
-      "After a blow or healing, a ring of Regina's health shows for a moment in the bottom right corner",
-      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudhealth_get, mine_hudhealth_set, 0, NULL },
-    { NULL, "Critical Shots",
-      "Now and then a handgun round strikes three times as hard (in Modern, only with the crosshair settled): a gold flash and a short buzz",
-      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_crit_get, mine_crit_set, 0, NULL },
     { NULL, "Blood Mist",
       "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_bloodmist_get, mine_bloodmist_set, 100.0f, NULL },
@@ -4602,14 +4596,6 @@ static const DcOpt s_mine[] = {
     { NULL, "Shell Casings",
       "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: at 100% till she leaves the room, below that they fade sooner (half a minute at 50%). 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_casings_get, mine_casings_set, 100.0f, NULL },
-    /* 11.12.2026 (player: "add even more from the remakes"): main.cpp dc_shake_frame (the live camera), memory.c
-     * dc_noise_shot (the noise of her shots: one more raptor by extra_raptor_tick) */
-    { NULL, "Camera Shake",
-      "In Modern the camera shakes when Regina takes a blow and trembles while the game shakes the pad. 0%: off",
-      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 2, 0.05f, 1.0f, NULL, mine_shake_get, mine_shake_set, 100.0f, NULL },
-    { NULL, "Noise Draws Raptors",
-      "Raptors hear Regina's shots: the more she fires, the likelier one more comes into a room with raptors. The noise fades in a minute or two",
-      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_noise_get, mine_noise_set, 0, NULL },
     { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
@@ -4624,12 +4610,56 @@ static const DcOpt s_mine[] = {
     { NULL, "Faster on Steam Deck",
       "For more frames: 720p, FXAA, Low ambient occlusion; Shadows, Lamp Haze, Materials, outlines, relief and detail off",
       0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_fast, 0, NULL },
-    { NULL, "Restore Defaults", "Every setting on this tab goes back to its default value",
-      0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_reset, 0, NULL },
 };
-#define MINE_N ((int)(sizeof s_mine / sizeof s_mine[0]))
-static DcOpt *s_all;                                 /* main.cpp's rows and ours (dc_menu_init) */
-static int    s_all_mine = -1;                       /* where our subpage's rows begin in it */
+static const DcOpt s_mine_game[] = {
+    { NULL, "Combat", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
+    { NULL, "Ammo Counter",
+      "While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudammo_get, mine_hudammo_set, 0, NULL },
+    { NULL, "Health Ring",
+      "After a blow or healing, a ring of Regina's health shows for a moment in the bottom right corner",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudhealth_get, mine_hudhealth_set, 0, NULL },
+    { NULL, "Critical Shots",
+      "Now and then a handgun round strikes three times as hard (in Modern, only with the crosshair settled): a gold flash and a short buzz",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_crit_get, mine_crit_set, 0, NULL },
+    { NULL, "Noise Draws Raptors",
+      "Raptors hear Regina's shots: the more she fires, the likelier one more comes into a room with raptors. The noise fades in a minute or two",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_noise_get, mine_noise_set, 0, NULL },
+    { NULL, "Heartbeat Vibration", "In danger the pad beats with Regina's heart, as strongly as its vibration is set",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hurtpad_get, mine_hurtpad_buzz_set, 0, NULL },
+};
+static const DcOpt s_mine_cam[] = {
+    /* 11.12.2026 (player: "add even more from the remakes"): main.cpp dc_shake_frame (the live camera), memory.c
+     * dc_noise_shot (the noise of her shots: one more raptor by extra_raptor_tick) */
+    { NULL, "Camera Shake",
+      "In Modern the camera shakes when Regina takes a blow and trembles while the game shakes the pad. 0%: off",
+      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 2, 0.05f, 1.0f, NULL, mine_shake_get, mine_shake_set, 100.0f, NULL },
+};
+#define MINE_ROWS(t) ((int)(sizeof t / sizeof t[0]))
+static const struct { const char *page; const DcOpt *rows; int n; } s_mine_at[] = {
+    { "GAME", s_mine_game, MINE_ROWS(s_mine_game) },
+    { "CAMERA", s_mine_cam, MINE_ROWS(s_mine_cam) },
+    { "GRAPHICS", s_mine_gfx, MINE_ROWS(s_mine_gfx) },
+};
+#define MINE_AT_N ((int)(sizeof s_mine_at / sizeof s_mine_at[0]))
+/* the dc_user.cfg key of each of our rows (by its get): the tab's Restore Defaults */
+#define MK(fn) { fn##_get, fn##_key }
+static const struct { float (*get)(void); const char *key; } s_mine_key[] = {
+    MK(mine_texsharp), MK(mine_texfar), MK(mine_scrfilter), MK(mine_scrsharp), MK(mine_sharpen), MK(mine_dither),
+    MK(mine_lightsoft), MK(mine_aolit), MK(mine_texdump), MK(mine_relief), MK(mine_maps), MK(mine_bloom), MK(mine_grade),
+    MK(mine_grain), MK(mine_vignette), MK(mine_lens), MK(mine_lensca), MK(mine_vhs), MK(mine_vhschaos), MK(mine_vhstape),
+    MK(mine_hurt), MK(mine_hurtstyle), MK(mine_hurtpad), MK(mine_upscale), MK(mine_fsrsharp), MK(mine_texedge),
+    MK(mine_detail), MK(mine_contact), MK(mine_rim), MK(mine_depthfog), MK(mine_mist), MK(mine_smoke), MK(mine_bloodmist),
+    MK(mine_hudammo), MK(mine_hudhealth), MK(mine_crit), MK(mine_shake), MK(mine_noise), MK(mine_casings),
+    { mine_aniso_get, "gfx.aniso" },
+};
+#undef MK
+static const char *mine_key_of(const DcOpt *o) {
+    for (size_t k = 0; o->get && k < sizeof s_mine_key / sizeof s_mine_key[0]; k++)
+        if (s_mine_key[k].get == o->get) return s_mine_key[k].key;
+    return NULL;
+}
+static const char **s_all_key;                       /* per row of s_all: our dc_user.cfg key, NULL - main.cpp's row */
 
 /* 18.10.2026 (разбор кода): файл пишется рядом (dc_user.cfg.tmp) и встаёт на место одной операцией (savestate.c) -
  * прежде "w" поверх старого стирал все настройки ещё до записи, и сбой или выход в этот миг оставлял пустой файл. */
@@ -4722,49 +4752,47 @@ void dc_menu_load(void) {
 
 /* ---- состояние ------------------------------------------------------------ */
 
-/* 01.12.2026: our subpage - past every page main.cpp's rows use, its subpages too (dc_menu_set_subpages may come after) */
-static void mine_place(void) {
-    if (!s_all || s_all_mine < 0) return;
-    int top = s_page_count - 1;
-    for (int i = 0; i < s_all_mine; i++) if (s_all[i].page > top) top = s_all[i].page;
-    if (s_sub_count > 0 && s_sub_first + s_sub_count - 1 > top) top = s_sub_first + s_sub_count - 1;
-    s_mine_page = top + 1;
-    for (int i = s_all_mine; i < s_count; i++) s_all[i].page = s_mine_page;
-}
-static void mine_open(float v) {
-    (void)v;
-    if (s_mine_page >= 0) dc_menu_open_sub(s_mine_page);
-}
-
 void dc_menu_init(const DcOpt *opts, int count, const char **pages, int page_count) {
     s_pages = pages; s_page_count = page_count;
-    /* 01.12.2026: main.cpp's table and our rows (s_mine) in one - "Experimental" on GRAPHICS before the tab's Restore Defaults
-     * (the last row of a tab: dc_splash.cpp gives it a gap), else after the tab's last row; the subpage's rows at the end.
-     * main.cpp does not index its table by the menu's numbers - the rows are reached through these functions only */
-    int gfx = -1;
-    for (int p = 0; p < page_count; p++) if (pages && pages[p] && strcmp(pages[p], "GRAPHICS") == 0) gfx = p;
-    DcOpt *all = (opts && count >= 0 && gfx >= 0) ? (DcOpt *)realloc(s_all, sizeof(DcOpt) * (size_t)(count + 1 + MINE_N)) : NULL;
-    if (!all) {                                       /* no GRAPHICS tab: the table as it is */
-        s_opts = opts; s_count = count;
-        s_all_mine = -1; s_mine_page = -1;
-    } else {
-        s_all = all;
+    /* 13.12.2026: main.cpp's table and our rows in one (s_all): each block of s_mine_at on its tab before the tab's Restore
+     * Defaults (the last row of a tab: dc_splash.cpp gives it a gap), else after the tab's last row; a tab not there - the
+     * block is left out. s_all_orig - the row's number in main.cpp's table (-1: ours), s_all_key - our row's key */
+    int ins[MINE_AT_N], pg[MINE_AT_N], total = count;
+    for (int b = 0; b < MINE_AT_N; b++) {
+        ins[b] = -1; pg[b] = -1;
+        for (int p = 0; p < page_count; p++) if (pages && pages[p] && strcmp(pages[p], s_mine_at[b].page) == 0) pg[b] = p;
+        if (pg[b] < 0 || !opts) continue;
         int last = -1, rd = -1;
         for (int i = 0; i < count; i++) {
-            if (opts[i].page != gfx) continue;
+            if (opts[i].page != pg[b]) continue;
             last = i;
             if (opts[i].type == DC_OPT_ACTION && opts[i].title && strcmp(opts[i].title, "Restore Defaults") == 0) rd = i;
         }
-        const int ins = (rd >= 0 && rd == last) ? rd : last + 1;
+        if (last < 0) continue;
+        ins[b] = (rd >= 0 && rd == last) ? rd : last + 1;
+        total += s_mine_at[b].n;
+    }
+    DcOpt *all = (opts && count >= 0 && total > count) ? (DcOpt *)realloc(s_all, sizeof(DcOpt) * (size_t)total) : NULL;
+    if (all) s_all = all;
+    int *orig = all ? (int *)realloc(s_all_orig, sizeof(int) * (size_t)total) : NULL;
+    if (orig) s_all_orig = orig;
+    const char **keys = orig ? (const char **)realloc((void *)s_all_key, sizeof(char *) * (size_t)total) : NULL;
+    if (keys) s_all_key = keys;
+    if (!all || !orig || !keys) {                     /* none of our tabs (or no memory): the table as it is */
+        s_opts = opts; s_count = count;
+    } else {
         int n = 0;
         for (int i = 0; i <= count; i++) {
-            if (i == ins) { all[n] = s_mine_entry; all[n].page = gfx; n++; }
-            if (i < count) all[n++] = opts[i];
+            for (int b = 0; b < MINE_AT_N; b++) {
+                if (ins[b] != i) continue;
+                for (int k = 0; k < s_mine_at[b].n; k++) {
+                    all[n] = s_mine_at[b].rows[k]; all[n].page = pg[b];
+                    orig[n] = -1; keys[n] = mine_key_of(&all[n]); n++;
+                }
+            }
+            if (i < count) { all[n] = opts[i]; orig[n] = i; keys[n] = NULL; n++; }
         }
-        s_all_mine = n;
-        for (int i = 0; i < MINE_N; i++) all[n++] = s_mine[i];
         s_opts = all; s_count = n;
-        mine_place();
     }
     s_page = 0;
     s_sel = page_first();
@@ -5371,6 +5399,17 @@ static float default_of(const DcOpt *o, const char *key) {
         if (strcmp(s_def_key[i], key) == 0) return s_def_val[i];
     return o->def;
 }
+static int extra_reset(const char *key) {
+    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
+        if (strcmp(s_extra[i].id, key) != 0) continue;
+        float d = s_extra[i].d;
+        for (int k = 0; k < s_def_n; k++) if (strcmp(s_def_key[k], key) == 0) d = s_def_val[k];
+        if (fabsf(s_extra[i].v - d) <= 1e-4f) return 0;
+        extra_set(key, d);
+        return 1;
+    }
+    return 0;
+}
 void dc_menu_reset_page(int page) {
     defaults_load();
     int n = 0;
@@ -5402,29 +5441,15 @@ void dc_menu_reset_page(int page) {
             if (!t->get || fabsf(t->get() - v) > 1e-4f) { t->set(v); n++; }
         }
     }
+    /* 13.12.2026: our rows on this tab - as a new install has them (dc_user_default.cfg; a key not there - the d of s_extra) */
+    for (int i = 0; s_all_key && s_opts == s_all && i < s_count; i++)
+        if (s_all_key[i] && s_opts[i].page == page) n += extra_reset(s_all_key[i]);
     fprintf(stderr, "dc_settings: page %d back to the defaults, changed %d\n", page, n);
     note_en("Restored the default settings");
 }
 
-/* 01.12.2026: Restore Defaults of the subpage GRAPHICS > Experimental - its values as a new install has them
- * (dc_user_default.cfg; a key not there - the d of s_extra) */
-static void mine_reset(float v) {
-    (void)v;
-    defaults_load();
-    int n = 0;
-    for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {
-        float d = s_extra[i].d;
-        if (strncmp(s_extra[i].id, "rand.", 5) == 0) continue;   /* 09.12.2026: the new-game screen's choice, not a picture's */
-        for (int k = 0; k < s_def_n; k++)
-            if (strcmp(s_def_key[k], s_extra[i].id) == 0) d = s_def_val[k];
-        if (fabsf(s_extra[i].v - d) > 1e-4f) { extra_set(s_extra[i].id, d); n++; }
-    }
-    fprintf(stderr, "dc_settings: GRAPHICS > Experimental back to the defaults, changed %d\n", n);
-    note_en("Restored the default settings");
-}
-
-/* 04.12.2026 (player: "can you optimise the rendering? I want more frames on the Deck"): FASTER ON STEAM DECK - a row of the
- * subpage that turns the heavy settings down in one press. Render Resolution to 720p (the Deck's screen has 800 rows: 960p
+/* 04.12.2026 (player: "can you optimise the rendering? I want more frames on the Deck"): FASTER ON STEAM DECK - a row of
+ * GRAPHICS that turns the heavy settings down in one press. Render Resolution to 720p (the Deck's screen has 800 rows: 960p
  * shades 1.44 times its pixels, 1200p 2.25 times, 720p 0.81), Anti-Aliasing to FXAA (MSAA shades the raster per sample, SMAA
  * and CMAA2 are passes of their own), Ambient Occlusion to Low; Shadows, Lamp Haze and Materials off; of ours Smooth Outlines, Surface Relief and
  * Close-Up Detail - the costliest parts of dc_raster.frag, which leave the shader when off (gpu_vk_raster.cpp raster_fx_mask).

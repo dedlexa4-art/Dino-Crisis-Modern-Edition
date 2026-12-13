@@ -1,4 +1,4 @@
-DINO CRISIS - Modern Edition v1.08.2
+DINO CRISIS - Modern Edition v1.08.3
 
 Dino Crisis (PS1) for Windows: over-the-shoulder camera, widescreen,
 modern graphics.
@@ -117,7 +117,7 @@ the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).
 Vibration (gamepad): on or off in the OPTION screen of the game itself
 (KEY CONFIG); strength: inp.rumble in data\dc_user.cfg (1 - full, 0 -
-off). Test: turn Heartbeat Vibration (Graphics > Experimental) off and
+off). Test: turn Heartbeat Vibration (Game > Combat) off and
 on - the pad buzzes once; the log lines rumble: and pad: say what the
 pad and the game did.
 No early shot: Fire pressed while Regina raises the weapon fires as
@@ -127,8 +127,8 @@ cam.recoil in data\dc_user.cfg (1 - default, 2 - double, 0 - off).
 Textures: the game's texels are smoothed, without seams between the
 pictures of a texture page. That, sharpening, smooth 2D screens and
 videos, light without bands and the other picture settings of the mod
-are in Modern Options > Graphics > Experimental (a page in plain text;
-the values are kept in data\dc_user.cfg).
+are on the tab Modern Options > Graphics, where the window with the game
+shows each change (the values are kept in data\dc_user.cfg).
 Relief: bumps and seams of the textures catch the light of the lamps and
 the shots (Surface Relief there). An HD pack may put name_n.png (its
 normal map) and name_e.png (what glows) beside a picture. The relief is
@@ -225,7 +225,7 @@ Mods: the mods folder next to DinoCrisisME.exe, made with Dino Crisis ME
 Studio (separate download). A downloaded mod: its folder into mods.
 Characters and weapons from mods move between the game's ticks as
 smoothly as its own models (DC_MESH_WARP=0 - the pose of the tick).
-Textures without Studio: Modern Options > Graphics > Experimental >
+Textures without Studio: Modern Options > Graphics >
 Export Game Textures, and play. The game writes each texture it draws
 to texdump\textures next to DinoCrisisME.exe, with its line of
 index.txt. Copy that textures folder into mods (or into mods\<pack>\

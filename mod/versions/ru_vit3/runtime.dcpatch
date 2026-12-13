@@ -135,9 +135,9 @@ F runtime/src/dirty_ram_interp.c 5d0c46fac4632f76822733f2f2fa4e9f8ce3c5d3bdf22d7
 ~ =1009,0,66 +OUZDOA== =1009,70,6
 @ 1159 1
 ~ =1159,0,29 +N0JD =1159,32,41
-F runtime/src/dc_splash.cpp 76453ab95752d4154553e8675dc27de7318558bcf7729e8ccbe5eea85e01285f 1719
-@ 460 1
-~ =248,4,13 =460,13,24 +MTsgICAvKiBSVTog0L/Rg9C90LrRgiBPUFRJT04= =457,23,34 +LCDRjQ== =457,83,25 +LQ== =457,144,29 +Ki8K
+F runtime/src/dc_splash.cpp 09ce0584baf018df554cde7447bd9ab6736f6f65585361c4a9ba5a2353719bd5 1928
+@ 462 1
+~ =250,4,13 =462,13,24 +MTsgICAvKiBSVTog0L/Rg9C90LrRgiBPUFRJT04= =459,23,34 +LCDRjQ== =459,83,25 +LQ== =459,144,29 +Ki8K
 F runtime/src/spu.c 4bb3cbda1b9cd7af4f4fbea28bb362f8bfcc99f5e45cb09901c394f4a855fdb6 1505
 @ 821 3
 ~ =821,0,64 +QzQ= =821,66,99
