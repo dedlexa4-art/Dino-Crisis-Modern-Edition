@@ -155,7 +155,7 @@ static const LogKeep s_keep[] = {
      * was found (dc_mods.c big_table_patch); the second "mods: game files" line is of a disc whose directory hides them */
     { "mods: rooms*the game's file table entry at *", 4 }, { "mods: rooms*its entry in the game's file table not found*", 4 },
     { "dc_settings: dc_user.cfg - *", 1 }, { "psxrecomp: *", 6 },
-    { "hard mode: *", 8 }, { "hard: *", 400 },   /* 03.12.2026: Hard Mode on/off and what it did to her HP (memory.c) */
+    { "hard mode: *", 8 },                     /* 03.12.2026: Hard Mode on/off (main.cpp); 13.12.2026: its values - "cheats:" */
     { "extraraptor: *", 300 },         /* 09.12.2026: one more raptor (DC_EXTRA_RAPTOR, memory.c) - where it came or why not */
     { "randitems: *", 600 },           /* 09.12.2026: the items of chance (DC_RAND_ITEMS, memory.c) - what was drawn where, laid, taken */
     { "randfoes: *", 300 },            /* 09.12.2026: the creatures of chance (memory.c) - each one's share of the hits, its haste */

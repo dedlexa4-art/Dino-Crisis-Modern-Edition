@@ -4406,22 +4406,13 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
                                                    * was 0..2, half a minute at 1), less - a minute at full, 0 - off (DC_CASINGS);
                                                    * off by default: the game's own cases fly too (pt_renderer.c, the probe) */
     { "casings.pump",  0.35f, 0.f, 1.f, 0.35f },   /* the shotgun's shell comes out with the pump, seconds after the shot (no menu row) */
-    /* 03.12.2026: HARD MODE (GAME -> Hard Mode, memory.c): what it does to the damage, without a menu row; 1 - that rule off */
-    { "hard.taken",    1.5f,  1.f, 4.f, 1.5f },    /* the damage Regina takes is multiplied by this: 1.5 - half as much again */
-    { "hard.dinohp",   1.6f,  1.f, 4.f, 1.6f },    /* stage 2: the creatures take this many times the hits (was hard.dealt 0.7) */
-    { "hard.heal",     0.7f, 0.1f, 1.f, 0.7f },    /* stage 2: what a Med Pak heals is multiplied by this */
-    { "hard.bleed",    2.0f,  1.f, 6.f, 2.0f },    /* stage 2: bleeding takes this many times as much */
-    { "hard.haste",    4.0f,  1.f, 8.f, 4.0f },    /* stage 3: the raptor's clocks of stamping before a strike run this fast */
+    /* 03.12.2026: HARD MODE - its hard.* keys are gone 13.12.2026: Hard sets the CHEATS tab now (dc_cheats.c dc_cheats_hard) */
     /* 09.12.2026: the new-game screen (main.cpp dc_newgame_apply) sets these; memory.c ri_cfg reads them (DC_RAND_ITEMS wins) */
     { "rand.items",    0.0f,  0.f, 1.f, 0.0f },    /* the items of chance: 1 - the rounds and medicines of the rooms drawn anew */
     { "rand.seed",     1.0f,  1.f, 9999999.f, 1.0f },  /* their seed - a new one at every NEW GAME with the randomizer on */
     /* 09.12.2026: the creatures of chance (memory.c), with the randomizer on; 0 - that part off */
     { "rand.raptor",      0.15f, 0.f, 1.f,  0.15f },   /* one more raptor in a room with raptors: the share of the visits */
-    { "rand.raptor.hard", 0.35f, 0.f, 1.f,  0.35f },   /* the same in Hard */
     { "rand.tough",       0.2f,  0.f, 0.6f, 0.2f },    /* each raptor and pteranodon its own share of her hits: the spread */
-    { "rand.tough.hard",  0.3f,  0.f, 0.6f, 0.3f },    /* the same in Hard, on top of hard.dinohp */
-    { "rand.haste",       0.35f, 0.f, 0.8f, 0.35f },   /* Hard: each raptor its own haste before a strike (times hard.haste) */
-    { "rand.bite",        0.25f, 0.f, 0.6f, 0.25f },   /* Hard: each blow she takes its own weight (times hard.taken) */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {

@@ -1,4 +1,4 @@
-DINO CRISIS - Modern Edition v1.08.1
+DINO CRISIS - Modern Edition v1.08.2
 
 Dino Crisis (PS1) for Windows: over-the-shoulder camera, widescreen,
 modern graphics.
@@ -78,12 +78,13 @@ PROBLEMS
 Quicksave: F10 save, F7 or Del load, PageUp / PageDown slot (100 slots,
 data\quicksaves). To change the keys: MODERN OPTIONS > CONTROLS.
 Hard Mode: MODERN OPTIONS > GAME > Hard Mode, or HARD on the difficulty
-screen of a new game (below). Regina takes more damage
-and bleeds faster, the dinosaurs need more hits, Med Paks heal less, and
-there are no quicksaves - only the save rooms of the game. How much, in
-data\dc_user.cfg (1 - that rule off): hard.taken (1.5), hard.bleed (2),
-hard.dinohp (1.6 times the hits), hard.heal (0.7 of a Med Pak),
-hard.haste (4 - a raptor stamping before a strike decides 4x faster).
+screen of a new game (below). It is made of the Cheats: turning it on
+keeps your own cheat values aside and sets Damage Taken 150%, Dinosaur
+Health 125%, Healing Power 75%, Dinosaur Count x2 and Dinosaur Speed
+120% (the Cheats tab shows them, and they can be moved there); turning
+it off gives your own values back (dc_cheats_prehard.cfg, next to
+dc_cheats.cfg, keeps them meanwhile). No quicksaves in Hard - only
+the save rooms of the game.
 What the dinosaurs and the game do, for a report: put
 DinoCrisisME_aitrace.bat (Releases) next to DinoCrisisME.exe, fight a
 few raptors, pick up some rounds, let a raptor chase Regina through a
@@ -122,15 +123,11 @@ in the launch options wins over it; DC_NEWGAME=0 - the screen as the
 game has it. The log says what was chosen (newgame:).
 More chance with the randomizer on: each raptor and pteranodon takes
 its own share of her hits (one in six a fifth more or fewer, the
-toughest about 1.5 times; in Hard on top of Hard's own, up to 1.9),
-and one more raptor comes by chance into a room with raptors (15% of
-the visits, 35% in Hard). Hard with the randomizer draws harder: each
-raptor its own haste before a strike, each blow she takes its own
-weight (never lighter than the game's), and leaner items - fewer
-medicines, smaller packs of rounds (9mm 6-12, shells 2-4, darts
+toughest about 1.5 times), and one more raptor comes by chance into
+a room with raptors (15% of the visits). In Hard the items come leaner -
+fewer medicines, smaller packs of rounds (9mm 6-12, shells 2-4, darts
 1-3). In data\dc_user.cfg (0 - that part off): rand.tough (0.2),
-rand.tough.hard (0.3), rand.raptor (0.15), rand.raptor.hard (0.35),
-rand.haste (0.35), rand.bite (0.25). DC_EXTRA_RAPTOR=0 - no extra
+rand.raptor (0.15). DC_EXTRA_RAPTOR=0 - no extra
 raptor at all. The log says what each creature drew (randfoes:).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half

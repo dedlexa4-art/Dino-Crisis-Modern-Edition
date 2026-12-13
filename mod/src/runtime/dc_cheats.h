@@ -46,6 +46,10 @@ float dc_cheats_game_speed(void);      /* 02.11: «Скорость игры» 0
 void  dc_cheats_reset(void);
 int   dc_cheats_preset_save(int slot);  /* 16.11: пресет 1..10 (08.12, было 1..5) - dc_cheats_preset<N>.cfg; 1 записан, -1 нет */
 int   dc_cheats_preset_load(int slot);  /* 16.11: 1 загружен, 0 пресет пуст (файла нет), -1 нет */            /* всё по умолчанию, файл - один раз */
+/* 13.12.2026 (Ded: Hard Mode from the cheats): 1 - Hard Mode on - the player's values go to dc_cheats_prehard.cfg and the
+ * tab takes Hard's (Damage Taken, Dinosaur Health, Healing, Dinosaur Count, Dinosaur Speed); 0 - the player's values back.
+ * Before dc_cheats_init it waits for the first read of dc_cheats.cfg. main.cpp opt_hard_set */
+void  dc_cheats_hard(int on);
 /* 03.11: «Выдать предмет» - полная стопка предмета id (0x10..0x23) в сумку: сколько положено, 0 - сумка полна, -1 - не в игре,
  * -2 - читы выключены; dc_cheats_give_on() - 0 при откате DC_CHEAT_GIVE=0 (строк нет) */
 int   dc_cheats_give(int id);

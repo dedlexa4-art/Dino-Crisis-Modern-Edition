@@ -134,6 +134,7 @@ static char  s_last[4096];                      /* содержимое файл
 static int   s_last_n = -1;                     /* -1 - ещё не читали, -2 - файла нет */
 static char  s_extra[2048];                     /* незнакомые строки файла - при записи из игры остаются */
 static unsigned s_poll_ms = 0;
+static int s_hard_pend = -1;                    /* 13.12.2026: Hard Mode asked before the first read of the file (dc_cheats_hard) */
 
 /* ⭐ 02.11.2026: адреса читов - USA v1.1 (шестизначные make_version.py не переносит). Пока читы не перенесены на другие версии,
  * на чужом образе их нет: на первом такте с exe в RAM - сверка кода и данных игры по адресам USA v1.1 (начала функций, которые
@@ -584,6 +585,7 @@ void dc_cheats_init(void) {
     write_caps();
     poll(1);
     s_poll_ms = SDL_GetTicks();
+    if (s_hard_pend >= 0) { const int p = s_hard_pend; s_hard_pend = -1; dc_cheats_hard(p); }   /* 13.12.2026: Hard Mode */
     fprintf(stderr, "cheats: %s is read again %s%c", CH_FILE,
             ch_on_change() ? "after our menu closes and while the game window is not the active one (DC_CHEATS_ON_CHANGE=0 - every second, as before)"
                            : "every second (DC_CHEATS_ON_CHANGE=0)", 10);
@@ -652,6 +654,61 @@ int dc_cheats_preset_load(int slot) {
     fprintf(stderr, "cheats: preset %d loaded from %s - on=%d, %d changed from the defaults%c", slot, name,
             s_val[CH_ON] > .5f, active_count(), 10);
     return 1;
+}
+
+/* ===== 13.12.2026, HARD MODE FROM THE CHEATS (Ded: "прибери мої правки з реалізації появи динозаврів та урону з Hard Mode. За
+ * основу цих механік візьми функціонал з читів основного репозитарія. Множителі пошкоджень, кількість динозаврів та їх
+ * переміщення зроби на власний розсуд. В ідеалі, при виборі Hard Mode, автоматично змінювати ці параметри на вкладці Cheat
+ * code та починати нову гру"). Hard Mode on (GAME -> Hard Mode, or HARD on the new-game screen, which starts the new game):
+ * every cheat as the player had it goes to dc_cheats_prehard.cfg (the preset's form), then all go to their defaults and
+ * Hard's values are set - they show on the CHEATS tab and can be moved there like any other. Hard Mode off: the player's
+ * values come back from that file and it goes. A file already there means Hard's values were set before (a restart with
+ * Hard on) - nothing is touched then. DC_CHEATS=0 - no cheats, Hard keeps only its ban of the quicksaves. */
+#define CH_HARD_FILE "dc_cheats_prehard.cfg"
+static const struct { int k; float v; } s_hard_val[] = {
+    { CH_ON,           1.f },
+    { CH_DMG_TAKEN,  150.f },     /* the blows of the dinosaurs half as much again */
+    { CH_ENEMY_HP,   125.f },     /* a quarter more hits for every dinosaur */
+    { CH_HEAL,        75.f },     /* a Med Pak heals three quarters of its own */
+    { CH_ENEMY_COUNT,  1.f },     /* x2: twice the dinosaurs in every room, the same kinds */
+    { CH_ENEMY_SPEED, 120.f },    /* the living dinosaurs move a fifth faster (the tyrannosaur as in the game) */
+};
+void dc_cheats_hard(int on) {
+    if (!dc_cheats_enabled()) return;
+    if (s_last_n == -1) { s_hard_pend = on ? 1 : 0; return; }
+    FILE *b = fopen(CH_HARD_FILE, "rb");
+    if (on) {
+        if (b) { fclose(b); fprintf(stderr, "cheats: Hard Mode - its values were set before (%s is there)%c", CH_HARD_FILE, 10); return; }
+        FILE *f = fopen(CH_HARD_FILE ".tmp", "wb");
+        if (!f) { fprintf(stderr, "cheats: Hard Mode - could not write %s, the cheats stay as they are%c", CH_HARD_FILE, 10); return; }
+        fprintf(f, "version=1\n");
+        for (int k = 0; k < CH_COUNT; k++) fprintf(f, "%s=%.4f\n", s_keys[k].key, s_val[k]);
+        if (!dc_file_finish(f) || !dc_replace_file(CH_HARD_FILE ".tmp", CH_HARD_FILE)) {
+            remove(CH_HARD_FILE ".tmp");
+            fprintf(stderr, "cheats: Hard Mode - could not replace %s, the cheats stay as they are%c", CH_HARD_FILE, 10);
+            return;
+        }
+        for (int k = 0; k < CH_COUNT; k++) s_val[k] = s_keys[k].def;
+        for (int i = 0; i < (int)(sizeof s_hard_val / sizeof s_hard_val[0]); i++)
+            s_val[s_hard_val[i].k] = clampf(s_hard_val[i].v, s_keys[s_hard_val[i].k].lo, s_keys[s_hard_val[i].k].hi);
+        recalc();
+        write_file();
+        fprintf(stderr, "cheats: Hard Mode - the player's values kept in %s; damage taken %.0f%%, dinosaur health %.0f%%, healing %.0f%%, "
+                        "dinosaurs x%.0f, their speed %.0f%%%c", CH_HARD_FILE, (double)s_val[CH_DMG_TAKEN], (double)s_val[CH_ENEMY_HP],
+                (double)s_val[CH_HEAL], (double)(s_val[CH_ENEMY_COUNT] + 1.f), (double)s_val[CH_ENEMY_SPEED], 10);
+        return;
+    }
+    if (!b) return;                                      /* Hard never set them - nothing to give back */
+    char buf[sizeof s_last], extra[sizeof s_extra];
+    const int n = (int)fread(buf, 1, sizeof buf, b);
+    fclose(b);
+    memcpy(extra, s_extra, sizeof extra);                /* the foreign lines - of dc_cheats.cfg */
+    parse(buf, n > 0 ? n : 0);
+    memcpy(s_extra, extra, sizeof s_extra);
+    write_file();
+    remove(CH_HARD_FILE);
+    fprintf(stderr, "cheats: Hard Mode off - the player's values back from %s - on=%d, %d changed from the defaults%c", CH_HARD_FILE,
+            s_val[CH_ON] > .5f, active_count(), 10);
 }
 
 /* ----- быстрый путь записи: поля под фильтром ---------------------------------------------------------------------------
