@@ -157,8 +157,6 @@ static const LogKeep s_keep[] = {
     { "dc_settings: dc_user.cfg - *", 1 }, { "psxrecomp: *", 6 },
     { "hard mode: *", 8 },                     /* 03.12.2026: Hard Mode on/off (main.cpp); 13.12.2026: its values - "cheats:" */
     { "extraraptor: *", 300 },         /* 09.12.2026: one more raptor (DC_EXTRA_RAPTOR, memory.c) - where it came or why not */
-    { "randitems: *", 600 },           /* 09.12.2026: the items of chance (DC_RAND_ITEMS, memory.c) - what was drawn where, laid, taken */
-    { "randfoes: *", 300 },            /* 09.12.2026: the creatures of chance (memory.c) - each one's share of the hits, its haste */
     /* 11.12.2026: the lines the READMEs promise for the newest features - the filter dropped every one of them till now */
     { "rumble: *", 12 },               /* the pad's motors: when the game first turns them on, the test buzz (main.cpp) */
     { "shake: *", 20 },                /* the live camera: the blows she takes (main.cpp dc_shake_frame) */

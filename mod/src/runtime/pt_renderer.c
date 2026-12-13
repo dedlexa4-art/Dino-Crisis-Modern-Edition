@@ -2737,7 +2737,6 @@ void dc_room_note_lba(int lba) {
                 s_room_by_lba = s_rlba[i].room;
                 fprintf(stderr, "room id: now room %d (sector %d)%c", s_room_by_lba, lba, 10);
             }
-            { extern void dc_rand_items_sector(void); dc_rand_items_sector(); }   /* 09.12.2026: DC_RAND_ITEMS - the items of chance laid at once (memory.c) */
             return;
         }
 }

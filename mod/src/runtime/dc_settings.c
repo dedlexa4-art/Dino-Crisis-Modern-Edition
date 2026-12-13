@@ -4407,12 +4407,7 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
                                                    * off by default: the game's own cases fly too (pt_renderer.c, the probe) */
     { "casings.pump",  0.35f, 0.f, 1.f, 0.35f },   /* the shotgun's shell comes out with the pump, seconds after the shot (no menu row) */
     /* 03.12.2026: HARD MODE - its hard.* keys are gone 13.12.2026: Hard sets the CHEATS tab now (dc_cheats.c dc_cheats_hard) */
-    /* 09.12.2026: the new-game screen (main.cpp dc_newgame_apply) sets these; memory.c ri_cfg reads them (DC_RAND_ITEMS wins) */
-    { "rand.items",    0.0f,  0.f, 1.f, 0.0f },    /* the items of chance: 1 - the rounds and medicines of the rooms drawn anew */
-    { "rand.seed",     1.0f,  1.f, 9999999.f, 1.0f },  /* their seed - a new one at every NEW GAME with the randomizer on */
-    /* 09.12.2026: the creatures of chance (memory.c), with the randomizer on; 0 - that part off */
-    { "rand.raptor",      0.15f, 0.f, 1.f,  0.15f },   /* one more raptor in a room with raptors: the share of the visits */
-    { "rand.tough",       0.2f,  0.f, 0.6f, 0.2f },    /* each raptor and pteranodon its own share of her hits: the spread */
+    /* 13.12.2026: the rand.* keys of the fork's randomizer are gone - the new-game screen sets v1.08's Random Items cheat */
 };
 static int extra_set(const char *id, float v) {
     for (size_t i = 0; i < sizeof s_extra / sizeof s_extra[0]; i++) {

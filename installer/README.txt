@@ -103,32 +103,15 @@ there for a scene or to stand (the first rooms of the game) waits a
 while, then the raptor of a load goes on to the next room. It is the
 room's own raptor, made by the game; the log says where it came or why
 not (extraraptor:).
-The items of chance: DC_RAND_ITEMS=1 (in Steam's launch options:
-DC_RAND_ITEMS=1 %command%) - the rounds and the medicines the rooms
-give are drawn anew from a seed: the same seed - the same items in the
-same places, every visit; another number (or a word) - another set.
-Keys, weapons, files, the .40 S&W, the grenades and the items with a
-model of their own stay; a taken item stays taken. DC_RAND_EMPTY=1 (a
-try) - half of the empty places of the scripts get an item too. The
-log says what was drawn where and what she took (randitems:).
 HARD and the randomizer on the difficulty screen of a new game (the
 one after NEW GAME): HARD after EASY (the game's NORMAL with Hard
-Mode) and under them RANDOMIZER ON / OFF (the items of chance). Right
-on EASY - HARD; Down - the randomizer's row: Left, Right or Cross turn
-it over, Up - back, Start - the game at once. The mouse chooses too.
-The choice is applied when the game begins and kept in
-data\dc_user.cfg: rand.items (1 - on), rand.seed (a new seed for
-every new game; LOAD GAME plays with the last choice). DC_RAND_ITEMS
-in the launch options wins over it; DC_NEWGAME=0 - the screen as the
-game has it. The log says what was chosen (newgame:).
-More chance with the randomizer on: each raptor and pteranodon takes
-its own share of her hits (one in six a fifth more or fewer, the
-toughest about 1.5 times), and one more raptor comes by chance into
-a room with raptors (15% of the visits). In Hard the items come leaner -
-fewer medicines, smaller packs of rounds (9mm 6-12, shells 2-4, darts
-1-3). In data\dc_user.cfg (0 - that part off): rand.tough (0.2),
-rand.raptor (0.15). DC_EXTRA_RAPTOR=0 - no extra
-raptor at all. The log says what each creature drew (randfoes:).
+Mode) and under them RANDOMIZER ON / OFF - the Random Items cheat of
+the game (ammo and healing items become other random ones, key items
+stay). Right on EASY - HARD; Down - the randomizer's row: Left, Right
+or Cross turn it over, Up - back, Start - the game at once. The mouse
+chooses too. The choice is applied when the game begins: Hard Mode in
+data\dc_user.cfg, Random Items on the Cheats tab. DC_NEWGAME=0 - the
+screen as the game has it. The log says what was chosen (newgame:).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
 the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
 speed, 0 - off, at most 0.9).

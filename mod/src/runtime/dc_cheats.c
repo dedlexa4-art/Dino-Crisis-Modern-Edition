@@ -660,7 +660,8 @@ int dc_cheats_preset_load(int slot) {
  * основу цих механік візьми функціонал з читів основного репозитарія. Множителі пошкоджень, кількість динозаврів та їх
  * переміщення зроби на власний розсуд. В ідеалі, при виборі Hard Mode, автоматично змінювати ці параметри на вкладці Cheat
  * code та починати нову гру"). Hard Mode on (GAME -> Hard Mode, or HARD on the new-game screen, which starts the new game):
- * every cheat as the player had it goes to dc_cheats_prehard.cfg (the preset's form), then all go to their defaults and
+ * every cheat as the player had it goes to dc_cheats_prehard.cfg (the preset's form), then all but Random Items (the
+ * randomizer of the new-game screen) go to their defaults and
  * Hard's values are set - they show on the CHEATS tab and can be moved there like any other. Hard Mode off: the player's
  * values come back from that file and it goes. A file already there means Hard's values were set before (a restart with
  * Hard on) - nothing is touched then. DC_CHEATS=0 - no cheats, Hard keeps only its ban of the quicksaves. */
@@ -688,7 +689,9 @@ void dc_cheats_hard(int on) {
             fprintf(stderr, "cheats: Hard Mode - could not replace %s, the cheats stay as they are%c", CH_HARD_FILE, 10);
             return;
         }
+        const float ri = s_val[CH_RAND_ITEMS];          /* the randomizer is the new-game screen's own choice, not Hard's */
         for (int k = 0; k < CH_COUNT; k++) s_val[k] = s_keys[k].def;
+        s_val[CH_RAND_ITEMS] = ri;
         for (int i = 0; i < (int)(sizeof s_hard_val / sizeof s_hard_val[0]); i++)
             s_val[s_hard_val[i].k] = clampf(s_hard_val[i].v, s_keys[s_hard_val[i].k].lo, s_keys[s_hard_val[i].k].hi);
         recalc();
