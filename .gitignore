@@ -11,3 +11,6 @@ mod/psxrecomp/
 __pycache__/
 *.pyc
 *.part
+
+# Fonts menu_atlas_ext.py downloads
+mod/tools/.fonts/

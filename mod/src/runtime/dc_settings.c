@@ -1564,8 +1564,21 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller", "Stadia Controller" },
     { "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller",
       "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller", "Shield Controller" },
-    /* 01.12.2026: the settings of the mod's renderer (s_mine_* below; on the tabs since 13.12.2026). Their strings are not in
-     * the menu atlas: dc_splash.cpp draws them with dc_font (mt_dyn) in the language from here */
+    /* 14.12.2026: the fork's rows of CONTROLS and CAMERA (main.cpp: Vibration Strength, Stick Aim Assist, Shot Kick) */
+    { "Stick Aim Assist", "Помощь прицеливанию стиком", "Zielhilfe für den Stick", "Asistencia de apuntado con stick", "Aide à la visée au stick",
+      "Assistência de mira no analógico", "スティックのエイムアシスト", "摇杆瞄准辅助", "Assistenza mira con levetta", "مساعدة التصويب بالعصا" },
+    { "While the crosshair is on a creature the aim stick turns this much slower", "Пока перекрестие на существе, стик прицеливания поворачивает настолько медленнее", "Solange das Fadenkreuz auf einer Kreatur liegt, dreht der Ziel-Stick um so viel langsamer", "Mientras la mira está sobre una criatura, el stick de apuntado gira así de más lento", "Tant que le réticule est sur une créature, le stick de visée tourne d'autant plus lentement",
+      "Enquanto a mira está sobre uma criatura, o analógico de mira gira tanto mais devagar", "照準がクリーチャーに重なっている間、照準スティックの回転がこの割合だけ遅くなります", "准星停在生物身上时，瞄准摇杆的转动按此比例变慢", "Mentre il mirino è su una creatura, la levetta di mira gira di tanto più lentamente", "عندما تكون علامة التصويب على مخلوق تدور عصا التصويب أبطأ بهذا القدر" },
+    { "Vibration Strength", "Сила вибрации", "Vibrationsstärke", "Intensidad de vibración", "Intensité des vibrations",
+      "Intensidade da vibração", "振動の強さ", "振动强度", "Intensità della vibrazione", "قوة الاهتزاز" },
+    { "How strongly the pad vibrates when the game shakes it (0 % - off)", "Насколько сильно вибрирует геймпад, когда игра его встряхивает (0 % - выкл.)", "Wie stark das Gamepad vibriert, wenn das Spiel es rüttelt (0 % - aus)", "Con qué fuerza vibra el mando cuando el juego lo sacude (0 % - desactivado)", "La force des vibrations de la manette quand le jeu la secoue (0 % - désactivé)",
+      "A força com que o comando vibra quando o jogo o sacode (0 % - desligado)", "ゲームがパッドを振動させるときの強さ（0 % - オフ）", "游戏震动手柄时的震动强度（0 % - 关闭）", "Quanto forte vibra il controller quando il gioco lo scuote (0 % - disattivato)", "مدى قوة اهتزاز وحدة التحكم عندما تهزها اللعبة (0 % - إيقاف)" },
+    { "Shot Kick", "Отдача камеры", "Kamerarückstoß", "Retroceso de cámara", "Recul de la caméra",
+      "Recuo da câmera", "射撃時のカメラの跳ね", "射击镜头后坐", "Rinculo della telecamera", "ارتداد الكاميرا" },
+    { "How far the camera jumps up with each shot (0 % - off)", "Насколько камера подскакивает вверх при каждом выстреле (0 % - выкл.)", "Wie weit die Kamera bei jedem Schuss nach oben springt (0 % - aus)", "Cuánto salta la cámara hacia arriba con cada disparo (0 % - desactivado)", "De combien la caméra sursaute vers le haut à chaque tir (0 % - désactivé)",
+      "Quanto a câmera salta para cima a cada tiro (0 % - desligado)", "射撃のたびにカメラが上に跳ねる大きさ（0 % - オフ）", "每次射击时镜头向上跳动的幅度（0 % - 关闭）", "Quanto salta in alto la telecamera a ogni colpo (0 % - disattivato)", "مقدار قفز الكاميرا إلى الأعلى مع كل طلقة (0 % - إيقاف)" },
+    /* 01.12.2026: the settings of the mod's renderer (s_mine_* below; on the tabs since 13.12.2026). 14.12.2026: their
+     * strings are baked into the menu atlas from here (mod/tools/menu_atlas_ext.py, list menu_atlas_fork.txt) */
     { "TEXTURES & PICTURE", "ТЕКСТУРЫ И КАРТИНКА", "TEXTUREN & BILD", "TEXTURAS E IMAGEN", "TEXTURES ET IMAGE",
       "TEXTURAS E IMAGEM", "テクスチャと映像", "纹理与画质", "TEXTURE E IMMAGINE", "الخامات والصورة" },
     { "Game Textures", "Текстуры игры", "Spieltexturen", "Texturas del juego", "Textures du jeu", "Texturas do jogo",
@@ -4501,11 +4514,12 @@ static void mine_fast(float v);
  * in the remake... I want my graphics settings on that same tab"): NO SUBPAGE ANY MORE - the rows stand on the tabs among
  * main.cpp's own, before the tab's Restore Defaults (dc_menu_init): the picture on GRAPHICS after v1.08's Experimental rows,
  * where the window with the game shows each change; what is not a picture - on GAME (combat) and CAMERA (Camera Shake).
- * dc_splash.cpp draws their strings itself when the menu atlas lacks them (mt_dyn), so the tabs keep the new look. The
- * tab's Restore Defaults now covers them too (dc_menu_reset_page, by s_mine_key). "Smooth Textures" is gone - v1.08's
- * Texture Filtering is the same setting */
+ * The tab's Restore Defaults now covers them too (dc_menu_reset_page, by s_mine_key). "Smooth Textures" is gone - v1.08's
+ * Texture Filtering is the same setting.
+ * 14.12.2026 (player: "the whole interface in the style of the original repository"): no section headers of our own - the
+ * author's tabs are plain lists, so the picture rows simply continue his Experimental section; their strings are baked into
+ * the author's menu atlas (mod/tools/menu_atlas_ext.py, the same fonts and sizes), so they are drawn as his own rows */
 static const DcOpt s_mine_gfx[] = {
-    { NULL, "Game Textures", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Texture Crispness", "How crisp the smooth textures are: 0% soft, 100% crisp",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_texsharp_get, mine_texsharp_set, 100.0f, NULL },
     { NULL, "Steady Distant Textures",
@@ -4519,20 +4533,17 @@ static const DcOpt s_mine_gfx[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_relief_get, mine_relief_set, 100.0f, NULL },
     { NULL, "Close-Up Detail", "A fine grain of the material on surfaces close to the camera hides their blur. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_detail_get, mine_detail_set, 100.0f, NULL },
-    { NULL, "Screens and Videos", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Smooth Screens and Videos",
       "The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_scrfilter_get, mine_scrfilter_set, 0, NULL },
     { NULL, "Screen Crispness", "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_scrsharp_get, mine_scrsharp_set, 100.0f, NULL },
     /* 09.12.2026 (player: a monitor now - "do 1"): gpu_vk_raster.cpp fsr_*, main.cpp dc_raster_copy */
-    { NULL, "Upscaling", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Upscaling Filter",
       "How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture",
       0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_upscale, mine_upscale_get, mine_upscale_set, 0, NULL },
     { NULL, "FSR Sharpness", "How sharp FSR makes the enlarged picture; with FSR it takes the place of Sharpening. 0%: none",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.8f, NULL, mine_fsrsharp_get, mine_fsrsharp_set, 100.0f, NULL },
-    { NULL, "Picture", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Sharpening", "Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.35f, NULL, mine_sharpen_get, mine_sharpen_set, 100.0f, NULL },
     { NULL, "Dithering", "Removes banding in dark gradients of light and shadow",
@@ -4565,13 +4576,11 @@ static const DcOpt s_mine_gfx[] = {
     { NULL, "VHS Tape", "The tape the picture plays from: a fresh one, a rental copy, a worn one, or a copy made from a copy",
       0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 3, 1, 1, s_ch_vhstape, mine_vhstape_get, mine_vhstape_set, 0, NULL },
     /* 05.12.2026 (player: "at low health - darker edges and a red mask that pulses at the edges"): gpu_vk_raster.cpp hurt_* */
-    { NULL, "Low Health", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Low Health Effect", "As Regina weakens the edges darken and a red mask beats with her heart; a blow flashes red. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 1.0f, NULL, mine_hurt_get, mine_hurt_set, 100.0f, NULL },
     { NULL, "Low Health Style",
       "Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat",
       0, DC_OPT_ENUM, DC_APPLY_LIVE, 0, 1, 1, 1, s_ch_hurtstyle, mine_hurtstyle_get, mine_hurtstyle_set, 0, NULL },
-    { NULL, "Characters and Depth", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Contact Shadows", "A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.6f, NULL, mine_contact_get, mine_contact_set, 100.0f, NULL },
     { NULL, "Rim Light", "A thin light along the edges of Regina and the creatures, so they do not sink into dark rooms. 0%: off",
@@ -4579,7 +4588,6 @@ static const DcOpt s_mine_gfx[] = {
     { NULL, "Depth Haze", "Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.4f, NULL, mine_depthfog_get, mine_depthfog_set, 100.0f, NULL },
     /* 09.12.2026 (player: "1, 2 and 3"): gpu_vk_raster.cpp "THE ROOM MIST AND THE GUN SMOKE" */
-    { NULL, "Mist and Smoke", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Room Mist",
       "A mist drifts low over the floor in the room's own light: barely there indoors, a night ground mist under the open sky. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_mist_get, mine_mist_set, 100.0f, NULL },
@@ -4588,7 +4596,6 @@ static const DcOpt s_mine_gfx[] = {
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_smoke_get, mine_smoke_set, 100.0f, NULL },
     /* 09.12.2026 (player: "do the combat and shooting first"): main.cpp dc_hud_frame (the counter, the ring), pt_renderer.c
      * dc_crit_mult (the critical shot), gpu_vk_raster.cpp dcvk_blood_add (the blood mist) */
-    { NULL, "Combat", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Blood Mist",
       "In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_bloodmist_get, mine_bloodmist_set, 100.0f, NULL },
@@ -4596,7 +4603,6 @@ static const DcOpt s_mine_gfx[] = {
     { NULL, "Shell Casings",
       "Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: at 100% till she leaves the room, below that they fade sooner (half a minute at 50%). 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_casings_get, mine_casings_set, 100.0f, NULL },
-    { NULL, "Textures from Mods", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Anisotropic Filtering", "Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart",
       0, DC_OPT_ENUM, DC_APPLY_RESTART, 0, 4, 1, 4, s_ch_aniso, mine_aniso_get, mine_aniso_set, 0, NULL },
     { NULL, "Maps from Packs",
@@ -4606,13 +4612,11 @@ static const DcOpt s_mine_gfx[] = {
       "Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_texdump_get, mine_texdump_set, 0, NULL },
     /* 04.12.2026: one press - the lighter settings for the Steam Deck (mine_fast) */
-    { NULL, "Performance", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Faster on Steam Deck",
       "For more frames: 720p, FXAA, Low ambient occlusion; Shadows, Lamp Haze, Materials, outlines, relief and detail off",
       0, DC_OPT_ACTION, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, mine_fast, 0, NULL },
 };
 static const DcOpt s_mine_game[] = {
-    { NULL, "Combat", NULL, 0, DC_OPT_HEADER, DC_APPLY_LIVE, 0, 0, 0, 0, NULL, NULL, NULL, 0, NULL },
     { NULL, "Ammo Counter",
       "While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty",
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_hudammo_get, mine_hudammo_set, 0, NULL },

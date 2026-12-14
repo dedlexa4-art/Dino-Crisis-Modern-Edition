@@ -1,0 +1,152 @@
+# The fork's strings for the menu atlas: KIND<TAB>English (mod/tools/menu_atlas_ext.py). Kinds: LBL (row label), HDR (the
+# same label in capitals, the title over the hint), HINT, VAL (a choice), NOTE (a message). Translations: s_tr8 in dc_settings.c
+HDR	Texture Crispness
+LBL	Texture Crispness
+HINT	How crisp the smooth textures are: 0% soft, 100% crisp
+HDR	Steady Distant Textures
+LBL	Steady Distant Textures
+HINT	Several samples along slanted floors and far walls, so they do not shimmer when the camera moves
+HDR	Smooth Outlines
+LBL	Smooth Outlines
+HINT	Close up, slanted lines, letters and outlines of the game's textures and screens become slopes instead of steps
+HDR	Surface Relief
+LBL	Surface Relief
+HINT	Bumps, seams and bricks drawn from each texture catch the light of lamps, flashes and the moon. 0%: flat, as before
+HDR	Close-Up Detail
+LBL	Close-Up Detail
+HINT	A fine grain of the material on surfaces close to the camera hides their blur. 0%: off
+HDR	Smooth Screens and Videos
+LBL	Smooth Screens and Videos
+HINT	The title, menus, pictures and videos are filtered smoothly. Off: pixel by pixel, as before
+HDR	Screen Crispness
+LBL	Screen Crispness
+HINT	How crisp the smooth screens and videos are: 0% soft, 100% crisp
+HDR	Upscaling Filter
+LBL	Upscaling Filter
+HINT	How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture
+VAL	FSR 1.0
+HDR	FSR Sharpness
+LBL	FSR Sharpness
+HINT	How sharp FSR makes the enlarged picture; with FSR it takes the place of Sharpening. 0%: none
+HDR	Sharpening
+LBL	Sharpening
+HINT	Contrast adaptive sharpening of the 3D picture; the interface and text stay as they are
+HDR	Dithering
+LBL	Dithering
+HINT	Removes banding in dark gradients of light and shadow
+HDR	Soft Highlights
+LBL	Soft Highlights
+HINT	Flashes, the moon and glowing panels roll off softly instead of burning a surface white
+HDR	Shade Room Light Only
+LBL	Shade Room Light Only
+HINT	Ambient occlusion darkens only the room's own light: muzzle flashes and glowing panels stay bright
+HDR	Halo Around Bright Lights
+LBL	Halo Around Bright Lights
+HINT	A soft halo around lamps, screens, fire and flashes, from the brightest points of the picture. 0%: off
+HDR	Colour Preset
+LBL	Colour Preset
+HINT	The colour of the 3D picture: as the game has it, or the look of a film. The interface and text stay as they are
+VAL	As Is
+VAL	Cinematic
+VAL	Cold Horror
+VAL	Warm Film
+VAL	Bleach Bypass
+HDR	Film Grain
+LBL	Film Grain
+HINT	A light grain of film over the 3D picture. 0%: off
+HDR	Vignette
+LBL	Vignette
+HINT	The corners of the picture grow darker, as through a camera lens. 0%: off
+HDR	Lens Distortion
+LBL	Lens Distortion
+HINT	The 3D picture bends a little, as through a camera lens; the interface and text stay straight. 0%: off
+HDR	Chromatic Aberration
+LBL	Chromatic Aberration
+HINT	Towards the edges of the 3D picture its colours part a little, as in a real lens: red outwards, blue inwards. 0%: off
+HDR	VHS Filter
+LBL	VHS Filter
+HINT	The look of a videotape on an old TV: colour that bleeds, tape noise, a wavering picture. The whole picture. 0%: off
+HDR	VHS Chaos
+LBL	VHS Chaos
+HINT	How often and how wildly the tape plays up: tracking bands, jumps, rolls, snow, creases, a clogged head. 0%: calm
+HDR	VHS Tape
+LBL	VHS Tape
+HINT	The tape the picture plays from: a fresh one, a rental copy, a worn one, or a copy made from a copy
+VAL	Fresh Tape
+VAL	Rental Copy
+VAL	Worn Tape
+VAL	Copy of a Copy
+HDR	Low Health Effect
+LBL	Low Health Effect
+HINT	As Regina weakens the edges darken and a red mask beats with her heart; a blow flashes red. 0%: off
+HDR	Low Health Style
+LBL	Low Health Style
+HINT	Classic: darker edges and a red pulse. Remake: also veins, colour draining away and the edges smearing on each beat
+VAL	Classic
+VAL	Remake
+HDR	Contact Shadows
+LBL	Contact Shadows
+HINT	A soft shadow under the feet of Regina and the creatures, also without the lamps' shadows. 0%: off
+HDR	Rim Light
+LBL	Rim Light
+HINT	A thin light along the edges of Regina and the creatures, so they do not sink into dark rooms. 0%: off
+HDR	Depth Haze
+LBL	Depth Haze
+HINT	Far surfaces fade a little into the room's own light, as air does - the room gets depth. 0%: off
+HDR	Room Mist
+LBL	Room Mist
+HINT	A mist drifts low over the floor in the room's own light: barely there indoors, a night ground mist under the open sky. 0%: off
+HDR	Gun Smoke
+LBL	Gun Smoke
+HINT	Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off
+HDR	Blood Mist
+LBL	Blood Mist
+HINT	In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off
+HDR	Shell Casings
+LBL	Shell Casings
+HINT	Spent cases fly out of the handgun and the shotgun to Regina's right, bounce on the floor and lie there: at 100% till she leaves the room, below that they fade sooner (half a minute at 50%). 0%: off
+HDR	Anisotropic Filtering
+LBL	Anisotropic Filtering
+HINT	Sharpness of HD textures from mods on slanted floors and walls. Applies after a restart
+VAL	2x
+VAL	4x
+VAL	8x
+VAL	16x
+HDR	Maps from Packs
+LBL	Maps from Packs
+HINT	A picture's normal map (name_n.png) shapes its relief, its glow map (name_e.png) shines by itself
+HDR	Export Game Textures
+LBL	Export Game Textures
+HINT	Each texture the game draws goes to the texdump folder next to the game, with its line of index.txt
+HDR	Faster on Steam Deck
+LBL	Faster on Steam Deck
+HINT	For more frames: 720p, FXAA, Low ambient occlusion; Shadows, Lamp Haze, Materials, outlines, relief and detail off
+HDR	Ammo Counter
+LBL	Ammo Counter
+HINT	While Regina aims, the rounds in her gun show beside the crosshair, with the shotgun's load; amber when few, red when empty
+HDR	Health Ring
+LBL	Health Ring
+HINT	After a blow or healing, a ring of Regina's health shows for a moment in the bottom right corner
+HDR	Critical Shots
+LBL	Critical Shots
+HINT	Now and then a handgun round strikes three times as hard (in Modern, only with the crosshair settled): a gold flash and a short buzz
+HDR	Noise Draws Raptors
+LBL	Noise Draws Raptors
+HINT	Raptors hear Regina's shots: the more she fires, the likelier one more comes into a room with raptors. The noise fades in a minute or two
+HDR	Heartbeat Vibration
+LBL	Heartbeat Vibration
+HINT	In danger the pad beats with Regina's heart, as strongly as its vibration is set
+HDR	Camera Shake
+LBL	Camera Shake
+HINT	In Modern the camera shakes when Regina takes a blow and trembles while the game shakes the pad. 0%: off
+HDR	Stick Aim Assist
+LBL	Stick Aim Assist
+HINT	While the crosshair is on a creature the aim stick turns this much slower
+HDR	Vibration Strength
+LBL	Vibration Strength
+HINT	How strongly the pad vibrates when the game shakes it (0 % - off)
+HDR	Shot Kick
+LBL	Shot Kick
+HINT	How far the camera jumps up with each shot (0 % - off)
+NOTE	Lighter settings for Steam Deck are on
+NOTE	These settings are already light

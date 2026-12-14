@@ -1,4 +1,4 @@
-DINO CRISIS - Modern Edition v1.08.3
+DINO CRISIS - Modern Edition v1.08.4
 
 Dino Crisis (PS1) for Windows: over-the-shoulder camera, widescreen,
 modern graphics.
@@ -113,17 +113,18 @@ chooses too. The choice is applied when the game begins: Hard Mode in
 data\dc_user.cfg, Random Items on the Cheats tab. DC_NEWGAME=0 - the
 screen as the game has it. The log says what was chosen (newgame:).
 Aim assist (gamepad): while the crosshair is on an enemy the stick turns
-the aim slower. Strength: cam.aimassist in data\dc_user.cfg (0.5 - half
-speed, 0 - off, at most 0.9).
+the aim slower. Strength: Modern Options > Camera > Stick Aim Assist
+(50% - half speed, 0% - off, at most 90%).
 Vibration (gamepad): on or off in the OPTION screen of the game itself
-(KEY CONFIG); strength: inp.rumble in data\dc_user.cfg (1 - full, 0 -
-off). Test: turn Heartbeat Vibration (Game > Combat) off and
+(KEY CONFIG); strength: Modern Options > Controls > Vibration Strength
+(100% - full, 0% - off). Test: turn Heartbeat Vibration (Game) off and
 on - the pad buzzes once; the log lines rumble: and pad: say what the
 pad and the game did.
 No early shot: Fire pressed while Regina raises the weapon fires as
 soon as the weapon is up.
 Shot kick: with each shot the camera jumps up a little, by the weapon;
-cam.recoil in data\dc_user.cfg (1 - default, 2 - double, 0 - off).
+Modern Options > Camera > Shot Kick (100% - default, 200% - double,
+0% - off).
 Textures: the game's texels are smoothed, without seams between the
 pictures of a texture page. That, sharpening, smooth 2D screens and
 videos, light without bands and the other picture settings of the mod
@@ -225,7 +226,7 @@ Mods: the mods folder next to DinoCrisisME.exe, made with Dino Crisis ME
 Studio (separate download). A downloaded mod: its folder into mods.
 Characters and weapons from mods move between the game's ticks as
 smoothly as its own models (DC_MESH_WARP=0 - the pose of the tick).
-Textures without Studio: Modern Options > Graphics >
+Textures without Studio: Modern Options > Graphics:
 Export Game Textures, and play. The game writes each texture it draws
 to texdump\textures next to DinoCrisisME.exe, with its line of
 index.txt. Copy that textures folder into mods (or into mods\<pack>\
