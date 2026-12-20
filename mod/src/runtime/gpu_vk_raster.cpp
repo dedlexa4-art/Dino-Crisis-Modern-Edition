@@ -368,7 +368,11 @@ static_assert(SH_UBO_CVP == 4228 && SH_UBO_CCFG + 4 == 5336, "the cube tail must
 #define SH_UBO_RLF (SH_UBO_CS + 4 + CS_MAX * 8)
 /* 13.12.2026 (v1.08 merge): txo.x - the crispness of the game's textures (gfx.texsharp, 0..1; was params.w bits 11..14) */
 #define SH_UBO_TXO (SH_UBO_RLF + 4)
-#define SH_UBO_FLOATS (SH_UBO_TXO + 4)
+/* 20.12.2026: THE FLASHLIGHT (dc_raster.frag fll, pt_renderer.c fll_frame, dcvk_flashlight_set): fll[0] - its point in the view of
+ * frame A + its reach (0 - off), fll[1] - its axis + the cosine of the edge of its cone, fll[2] - its colour x strength + the cosine
+ * of the edge of its core, fll[3] - the distance at which it falls to half, how much a lit room dims it, Regina's own share, wrap */
+#define SH_UBO_FLL (SH_UBO_TXO + 4)
+#define SH_UBO_FLOATS (SH_UBO_FLL + 16)
 static int   s_cubeOn = 0;                    /* раскладка граней этого кадра A - в памяти процессора (sh_layers_record) */
 static float s_cubeTile[SH_CUBE_FACES];
 static inline int sh_off_vp(int i)   { return i < 4 ? i * 16      : SH_UBO_L4 + (i - 4) * 16; }
@@ -684,7 +688,7 @@ static const VkSpecializationMapEntry s_rspecMap[11] = {
     { 8, (uint32_t)offsetof(RasterSpec, msEdge), sizeof(int32_t) },
     { 9, (uint32_t)offsetof(RasterSpec, matHd), sizeof(VkBool32) },
     { 10, (uint32_t)offsetof(RasterSpec, fx), sizeof(int32_t) } };
-#define RASTER_FEAT_ALL (3 | (63 << 8))                 /* 04.12.2026: всё в шейдере */
+#define RASTER_FEAT_ALL (3 | (127 << 8))                /* 04.12.2026: всё в шейдере; 20.12.2026: 127 - и фонарик */
 static int raster_fx_mask(void);                        /* 04.12.2026: ниже, по настройкам кадра */
 static std::atomic<bool> s_trepNmapSeen{ false };      /* 04.12.2026: известна карта нормалей из пака (raster_fx_mask) */
 /* 08.12.2026 (игрок: «Спекулер, там, это вот все, что есть, когда материалы включаешь, опции материалов» - тоже из HD): у текстуры
@@ -736,9 +740,9 @@ static int raster_feat_want(void) {
 /* 04.12.2026: the options of a set in words for the log */
 static void feat_text(int feat, char* b, size_t n) {
     const int x = feat >> 8;
-    snprintf(b, n, "shadows %s, materials %s, relief %s, outlines %s, detail %s, contact shadows %s, rim light %s, depth haze %s",
+    snprintf(b, n, "shadows %s, materials %s, relief %s, outlines %s, detail %s, contact shadows %s, rim light %s, depth haze %s, flashlight %s",
              (feat & 1) ? "on" : "off", (feat & 2) ? "on" : "off", (x & 1) ? "on" : "off", (x & 2) ? "on" : "off",
-             (x & 4) ? "on" : "off", (x & 8) ? "on" : "off", (x & 16) ? "on" : "off", (x & 32) ? "on" : "off");
+             (x & 4) ? "on" : "off", (x & 8) ? "on" : "off", (x & 16) ? "on" : "off", (x & 32) ? "on" : "off", (x & 64) ? "on" : "off");
 }
 static int s_featPipes = RASTER_FEAT_ALL, s_featMS = RASTER_FEAT_ALL;   /* с какими опциями собраны s_pipes и s_pipesMS */
 static int s_featGoal = -1;                             /* с какими должны быть сейчас (raster_feat_sync), -1 - ещё не решено */
@@ -1226,7 +1230,7 @@ static float s_shUboShadow[SH_UBO_FLOATS];
 static float* s_shUboGpu = nullptr;              /* с тенью (async или DC_SHUBO_CPU): отображённый блок UBO (s_shUboMap - тень s_shUboShadow) */
 /* 09.12.2026: the air block (the room mist and the gun smoke - AirUBO of the haze's set, air_fill): written into this copy while a
  * frame is recorded, into its mapped block when the frame is sent (cmdSubmitAsync), as the shadow block */
-#define FX_UBO_FLOATS 800                         /* 11.12.2026: 256 -> 800 - the shell casings after the puffs (CSG_AT, CSG_MAX) */
+#define FX_UBO_FLOATS 816                         /* 11.12.2026: 256 -> 800 - the shell casings after the puffs (CSG_AT, CSG_MAX); 20.12.2026: 816 - the flashlight's beam (FLL_AT) */
 static float s_fxUboShadow[FX_UBO_FLOATS];
 static float* s_fxUboGpu = nullptr;
 static unsigned char* s_fontCpu = nullptr;       /* с тенью: атлас шрифта в памяти процессора */
@@ -2834,7 +2838,7 @@ static bool mkRasterPipes(VkRenderPass rp, VkSampleCountFlagBits ns, int sshade,
                              (sshade == 0 && (ns == VK_SAMPLE_COUNT_2_BIT || ns == VK_SAMPLE_COUNT_4_BIT || ns == VK_SAMPLE_COUNT_8_BIT)
                               && ms_edge_uv_on()) ? (int32_t)ns : 0,
                              mat_hd_on() ? VK_TRUE : VK_FALSE,   /* 08.12.2026: рельеф металла по HD-картинке (DC_MAT_HD) */
-                             (feat >> 8) & 63 };                 /* 04.12.2026: новые эффекты мода (DC_F_X) */
+                             (feat >> 8) & 127 };                /* 04.12.2026: новые эффекты мода (DC_F_X); 20.12.2026: 64 - фонарик */
     const VkSpecializationInfo rsi = { 11, s_rspecMap, sizeof(RasterSpec), &rsd };
     VkShaderModule vs  = loadSpv("dc_raster.vert.spv");
     VkShaderModule fs  = loadSpv(raster_fs_name(sshade));   /* 25.10.2026: безопасные шейдеры (s_rasterSafe) */
@@ -5707,7 +5711,7 @@ static unsigned              s_vZGen = 0;                    /* 29.10.2026: и �
  * red burst, most of it on along the round's way and a little back at her, that stops at once, hangs, sinks and melts within a
  * second; the shotgun's and the grenade's bigger (dcvk_blood_add). Its own strength (GRAPHICS > Experimental > Combat: Blood
  * Mist, gfx.bloodmist; DC_BLOODMIST wins), in smk0.z of the air block; with the Gun Smoke at 0 it still comes. */
-enum { AIR_HAZE = 1, AIR_MIST = 2, AIR_SMOKE = 4, AIR_CASINGS = 8 };   /* 11.12.2026: and the shell casings */
+enum { AIR_HAZE = 1, AIR_MIST = 2, AIR_SMOKE = 4, AIR_CASINGS = 8, AIR_TORCH = 16 };   /* 11.12.2026: and the shell casings; 20.12.2026: the flashlight's beam */
 #define SMOKE_MAX 24
 static_assert(20 + SMOKE_MAX * 8 <= FX_UBO_FLOATS, "the smoke's puffs must fit the air block");
 static VkBuffer       s_fxUbo = VK_NULL_HANDLE;
@@ -5728,6 +5732,61 @@ extern "C" int dc_orig_nogfx(void);
 static float mist_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_MIST", "gfx.mist", 0.5f, 0.f, 1.f); }
 static float smoke_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_SMOKE", "gfx.smoke", 0.7f, 0.f, 1.f); }
 static float blood_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_BLOODMIST", "gfx.bloodmist", 0.7f, 0.f, 1.f); }
+/* ===== 20.12.2026 (player: "try to implement the flashlight"): THE FLASHLIGHT ==================================================
+ * Regina carries a flashlight: a spot light of the raster (dc_raster.frag «THE FLASHLIGHT», SH_UBO_FLL) and its beam in the air
+ * (dc_mist.frag, the air block FLL_AT). Where it is and where it points - pt_renderer.c fll_frame, each frame A, in the view of
+ * that frame (dcvk_flashlight_set); how it looks - here. Modern Options > Graphics: Flashlight (gfx.flashlight, 0 - off, the
+ * default; DC_FLASHLIGHT wins), Flashlight Beam (gfx.flashbeam, how much of it the air shows, 0 - none; DC_FLASHLIGHT_BEAM wins).
+ * The light: a warm bulb, a cone of 24 degrees to its edge with a bright core of 9, reach 16000 units, half its strength at 3500;
+ * at 100 % it gives a texel at the core near by its own colour once more and a half. A room lit more than the game's plain light
+ * takes less of it (its own light measured as for the depth haze, cs_build), so it does not bleach a lit room; on Regina herself
+ * half. Its tuning, for tests: DC_FLASHLIGHT_RANGE, _ANGLE, _CORE (degrees), _HALF, _DIM, _SELF, _WRAP, _COLOR=r,g,b, _DUST,
+ * _MISTK, _STEPS. Off in the menu - not in the raster's shader at all (raster_fx_mask bit 64), as the effects above it. */
+static float flashlight_amount(void) { static float env = -2.f; return env_or_cfg(&env, "DC_FLASHLIGHT", "gfx.flashlight", 0.f, 0.f, 1.f); }
+static float flashlight_beam(void) { static float env = -2.f; return env_or_cfg(&env, "DC_FLASHLIGHT_BEAM", "gfx.flashbeam", 0.5f, 0.f, 1.f); }
+extern "C" float dcvk_flashlight_amount(void) { return flashlight_amount(); }
+/* pos, dir: its point and its axis (unit) in the view of frame A; nullptr - off this frame */
+extern "C" void dcvk_flashlight_set(const float* pos, const float* dir) {
+    if (!s_shUboMap) return;
+    float* F = s_shUboMap + SH_UBO_FLL;
+    const float amt = flashlight_amount();
+    if (!pos || !dir || amt <= 0.f) { for (int i = 0; i < 16; i++) F[i] = 0.f; return; }
+    static float vR = -2.f, vA = -2.f, vC = -2.f, vH = -2.f, vD = -2.f, vS = -2.f, vW = -2.f;
+    static float col[3] = { -1.f, 0.f, 0.f };
+    if (col[0] < 0.f) {
+        col[0] = 1.00f; col[1] = 0.93f; col[2] = 0.80f;            /* a warm bulb */
+        const char* e = getenv("DC_FLASHLIGHT_COLOR");
+        float r, g, b;
+        if (e && sscanf(e, "%f,%f,%f", &r, &g, &b) == 3 && r >= 0.f && g >= 0.f && b >= 0.f) { col[0] = r; col[1] = g; col[2] = b; }
+    }
+    const float range = fmaxf(env_num(&vR, "DC_FLASHLIGHT_RANGE", 16000.f), 1000.f);
+    const float ang = fminf(fmaxf(env_num(&vA, "DC_FLASHLIGHT_ANGLE", 24.f), 2.f), 80.f);
+    const float core = fminf(fmaxf(env_num(&vC, "DC_FLASHLIGHT_CORE", 9.f), 0.5f), ang - 0.5f);
+    const float I = 1.6f * amt;
+    const float k = 3.14159265f / 180.f;
+    F[0] = pos[0]; F[1] = pos[1]; F[2] = pos[2]; F[3] = range;
+    F[4] = dir[0]; F[5] = dir[1]; F[6] = dir[2]; F[7] = cosf(ang * k);
+    F[8] = col[0] * I; F[9] = col[1] * I; F[10] = col[2] * I; F[11] = cosf(core * k);
+    F[12] = fmaxf(env_num(&vH, "DC_FLASHLIGHT_HALF", 3500.f), 1.f);
+    F[13] = fmaxf(env_num(&vD, "DC_FLASHLIGHT_DIM", 0.6f), 0.f);
+    F[14] = fmaxf(env_num(&vS, "DC_FLASHLIGHT_SELF", 0.5f), 0.f);
+    F[15] = fmaxf(env_num(&vW, "DC_FLASHLIGHT_WRAP", 0.1f), 0.f);
+}
+/* the beam of this frame into the air block (air_fill): the light's own numbers, its strength in the air, the dust and the mist */
+static void flashlight_air(float* q, int on) {
+    for (int i = 0; i < 16; i++) q[i] = 0.f;
+    const float* F = s_shUboMap ? s_shUboMap + SH_UBO_FLL : nullptr;
+    const float beam = flashlight_beam();
+    if (!on || !F || F[3] <= 0.f || beam <= 0.f) return;
+    static float vDust = -2.f, vMist = -2.f, vSteps = -2.f;
+    for (int i = 0; i < 8; i++) q[i] = F[i];
+    for (int i = 0; i < 3; i++) q[8 + i] = F[8 + i];                  /* its colour x strength - the light the air scatters (0..1 of the frame) */
+    q[11] = F[11];
+    q[12] = F[12];
+    q[13] = beam * fmaxf(env_num(&vDust, "DC_FLASHLIGHT_DUST", 4e-5f), 0.f);   /* the dust: optical depth a unit at 100 % */
+    q[14] = fmaxf(env_num(&vMist, "DC_FLASHLIGHT_MISTK", 1.f), 0.f) * beam;     /* the room mist lights up in it as well */
+    q[15] = fminf(fmaxf(env_num(&vSteps, "DC_FLASHLIGHT_STEPS", 8.f), 2.f), 24.f);
+}
 /* seconds since the first call: the haze's time, the drift of the mist, the age of a puff */
 static double vol_clock(void) {
     static const double qf = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (double)f.QuadPart; }();
@@ -5804,6 +5863,11 @@ extern "C" void dcvk_blood_add(const float* p, const float* dir, int big) {
 #define CSG_KEEP 40                                      /* 11.12.2026: so many lie; the older fade as new ones come (CSG_MAX - room to fade) */
 #define CSG_AT  (20 + SMOKE_MAX * 8)                     /* where they start in the air block */
 static_assert(CSG_AT + CSG_MAX * 12 <= FX_UBO_FLOATS, "the casings must fit the air block");
+/* 20.12.2026: THE FLASHLIGHT'S BEAM in the air (dc_mist.frag fla[4], air_fill) - right after the casings: its point + reach, its
+ * axis + the cosine of its cone's edge, its colour x the beam's strength + the cosine of its core's edge, the distance at which
+ * it falls to half / the dust in the air (optical depth a unit) / how much the mist adds to it / samples along the ray */
+#define FLL_AT (CSG_AT + CSG_MAX * 12)
+static_assert(FLL_AT + 16 <= FX_UBO_FLOATS, "the flashlight's beam must fit the air block");
 static const float CSG_G = 9810.f;                       /* gravity, units (mm) a second squared, along +Y (the room's Y points down) */
 static const float CSG_SLIDE = 0.16f;                    /* the slide after the hops slows e-fold in this many seconds */
 static const float CSG_FADE = 1.5f;                      /* the seconds it fades at the end of its time */
@@ -5982,6 +6046,7 @@ extern "C" void dcvk_smoke_clear(void) {
 static int air_wanted(void) {
     int a = s_pp[PP_VL_ON] > 0.5f ? AIR_HAZE : 0;
     if (s_mistOk && mist_amount() > 0.f) a |= AIR_MIST;
+    if (s_shUboMap && s_shUboMap[SH_UBO_FLL + 3] > 0.f && flashlight_beam() > 0.f) a |= AIR_TORCH;   /* 20.12.2026: its beam (the mist's pass) */
     if (smoke_amount() > 0.f || blood_amount() > 0.f) {     /* 09.12.2026: and the blood mist */
         const double now = vol_clock();
         std::lock_guard<std::mutex> lk(s_smkMx);
@@ -6063,6 +6128,7 @@ static int air_fill(int air, int* ncsg) {
     }
     F[15] = (float)nc;
     *ncsg = nc;
+    flashlight_air(F + FLL_AT, (air & AIR_TORCH) != 0);         /* 20.12.2026: the flashlight's beam (dc_mist.frag fla) */
     return n;
 }
 
@@ -6276,7 +6342,7 @@ static void vol_run(int w, int h, const float* view, const float* wp, const floa
         vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_csgPipe);
         vkCmdDraw(s_cmd, (uint32_t)ncsg * 12u, 1, 0, 0);            /* two quads a case: all the shadows, then the cases */
     }
-    if ((air & AIR_MIST) && s_mPipe) {                              /* 09.12.2026: the mist first - the haze, the dust, the smoke over it */
+    if ((air & (AIR_MIST | AIR_TORCH)) && s_mPipe) {                /* 09.12.2026: the mist first - the haze, the dust, the smoke over it; 20.12.2026: and the flashlight's beam */
         vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_mPipe);
         vkCmdDraw(s_cmd, 3, 1, 0, 0);
     }
@@ -12402,7 +12468,7 @@ static int trep_maps_on(void) {
 /* 04.12.2026 (player: "more frames on the Steam Deck"): THE MOD'S NEWER EFFECTS IN THE SHADER (constant 5 - dc_raster.frag DC_F_X;
  * bits 8..13 of the options, raster_feat_want): what the menu turned off is not in the raster's shader at all, as with Shadows and
  * Materials. 1 the relief of every surface (Surface Relief > 0, or Maps from Packs on and a normal map of a pack known), 2 Smooth
- * Outlines, 4 Close-Up Detail, 8 Contact Shadows, 16 Rim Light, 32 Depth Haze (> 0); the DC_* of the environment win, as for
+ * Outlines, 4 Close-Up Detail, 8 Contact Shadows, 16 Rim Light, 32 Depth Haze (> 0), 64 (20.12.2026) the Flashlight (> 0); the DC_* of the environment win, as for
  * the frame. RADV on Van Gogh (the Steam Deck's GPU): the shader with the six off - 80 VGPR, 12 waves on a SIMD (all on: 96,
  * 10), a third fewer instructions; with Shadows and Materials off too, in a frame without a flash - 72 VGPR, 14 waves, half the
  * instructions. A change in the menu - the new set in the background (raster_feat_sync), as for those two. */
@@ -12417,6 +12483,7 @@ static int raster_fx_mask(void) {
     if (env_or_cfg(&eCs, "DC_CONTACT", "gfx.contact", 0.6f, 0.f, 1.f) > 0.f) m |= 8;
     if (env_or_cfg(&eRim, "DC_RIM", "gfx.rim", 0.4f, 0.f, 1.f) > 0.f) m |= 16;
     if (env_or_cfg(&eFog, "DC_DEPTHFOG", "gfx.depthfog", 0.4f, 0.f, 1.f) > 0.f) m |= 32;
+    if (flashlight_amount() > 0.f) m |= 64;                    /* 20.12.2026: the flashlight */
     return m;
 }
 static int trep_mat(int idx) {
@@ -16908,6 +16975,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         /* 13.12.2026 (v1.08 merge): the texture crispness level (gfx.texsharp, 0..15) - txo.x, 0..1; params.w bit 1024 is upstream's P_TEXSHARP now */
         s_shUboMap[SH_UBO_TXO + 0] = tex_filter_on() ? (float)tex_sharp_level() / 15.f : 0.f;
         s_shUboMap[SH_UBO_TXO + 1] = s_shUboMap[SH_UBO_TXO + 2] = s_shUboMap[SH_UBO_TXO + 3] = 0.f;
+        if (!fxWorld) s_shUboMap[SH_UBO_FLL + 3] = 0.f;         /* 20.12.2026: the flashlight only in a frame of the world (fll_frame sets it anew) */
         /* 03.12.2026: close-up detail - a fine grain of the material where a texel covers several pixels (Close-Up Detail,
          * gfx.detail, 0 - off; DC_DETAIL=<0..1> wins) */
         static float eDtl = -2.f;

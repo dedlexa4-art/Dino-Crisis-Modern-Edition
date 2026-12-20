@@ -30689,6 +30689,7 @@ void dc_flash_test(int kind) {
     fl_fire(1, p, 1.f, 1.f, "test explosion");
     dcvk_smoke_add(3, p, NULL);                                  /* 09.12.2026: and its cloud of smoke, as fl_blast */
 }
+static void fll_frame(void);                                     /* 20.12.2026: the flashlight (below dc_flash_put) */
 /* каждый показанный кадр: frameA = 1 перед dcvk_render (точка вспышки пересчитывается в вид этого кадра),
  * 0 перед кадром B (точка та же — её вершины и карта в пространстве кадра A, меняется только яркость) */
 void dc_flash_frame(int frameA) {
@@ -30697,6 +30698,7 @@ void dc_flash_frame(int frameA) {
     { static int ep = -1; const int e = dc_light_epoch();          /* 19.10: вспышка прежней комнаты или мира до загрузки */
       if (e != ep) { ep = e; s_fl.on = 0; s_fl_arm.on = 0; s_fl_view_ok = 0; dcvk_smoke_clear(); } }   /* 09.12.2026: and the smoke */
     if (frameA) csgp_frame();                                     /* 11.12.2026: the casings probe looks on */
+    if (frameA) fll_frame();                                      /* 20.12.2026: the flashlight - its point and axis in the view of this frame */
     if (s_fl_arm.on) {
         const double ta = fl_now_ms() - s_fl_arm.t0;
         if (s_fl_arm.kind == 1 && ta > 250.0) {                /* взрыв светит всегда: огня игры не видно — сами */
@@ -30748,6 +30750,103 @@ void dc_flash_put(const double o[9]) {
     const float *base = k ? BOOM_COL : SHOT_COL;
     const float col[3] = { base[0] * I, base[1] * I, base[2] * I };
     dcvk_flash_set(view, rad, col, fl_par("fl_wrap", &s_fi_wrap));
+}
+
+/* ===== 20.12.2026 (player: "try to implement the flashlight"): THE FLASHLIGHT =================================================
+ * Regina carries a flashlight (Modern Options > Graphics: Flashlight, gfx.flashlight, 0 - off; DC_FLASHLIGHT wins). It is a spot
+ * light of the raster and its beam in the air (gpu_vk_raster.cpp «THE FLASHLIGHT», dc_raster.frag, dc_mist.frag); where it is and
+ * where it points is worked out here, in each frame A (dc_flash_frame), in the room, and put into the view of that frame as the
+ * flash's point is (sh_camera). Where it is: on her chest, a little ahead of her. Where it points:
+ *  - Modern (the over-the-shoulder camera, dc_nots_active): where the camera looks, but not further than 75 degrees to either side
+ *    of her heading, nor more than 40 up or 50 down - a light on her chest turns with her - and 6 degrees lower than the camera,
+ *    so the floor ahead is lit. While she aims (the aim button, or the game's aiming stance): from the muzzle to the point under
+ *    the crosshair (dc_cone_muzzle, the shotgun's cone has the same).
+ *  - Original (the game's own cameras): along her heading, 8 degrees down.
+ * The point and the axis follow smoothly (about 60 ms), so the change between the two and the steps of her turn do not jump; a new
+ * room or a load starts where it is. Only on the screen of the world (the screen byte 3), with a live room. The frames between the
+ * ticks keep the light of their frame A, as its geometry. DC_FLASHLIGHT_DBG=1 - a line a second. */
+extern void  dcvk_flashlight_set(const float *pos, const float *dir);   /* gpu_vk_raster.cpp: the view of frame A; NULL - off */
+extern float dcvk_flashlight_amount(void);                              /* gpu_vk_raster.cpp: gfx.flashlight (DC_FLASHLIGHT) */
+extern int   dc_qs_input_aim(void);                                     /* main.cpp: the aim is held (mouse, trigger, replay) */
+extern int   dc_nots_active(void);                                      /* memory.c: our over-the-shoulder camera is on */
+extern void  dc_nots_cam_get(float *yaw, float *pitch, float *dist);    /* memory.c: where our camera looks */
+extern int   dc_screen_byte(void);                                      /* memory.c: the game's screen byte (3 - the world) */
+static struct { int ok, ep; float o[3], d[3]; double t; } s_fll = { 0, -1, { 0.f, 0.f, 0.f }, { 0.f, 0.f, 1.f }, 0.0 };
+static int fll_dbg(void) { static int d = -1; if (d < 0) { const char *e = getenv("DC_FLASHLIGHT_DBG"); d = (e && *e == '1') ? 1 : 0; } return d; }
+static void fll_norm(float v[3]) {
+    const float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l > 1e-6f) { v[0] /= l; v[1] /= l; v[2] /= l; } else { v[0] = 0.f; v[1] = 0.f; v[2] = 1.f; }
+}
+/* her place (the room, int16 x3), her heading (radians) and whether the game has her in its aiming stance. FLL-ADDR: the versions
+ * have their own addresses on these lines (the same pairs as fl_shot_now's) */
+static void fll_her(const uint8_t *r, float p[3], float *h, int *aiming) {
+    p[0] = (float)rrm_s16(r, 0xB92ACu); p[1] = (float)rrm_s16(r, 0xB92AEu); p[2] = (float)rrm_s16(r, 0xB92B0u);   /* FLL-ADDR */
+    *h = (float)(rrm_s16(r, 0xB92B6u) & 0xFFF) * (6.2831853f / 4096.f);                                          /* FLL-ADDR */
+    *aiming = r[0xB92C9u] == 6;                                                                                  /* FLL-ADDR */
+}
+static void fll_frame(void) {
+    const uint8_t *ram = memory_get_ram_ptr();
+    if (dcvk_flashlight_amount() <= 0.f || !ram || !dc_room_live_on() || dc_screen_byte() != 3) {
+        s_fll.ok = 0; dcvk_flashlight_set(0, 0); return;
+    }
+    float P[3], h = 0.f; int gaim = 0;
+    fll_her(ram, P, &h, &gaim);
+    const float fw[3] = { sinf(h), 0.f, cosf(h) };
+    float o[3] = { P[0] + fw[0] * 160.f, P[1] - 1150.f, P[2] + fw[2] * 160.f };   /* her chest (the room's Y points down) */
+    float d[3] = { 0.f, 0.f, 1.f };
+    const int modern = dc_nots_active();
+    int how = 0;                                                  /* 0 her heading, 1 the camera's look, 2 the muzzle */
+    if (modern && (dc_qs_input_aim() || gaim)) {
+        float M[3], A[3], T[3], H[3];
+        if (dc_cone_muzzle(M, A, T, H)) { for (int i = 0; i < 3; i++) { o[i] = M[i]; d[i] = A[i]; } how = 2; }
+    }
+    if (!how && modern) {
+        float cy = 0.f, cp = 0.f, cd = 0.f;
+        dc_nots_cam_get(&cy, &cp, &cd);
+        float dy = cy - h;                                        /* its yaw against her heading, -pi..pi */
+        while (dy > 3.14159265f) dy -= 6.2831853f;
+        while (dy < -3.14159265f) dy += 6.2831853f;
+        if (dy > 1.3089969f) dy = 1.3089969f; else if (dy < -1.3089969f) dy = -1.3089969f;   /* 75 degrees */
+        float pt = cp + 0.1047198f;                               /* 6 degrees lower (+ - down: the room's Y points down) */
+        if (pt < -0.6981317f) pt = -0.6981317f; else if (pt > 0.8726646f) pt = 0.8726646f;   /* 40 up, 50 down */
+        const float y = h + dy;
+        d[0] = sinf(y) * cosf(pt); d[1] = sinf(pt); d[2] = cosf(y) * cosf(pt);
+        how = 1;
+    }
+    if (!how) { const float t = 0.1396263f; d[0] = fw[0] * cosf(t); d[1] = sinf(t); d[2] = fw[2] * cosf(t); }   /* 8 degrees down */
+    fll_norm(d);
+    /* smoothly after it: about 60 ms; a new room, a load or a long pause - at once */
+    const double now = fl_now_ms();
+    const int ep = dc_light_epoch();
+    const double dt = (now - s_fll.t) / 1000.0;
+    if (!s_fll.ok || ep != s_fll.ep || dt <= 0.0 || dt > 0.5) {
+        for (int i = 0; i < 3; i++) { s_fll.o[i] = o[i]; s_fll.d[i] = d[i]; }
+    } else {
+        const float k = 1.f - expf(-(float)dt / 0.06f);
+        for (int i = 0; i < 3; i++) { s_fll.o[i] += (o[i] - s_fll.o[i]) * k; s_fll.d[i] += (d[i] - s_fll.d[i]) * k; }
+        fll_norm(s_fll.d);
+    }
+    s_fll.ok = 1; s_fll.ep = ep; s_fll.t = now;
+    /* into the view of this frame, as the flash's point: the point through the whole camera, the axis through its turn only */
+    float D[9], T[3], R[9], TR[3];
+    if (!sh_camera(ram, 1, D, T, R, TR, 0)) { dcvk_flashlight_set(0, 0); return; }
+    const float *p = s_fll.o, *a = s_fll.d;
+    const float vx = R[0]*p[0] + R[1]*p[1] + R[2]*p[2] + TR[0], vy = R[3]*p[0] + R[4]*p[1] + R[5]*p[2] + TR[1],
+                vz = R[6]*p[0] + R[7]*p[1] + R[8]*p[2] + TR[2];
+    const float pv[3] = { D[0]*vx + D[1]*vy + D[2]*vz + T[0], D[3]*vx + D[4]*vy + D[5]*vz + T[1], D[6]*vx + D[7]*vy + D[8]*vz + T[2] };
+    const float ax = R[0]*a[0] + R[1]*a[1] + R[2]*a[2], ay = R[3]*a[0] + R[4]*a[1] + R[5]*a[2], az = R[6]*a[0] + R[7]*a[1] + R[8]*a[2];
+    float dv[3] = { D[0]*ax + D[1]*ay + D[2]*az, D[3]*ax + D[4]*ay + D[5]*az, D[6]*ax + D[7]*ay + D[8]*az };
+    fll_norm(dv);
+    dcvk_flashlight_set(pv, dv);
+    if (fll_dbg()) {
+        static double last = 0.0;
+        if (now - last > 1000.0) {
+            last = now;
+            fprintf(stderr, "flashlight: %s, room %.0f,%.0f,%.0f axis %.2f,%.2f,%.2f; view %.0f,%.0f,%.0f axis %.2f,%.2f,%.2f%c",
+                    how == 2 ? "from the muzzle to the crosshair" : how == 1 ? "where the camera looks" : "along her heading",
+                    p[0], p[1], p[2], a[0], a[1], a[2], pv[0], pv[1], pv[2], dv[0], dv[1], dv[2], 10);
+        }
+    }
 }
 
 /* ===== ЛАМПЫ ИГРЫ ДЛЯ БЛИКОВ МАТЕРИАЛОВ (25.09 ночь) =====================================================================

@@ -99,6 +99,12 @@ HINT	A mist drifts low over the floor in the room's own light: barely there indo
 HDR	Gun Smoke
 LBL	Gun Smoke
 HINT	Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off
+HDR	Flashlight
+LBL	Flashlight
+HINT	Regina carries a flashlight: it lights where the camera looks, and from the gun to the crosshair while she aims. 0%: off
+HDR	Flashlight Beam
+LBL	Flashlight Beam
+HINT	How much of the flashlight's beam the air shows: the dust in it and the room mist light up. 0%: none
 HDR	Blood Mist
 LBL	Blood Mist
 HINT	In Modern, where a round goes into a creature a dark red mist bursts out, hangs and settles; thicker from the shotgun and grenades. 0%: off

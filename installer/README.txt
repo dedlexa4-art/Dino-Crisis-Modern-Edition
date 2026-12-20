@@ -1,4 +1,4 @@
-DINO CRISIS - Modern Edition v1.08.4
+DINO CRISIS - Modern Edition v1.08.5
 
 Dino Crisis (PS1) for Windows: over-the-shoulder camera, widescreen,
 modern graphics.
@@ -188,6 +188,12 @@ the room's own light, barely there indoors, a night ground mist under
 the open sky; Gun Smoke - a puff at the muzzle after each shot (the
 shotgun a thicker one), a cloud after a grenade that settles and
 melts away (0% - off). Lamp Haze works with Materials off too.
+Flashlight (there too, off unless chosen): Regina carries a
+flashlight - in Modern it lights where the camera looks, while she
+aims from her gun to the crosshair, in Original straight ahead; a
+bright core in a softer cone, weaker in a room already lit. It casts
+no shadows. Flashlight Beam - the dust and the mist light up in its
+cone (0% - none).
 Combat (there too): Ammo Counter - while Regina aims, the rounds in
 her weapon beside the crosshair (the shotgun's load too), amber when
 few, red when empty; Health Ring - after a blow or healing, her health
