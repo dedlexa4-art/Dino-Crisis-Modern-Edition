@@ -65,12 +65,10 @@ layout(constant_id = 4) const bool DC_F_FLASH_RELIEF = true;
 // 04.12.2026 (player: "more frames on the Steam Deck"): THE MOD'S NEWER EFFECTS by the menu (gpu_vk_raster.cpp raster_fx_mask)
 // - what is off there is not in the shader at all, as above: 1 the relief of every surface (gfx.relief, the normal maps of
 // packs), 2 smooth outlines (gfx.texedge), 4 close-up detail (gfx.detail), 8 contact shadows (gfx.contact), 16 the rim light
-// of the characters (gfx.rim), 32 the depth haze (gfx.depthfog). Their switches below stay. Without the constant - all, as was.
-// 20.12.2026: 64 the flashlight (gfx.flashlight)
-layout(constant_id = 10) const int DC_F_X = 127;
+// of the characters (gfx.rim), 32 the depth haze (gfx.depthfog). Their switches below stay. Without the constant - all, as was
+layout(constant_id = 10) const int DC_F_X = 63;
 const bool DC_X_RELIEF = (DC_F_X & 1) != 0, DC_X_EDGE = (DC_F_X & 2) != 0, DC_X_DETAIL = (DC_F_X & 4) != 0;
 const bool DC_X_CONTACT = (DC_F_X & 8) != 0, DC_X_RIM = (DC_F_X & 16) != 0, DC_X_FOG = (DC_F_X & 32) != 0;
-const bool DC_X_TORCH = (DC_F_X & 64) != 0;
 // 15.11.2026 (игрок о слабых ПК: «пиксель дороже. Так сделаем, чтобы было, как в старой игре»; gpu_vk_raster.cpp s_pipesNF,
 // бит 8 опций, DC_RASTER_LEAN): СВЕТ ВСПЫШКИ И СВОЙ СВЕТ КОМНАТЫ (relight). В кадре, где нет ни вспышки, ни карты relight, эти
 // ветки и так не идут, но держат в шейдере свои входы и регистры. С false их в шейдере нет вовсе: остаётся тексель × цвет
@@ -274,11 +272,6 @@ layout(binding = 4, std140) uniform ShadowUBO {
     // 13.12.2026 (v1.08 merge): moved from 460..463 (now rfx) to the end of the block - gpu_vk_raster.cpp SH_UBO_RLF
     vec4 rlf;
     vec4 txo;   // 13.12.2026 (v1.08 merge): x - the texture crispness 0..1 (gfx.texsharp; params.w 1024 is P_TEXSHARP now) - SH_UBO_TXO
-    // 20.12.2026: THE FLASHLIGHT (gpu_vk_raster.cpp SH_UBO_FLL, pt_renderer.c fll_frame): fll[0] - its point in the view of frame A
-    // + its reach (0 - off); fll[1] - its axis (unit, view of frame A) + the cosine of the edge of its cone; fll[2] - its colour x
-    // strength (1 - the texel's own colour once more) + the cosine of the edge of its bright core; fll[3] - x the distance at which
-    // it falls to half, y how much the room's own light dims it (0 - not at all), z - what it gives Regina herself, w - the wrap
-    vec4 fll[4];
 } sh;
 mat4  shVP(int i)   { return (i < 4) ? sh.vp[clamp(i, 0, 3)]   : sh.vp4[clamp(i - 4, 0, 3)]; }
 vec4  shPar(int i)  { return (i < 4) ? sh.par[clamp(i, 0, 3)]  : sh.par4[clamp(i - 4, 0, 3)]; }
@@ -2502,38 +2495,6 @@ void main() {
             if (fChr) wr = max(wr, 0.5);   // персонажи: грани грубые, свет их обтекает
             float lam = clamp((ndl + wr) / (1.0 + wr), 0.0, 1.0);
             rgb8 = lightAdd(rgb8, alb8 * sh.flc.rgb * (fa * lam));       // 30.11.2026: soft, not cut at 255
-        }
-    }
-
-    // ===== 20.12.2026: THE FLASHLIGHT (player: "try to implement the flashlight") =====
-    // A spot light Regina carries (pt_renderer.c fll_frame): from her chest where the camera looks (Modern) or along her heading
-    // (Original), from the muzzle to the crosshair while she aims. The texel gets its colour x the light x the cone - a bright
-    // core and a soft spill to the cone's edge - x an inverse square that ends at its reach x the cosine (relief included, mN),
-    // added after the lamps' shadows as the flash is. A room lit brighter than the game's plain light takes less of it, so the
-    // spot does not bleach a lit room (fll[3].y). It has no shadow of its own: it stands by the camera, and what it would shadow
-    // is mostly hidden behind what casts it. Only what has depth (not the interface or text), and not the blended texels.
-    if (DC_X_TORCH && sh.fll[0].w > 0.0 && v_vpt.z > 1.0 && !blend_this) {
-        const vec3 toT = sh.fll[0].xyz - v_vpt;
-        const float td2 = dot(toT, toT);
-        if (td2 < sh.fll[0].w * sh.fll[0].w) {
-            const float td = sqrt(td2);
-            const vec3 tl = (td > 1e-3) ? toT / td : -sh.fll[1].xyz;
-            const float cd = dot(-tl, sh.fll[1].xyz);                // the angle off its axis, as a cosine
-            if (cd > sh.fll[1].w) {
-                const float s = clamp((cd - sh.fll[1].w) / max(sh.fll[2].w - sh.fll[1].w, 1e-4), 0.0, 1.0);
-                const float prof = 0.3 * smoothstep(0.0, 0.55, s) + 0.7 * s * s * (3.0 - 2.0 * s);
-                float fw = 1.0 - td2 / (sh.fll[0].w * sh.fll[0].w);
-                fw *= fw;
-                const float att = fw / (1.0 + td2 / max(sh.fll[3].x * sh.fll[3].x, 1.0));
-                const bool tChr = (flags & (F_ACTOR | F_CHAR)) != 0;
-                const float ndl = tChr ? 0.5 + 0.5 * dot(normalize(eyeV - v_vpt), tl) : dot(mN, tl);
-                const float wr = tChr ? max(sh.fll[3].w, 0.5) : sh.fll[3].w;
-                const float lam = clamp((ndl + wr) / (1.0 + wr), 0.0, 1.0);
-                const float roomL = dot(sh.atm.rgb, vec3(0.30, 0.59, 0.11)) / 40.0;   // 1 - the game's plain light (cs_build)
-                const float dim = clamp(1.0 - sh.fll[3].y * (roomL - 0.45), 0.35, 1.0);
-                const float self = ((flags & F_ACTOR) != 0) ? sh.fll[3].z : 1.0;
-                rgb8 = lightAdd(rgb8, alb8 * sh.fll[2].rgb * (prof * att * lam * dim * self));
-            }
         }
     }
 

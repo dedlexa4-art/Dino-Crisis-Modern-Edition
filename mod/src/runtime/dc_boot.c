@@ -163,7 +163,6 @@ static const LogKeep s_keep[] = {
     { "noise: *", 48 },                /* Noise Draws Raptors: on or off, her shots (memory.c) */
     { "casings: *", 20 },              /* our shell casings: the first twenty (gpu_vk_raster.cpp) */
     { "casings probe: *", 520 },       /* the game's own casings: the first three shots of the handgun and of the shotgun (pt_renderer.c) */
-    { "flashlight: *", 120 },          /* 20.12.2026: where the flashlight points, a line a second with DC_FLASHLIGHT_DBG=1 (pt_renderer.c fll_frame) */
     { "seal: *", 4 }, { "lens: *", 4 }, { "fsr: *", 6 }, { "bloom/grade: *", 4 },   /* passes of the picture: on, built, targets */
     /* 11.12.2026: the screens outside the world - the briefing's terminal (gpu_vk_raster.cpp): how each frame is taken, the
      * frame copy (the afterglow) from the hi-res picture, a copy that came with a depth, a copy alone at the end of a frame */

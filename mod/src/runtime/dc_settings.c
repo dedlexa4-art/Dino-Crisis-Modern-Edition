@@ -1926,31 +1926,6 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "每次射击都会在枪口留下一团烟雾，霰弹枪的更浓；手榴弹会留下一团慢慢沉降、逐渐消散的烟云。0%：关闭",
       "Ogni sparo lascia uno sbuffo di fumo alla bocca dell'arma, il fucile a pompa uno più denso; una granata lascia una nuvola che si posa e svanisce. 0%: disattivato",
       "كل طلقة تترك نفخة دخان عند فوهة السلاح، وبندقية الصيد أكثف؛ والقنبلة تترك سحابة تهبط ثم تذوب. 0%: إيقاف" },
-    /* 20.12.2026: the flashlight and its beam */
-    { "Flashlight", "Фонарик", "Taschenlampe", "Linterna", "Lampe torche", "Lanterna", "フラッシュライト", "手电筒",
-      "Torcia", "المصباح اليدوي" },
-    { "Regina carries a flashlight: it lights where the camera looks, and from the gun to the crosshair while she aims. 0%: off",
-      "Регина носит фонарик: он светит туда, куда смотрит камера, а в прицеле - от оружия к перекрестию. 0% - выкл.",
-      "Regina trägt eine Taschenlampe: Sie leuchtet dorthin, wohin die Kamera blickt, und beim Zielen von der Waffe zum Fadenkreuz. 0%: aus",
-      "Regina lleva una linterna: ilumina hacia donde mira la cámara y, al apuntar, desde el arma hasta la mira. 0%: desactivado",
-      "Regina porte une lampe torche : elle éclaire là où regarde la caméra et, en visée, de l'arme jusqu'au réticule. 0% : désactivé",
-      "Regina carrega uma lanterna: ela ilumina para onde a câmera olha e, ao mirar, da arma até a mira. 0%: desligado",
-      "レジーナがフラッシュライトを持ちます。カメラの向く先を照らし、構えている間は銃から照準へ照らします。0%:オフ",
-      "雷吉娜随身携带手电筒：照向镜头所看的方向，瞄准时则从枪口照向准星。0%：关闭",
-      "Regina porta una torcia: illumina dove guarda la telecamera e, mentre mira, dall'arma al mirino. 0%: disattivato",
-      "تحمل ريجينا مصباحاً يدوياً: يضيء حيث تنظر الكاميرا، ومن السلاح إلى علامة التصويب أثناء التصويب. 0%: إيقاف" },
-    { "Flashlight Beam", "Луч фонарика", "Lichtkegel der Lampe", "Haz de la linterna", "Faisceau de la lampe", "Feixe da lanterna",
-      "ライトの光線", "手电光束", "Fascio della torcia", "شعاع المصباح" },
-    { "How much of the flashlight's beam the air shows: the dust in it and the room mist light up. 0%: none",
-      "Насколько виден в воздухе луч фонарика: в нём светятся пыль и туман комнаты. 0% - нет.",
-      "Wie deutlich der Lichtkegel der Lampe in der Luft zu sehen ist: Staub und Raumnebel leuchten darin auf. 0%: keiner",
-      "Cuánto se ve el haz de la linterna en el aire: el polvo y la niebla de la sala se iluminan en él. 0%: ninguno",
-      "À quel point le faisceau de la lampe se voit dans l'air : la poussière et la brume de la pièce s'y illuminent. 0% : aucun",
-      "Quanto o feixe da lanterna aparece no ar: a poeira e a névoa da sala se iluminam nele. 0%: nenhum",
-      "空気中に見えるライトの光線の濃さ。光の中でほこりや部屋の霧が光ります。0%:なし",
-      "手电光束在空气中的可见程度：光中的灰尘和房间雾气会被照亮。0%：无",
-      "Quanto si vede nell'aria il fascio della torcia: la polvere e la nebbia della stanza vi si illuminano. 0%: nessuno",
-      "مدى ظهور شعاع المصباح في الهواء: يتوهج فيه الغبار وضباب الغرفة. 0%: بلا" },
     /* 09.12.2026: GRAPHICS > Experimental > Combat - the ammo counter, the health ring, the critical shot, the blood mist
      * (the header "Combat" is translated above, for the GAME tab) */
     { "Ammo Counter", "Счётчик патронов", "Munitionsanzeige", "Contador de munición", "Compteur de munitions", "Contador de munição",
@@ -4433,9 +4408,6 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.depthfog",  0.4f,  0.f, 1.f, 0.4f },    /* far surfaces fade into the room's light (DC_DEPTHFOG wins) */
     { "gfx.mist",      0.5f,  0.f, 1.f, 0.5f },    /* 09.12.2026: a mist low over the floor in the room's light, 0 - off (DC_MIST wins) */
     { "gfx.smoke",     0.7f,  0.f, 1.f, 0.7f },    /* puffs of smoke after shots, a cloud after a grenade, 0 - off (DC_SMOKE wins) */
-    /* 20.12.2026 (player: "try to implement the flashlight"): gpu_vk_raster.cpp "THE FLASHLIGHT" */
-    { "gfx.flashlight", 0.0f, 0.f, 1.f, 0.0f },    /* Regina's flashlight, its strength, 0 - off (DC_FLASHLIGHT wins) */
-    { "gfx.flashbeam", 0.5f,  0.f, 1.f, 0.5f },    /* how much of its beam the air shows, 0 - none (DC_FLASHLIGHT_BEAM wins) */
     /* 09.12.2026: COMBAT (player: "do the combat and shooting first") - GRAPHICS > Experimental > Combat */
     { "gfx.bloodmist", 0.7f,  0.f, 1.f, 0.7f },    /* a dark red mist where her round goes into a creature, 0 - off (DC_BLOODMIST wins) */
     { "hud.ammo",      1.0f,  0.f, 1.f, 1.0f },    /* while she aims, the rounds in her gun by the crosshair (DC_HUD_AMMO wins) */
@@ -4520,8 +4492,6 @@ MINE_ROW(mine_rim, "gfx.rim")
 MINE_ROW(mine_depthfog, "gfx.depthfog")
 MINE_ROW(mine_mist, "gfx.mist")                      /* 09.12.2026: the room mist and the gun smoke */
 MINE_ROW(mine_smoke, "gfx.smoke")
-MINE_ROW(mine_flashlight, "gfx.flashlight")           /* 20.12.2026: the flashlight */
-MINE_ROW(mine_flashbeam, "gfx.flashbeam")
 MINE_ROW(mine_bloodmist, "gfx.bloodmist")            /* 09.12.2026: combat */
 MINE_ROW(mine_hudammo, "hud.ammo")
 MINE_ROW(mine_hudhealth, "hud.health")
@@ -4624,13 +4594,6 @@ static const DcOpt s_mine_gfx[] = {
     { NULL, "Gun Smoke",
       "Each shot leaves a puff of smoke at the muzzle, the shotgun a thicker one; a grenade leaves a cloud that settles and melts away. 0%: off",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.7f, NULL, mine_smoke_get, mine_smoke_set, 100.0f, NULL },
-    /* 20.12.2026 (player: "try to implement the flashlight"): gpu_vk_raster.cpp "THE FLASHLIGHT", pt_renderer.c fll_frame */
-    { NULL, "Flashlight",
-      "Regina carries a flashlight: it lights where the camera looks, and from the gun to the crosshair while she aims. 0%: off",
-      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.0f, NULL, mine_flashlight_get, mine_flashlight_set, 100.0f, NULL },
-    { NULL, "Flashlight Beam",
-      "How much of the flashlight's beam the air shows: the dust in it and the room mist light up. 0%: none",
-      0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_flashbeam_get, mine_flashbeam_set, 100.0f, NULL },
     /* 09.12.2026 (player: "do the combat and shooting first"): main.cpp dc_hud_frame (the counter, the ring), pt_renderer.c
      * dc_crit_mult (the critical shot), gpu_vk_raster.cpp dcvk_blood_add (the blood mist) */
     { NULL, "Blood Mist",
@@ -4690,7 +4653,7 @@ static const struct { float (*get)(void); const char *key; } s_mine_key[] = {
     MK(mine_lightsoft), MK(mine_aolit), MK(mine_texdump), MK(mine_relief), MK(mine_maps), MK(mine_bloom), MK(mine_grade),
     MK(mine_grain), MK(mine_vignette), MK(mine_lens), MK(mine_lensca), MK(mine_vhs), MK(mine_vhschaos), MK(mine_vhstape),
     MK(mine_hurt), MK(mine_hurtstyle), MK(mine_hurtpad), MK(mine_upscale), MK(mine_fsrsharp), MK(mine_texedge),
-    MK(mine_detail), MK(mine_contact), MK(mine_rim), MK(mine_depthfog), MK(mine_mist), MK(mine_smoke), MK(mine_flashlight), MK(mine_flashbeam), MK(mine_bloodmist),
+    MK(mine_detail), MK(mine_contact), MK(mine_rim), MK(mine_depthfog), MK(mine_mist), MK(mine_smoke), MK(mine_bloodmist),
     MK(mine_hudammo), MK(mine_hudhealth), MK(mine_crit), MK(mine_shake), MK(mine_noise), MK(mine_casings),
     { mine_aniso_get, "gfx.aniso" },
 };

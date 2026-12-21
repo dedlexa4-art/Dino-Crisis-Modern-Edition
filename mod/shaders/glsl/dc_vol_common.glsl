@@ -71,12 +71,6 @@ layout(binding = 4, std140) uniform AirUBO {
     vec4 cas[144];    // 11.12.2026: THE SHELL CASINGS (gpu_vk_raster.cpp CSG_MAX 48, dc_casing.vert) - three a case: (its centre in the
                       // room, opacity), (its axis from the head to the mouth, kind: 0 the handgun's brass, 1 the shotgun's shell),
                       // (the floor's Y, its radius, its length, seed)
-#ifdef DC_AIR_FLL
-    vec4 fla[4];      // 20.12.2026: THE FLASHLIGHT'S BEAM (gpu_vk_raster.cpp FLL_AT, flashlight_air; only dc_mist.frag reads it): its point in the
-                      // view of frame A + its reach (0 - none), its axis + the cosine of its cone's edge, its colour x strength + the
-                      // cosine of its core's edge, (the distance at which it falls to half, the dust - optical depth a unit, how much the
-                      // room mist adds, samples along the ray)
-#endif
 } air;
 
 // 28.10.2026 (игрок, слот 49: «идешь вперед и прям видно как в глазах включаются эти дымка от света»): дымка - у всех мест
