@@ -1260,8 +1260,38 @@ static void set_ptrs(int i) {
 static int vk_pending(void) { return s_subDone.load() < s_subSerial.load(); }
 static void async_guard(const char* where);
 
+/* ⭐ 22.12.2026 - THE NEXT FRAME BETWEEN TICKS RECORDED AHEAD (main.cpp pt_extra, DC_PT_AHEAD=0 - as before). The present thread drew
+ * one frame at a time: recorded it, waited for the graphics card, put it on the screen, and only then began the next one - the card
+ * stood idle all that while, and at 165 and above there is no time for it. Now, when the thread is late and one more frame between
+ * the same two ticks follows, that frame is recorded into a second command buffer while the card draws this one, and sent as soon as
+ * this one has been copied out of the shared texture - before it is put together with the interface and shown. One frame at a time
+ * on the card, as before (one fence, one shared texture, one set of targets), but no recording and no showing between two of them.
+ * It adds no delay to the controls: the frames between ticks take their camera from the tick's snapshot (s_wiPub), not from the pad.
+ * What recording writes for the card is only the shadow and light block and the air block, and both go through copies in memory,
+ * sent with their own frame (cmdSubmitAsync); a descriptor set to be changed waits for the frame on the card (ah_sets_wait).
+ * s_ahStage, for warp_render_impl: 0 - the whole frame, as before; 1 - sent, not waited for (ah_end does); 2 - recorded only.
+ * All of it on the present thread, under the raster's lock; a frame recorded and not sent never outlives that lock (ah_flush) */
+static int s_ahStage = 0;
+static VkCommandBuffer s_cmdAlt = VK_NULL_HANDLE;       /* the second command buffer, from the pool s_cmdAltOf */
+static VkCommandPool   s_cmdAltOf = VK_NULL_HANDLE;
+static struct AheadWarp {
+    int rec = 0, sent = 0;                              /* recorded and not sent yet; sent - the submission ser */
+    uint64_t ser = 0; unsigned long long frame = 0;     /* frame - of the snapshot it was drawn from */
+    float alpha = 0.f;
+    int w = 0, h = 0, shared = 0;                       /* the frame of the last stage 1 or 2: its size, in the shared texture */
+} s_ah, s_ahCur;                                        /* the one ahead; the one on the card now */
+static long s_ahN = 0, s_ahLost = 0;                    /* sent ahead; sent and not shown (the tick ended first) */
+static void ah_flush(int mutex);
+static void ah_sets_wait(void);
+#define vkUpdateDescriptorSets(...) (ah_sets_wait(), vkUpdateDescriptorSets(__VA_ARGS__))
+
 static void cmdBegin() {
-    if (vk_pending() || s_pendKind) async_guard("cmdBegin");   /* 29.10.2026 (async): страховка - кадр в полёте снимается до записи */
+    if (s_ahStage == 2) {                                      /* 22.12.2026: into the second buffer, the frame on the card goes on */
+        std::swap(s_cmd, s_cmdAlt);
+        s_ah.rec = 1;
+    }
+    else if (s_ah.rec) ah_flush(1);
+    if (s_ahStage != 2 && (vk_pending() || s_pendKind)) async_guard("cmdBegin");   /* 29.10.2026 (async): страховка - кадр в полёте снимается до записи */
     vkResetCommandBuffer(s_cmd, 0);
     VkCommandBufferBeginInfo bi{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1805,6 +1835,9 @@ static int cmdWaitPending(void) {
     return ok;
 }
 static bool cmdSubmitWait() { return cmdSubmitAsync(0) && cmdWaitPending(); }
+/* 22.12.2026 (s_ahStage): a set the frame on the card reads must not change under it. Nothing changes in the frames of one tick - only
+ * a setting turned at that very moment */
+static void ah_sets_wait(void) { if (s_ahStage == 2 && vk_pending()) cmdWaitPending(); }
 
 // ===================================================================================================================
 // 25.09.2026 — ЗАТЕНЕНИЕ УГЛОВ (SSAO) И СГЛАЖИВАНИЕ КРАЁВ (MSAA). Игрок: «сделай 2 (ssao) и 6 из списка. все эти новые
@@ -2269,8 +2302,10 @@ extern "C" int dcvk_perf_split_get(int kind, double out[7]) {
     return 1;
 }
 static uint64_t s_tsLastEnd = 0;   /* 29.10.2026 (async): метка 5 последнего прочитанного кадра - для строки render: stuck */
+static void dyn_note(int kind);      /* 22.12.2026: the dynamic resolution */
 static void pp_ts_read(int kind) {   /* 29.10.2026: kind 1 - кадр A (dcvk_render), 2 - кадр B (warp) */
     pp_ts_split(kind);
+    dyn_note(kind);
     if (!s_tqOk) return;
     if (s_asyncMode) { uint64_t e = 0; if (vkGetQueryPoolResults(C->device, s_tq, 5, 1, sizeof e, &e, sizeof e, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) s_tsLastEnd = e; }
     uint64_t q[3] = { 0, 0, 0 };
@@ -2384,7 +2419,8 @@ extern "C" int dcvk_drain(void) {
  * кадр без задания: дождаться. Срабатывать не должна - W_copy в pt_main_prewait раньше */
 static void async_guard(const char* where) {
     if (!vk_pending() && !s_pendKind) return;
-    if (vk_pending()) {
+    if (vk_pending() && s_ah.sent && s_ah.ser == s_subSerial.load()) s_ahLost++;   /* 22.12.2026: a frame sent ahead, its tick is over */
+    else if (vk_pending()) {
         s_vkGuardHits++;
         if (s_vkGuardHits <= 20 || (s_vkGuardHits % 1000) == 0)
             rlog("[VKR] %s with a submit in flight (#%ld) - the present job is taken over first\n", where, s_vkGuardHits);
@@ -11786,6 +11822,7 @@ extern "C" int dcvk_shared_available(void) { return g_vk_d3d11_share; }
 extern "C" int dcvk_shared_attach(void* handle, int w, int h, int kmt, int mutex) {
     if (!C || !C->device) return 0;
     struct GpuGuard { GpuGuard() { ptvk_gpu_lock(); } ~GpuGuard() { ptvk_gpu_unlock(); } } gpu_guard;
+    if (s_ah.rec) ah_flush(0);          /* 22.12.2026: a recorded frame writes into the texture that is about to go */
     vkDeviceWaitIdle(C->device);
     dx_release();
     s_lastShared = 0;
@@ -11909,6 +11946,120 @@ extern "C" int dcvk_target_w(int dispW, int scale) {
     if (w > 7680) w = 7680;
     return w;
 }
+/* ⭐ 22.12.2026 - DYNAMIC RESOLUTION (dc_settings.c gfx.dynres, GRAPHICS > Dynamic Resolution; DC_DYNRES=0/1 wins). The graphics
+ * card's own time per picture (timestamps 3 and 5, dyn_note) is held against the time a picture has at the chosen Frame Rate
+ * (main.cpp dyn_budget_ms). Not enough of it for a third of a second - the picture is drawn a step smaller (Render Resolution's own
+ * steps of 240 lines), at most about half the lines and never below 480p; enough for the next step up, with a fifth to spare, for
+ * three seconds - a step back up. A step up that had to be taken back within ten seconds waits twice as long the next time.
+ * A step costs nothing: the targets stay as big as Render Resolution asks (ensureTargets - dcvk_scale), only the part of them that is
+ * drawn changes, the effects' targets only grow (post_fit_note, msaaEnsure), and in the texture shared with Direct3D 11 the smaller
+ * picture lies in the top-left as FSR's does (main.cpp dsh_frame_begin, dcvk_dyn_full). FSR, when it is on, enlarges it.
+ * Only in the game's world. Elsewhere the step stays as it was: the screens that show a copy of the last picture take it from s_prevImg,
+ * and that needs the same size. Tall and wide screens (items, loading) are always at Render Resolution. Above 60 pictures a second:
+ * when even the smallest step is too heavy for 4 seconds, 60 is the goal from then on (better a sharp picture at 60 than the
+ * smallest one that still misses 120). Main thread, under main.cpp's raster lock; the samples come from whoever waited for the fence */
+static float s_dynEnv = -2.f;
+static int dyn_on(void) { return env_or_cfg(&s_dynEnv, "DC_DYNRES", "gfx.dynres", 0.f, 0.f, 1.f) >= 0.5f; }
+static std::atomic<uint32_t> s_dynN[2];          /* samples of frames A [0] and B [1]: how many */
+static std::atomic<float>    s_dynMs[2];         /* ...and the last one, ms of the whole frame on the graphics card */
+static struct DynRes {
+    int base = 0; double goal = 0.0;             /* Render Resolution's scale and the budget this state is for */
+    int down = 0;                                /* steps below it now */
+    int over = 0, under = 0, settle = 0, hold = 90, since = 1 << 20, relax = 0, floorN = 0;
+    double ms[2] = { 0.0, 0.0 }; uint32_t seen[2] = { 0, 0 }; int age[2] = { 0, 0 };
+} s_dyn;
+static int s_dynW = 0, s_dynH = 0, s_dynFW = 0, s_dynFH = 0;   /* the last frame A: its size and the size at Render Resolution */
+static void dyn_note(int kind) {                 /* pp_ts_read: the frame's timestamps are there */
+    if ((kind != 1 && kind != 2) || !s_tqOk || !dyn_on()) return;
+    uint64_t a = 0, b = 0;
+    if (vkGetQueryPoolResults(C->device, s_tq, 3, 1, sizeof a, &a, sizeof a, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS ||
+        vkGetQueryPoolResults(C->device, s_tq, 5, 1, sizeof b, &b, sizeof b, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+    const uint64_t m = (s_tsBits >= 64) ? ~0ull : ((1ull << s_tsBits) - 1ull);
+    s_dynMs[kind - 1] = (float)((double)((b - a) & m) * (double)s_tsPeriod * 1e-6);
+    s_dynN[kind - 1]++;
+}
+static int dyn_floor(int base) {
+    static int mn = -1;
+    if (mn < 0) { const char* e = getenv("DC_DYNRES_MIN"); mn = e ? atoi(e) / 240 : 0; }   /* lines, e.g. 720 */
+    int lo = mn > 0 ? mn : std::max(2, (base + 1) / 2);
+    return lo < base ? lo : base;
+}
+static void dyn_log(int from, int to, double ms, double budget) {
+    static long n = 0;
+    if (++n <= 40 || (n % 50) == 0)
+        std::fprintf(stderr, "render: dynamic resolution %dp -> %dp - %.1f ms per picture on the graphics card, a picture has %.1f (#%ld, DC_DYNRES=0 off)%c",
+                     from * 240, to * 240, ms, budget, n, 10);
+}
+/* one frame A of the world: ms0, ms1 - new samples of frames A and B (negative - none) */
+static void dyn_step(DynRes& d, int base, double budget, double ms0, double ms1) {
+    if (d.base != base || fabs(d.goal - budget) > 0.05) {   /* another Render Resolution or Frame Rate - from the start */
+        const uint32_t s0 = d.seen[0], s1 = d.seen[1];
+        d = DynRes{}; d.base = base; d.goal = budget; d.seen[0] = s0; d.seen[1] = s1; d.settle = 4;
+        return;
+    }
+    if (d.since < (1 << 20)) d.since++;
+    if (d.since > 900) d.hold = 90;
+    if (d.settle > 0) { d.settle--; return; }               /* the frames of the size before are still on their way */
+    const double in[2] = { ms0, ms1 };
+    for (int k = 0; k < 2; k++) {
+        if (in[k] >= 0.0) {                                 /* one frame far over (a room loads, Windows) must not cost a step: 2 budgets at most */
+            const double v = std::min(in[k], 2.0 * budget);
+            d.ms[k] = d.ms[k] > 0.0 ? d.ms[k] + (v - d.ms[k]) * 0.3 : v; d.age[k] = 0;
+        }
+        else if (++d.age[k] > 15) d.ms[k] = 0.0;            /* no frames B now (the camera stands, Frame Rate 30) */
+    }
+    const double cost = std::max(d.ms[0], d.ms[1]);
+    if (cost <= 0.0) return;
+    if (d.relax && budget < 16.6) budget = 16.6;
+    const int sc = base - d.down, lo = dyn_floor(base);
+    int to = sc;
+    if (cost > 0.88 * budget) {                             /* the rest - the processor's part of the picture and its showing */
+        d.under = 0; d.over += cost > 1.3 * budget ? 3 : 1;
+        if (d.over >= 10) {
+            d.over = 0;
+            if (sc > lo) { to = sc - 1; if (d.since < 300) d.hold = std::min(d.hold * 2, 1800); }
+            else if (!d.relax && budget < 16.6 && ++d.floorN >= 12) {
+                d.relax = 1; d.floorN = 0;
+                std::fprintf(stderr, "render: dynamic resolution - %dp still needs %.1f ms per picture, more than %.0f pictures a second leave (%.1f): "
+                                     "from now on the goal is 60%c", sc * 240, cost, 1000.0 / budget, budget, 10);
+            }
+        }
+    } else {
+        if (d.over > 0) d.over--;
+        d.floorN = 0;
+        const double r = (double)(sc + 1) / (double)sc;     /* as if all of it went by the pixels - on the safe side */
+        if (d.down > 0 && cost * r * r < 0.82 * budget) { if (++d.under >= d.hold) to = sc + 1; }
+        else d.under = 0;
+    }
+    if (to == sc) return;
+    dyn_log(sc, to, cost, budget);
+    d.down = base - to; d.over = d.under = d.floorN = 0; d.settle = 4; d.since = 0; d.ms[0] = d.ms[1] = 0.0;
+}
+/* main.cpp, right before a frame A of dispW x dispH: the scale it is drawn at. scale - dcvk_scale_for's, budget - ms a picture has at the
+ * chosen Frame Rate, world - 1 in the game's world with no menu over it */
+extern "C" int dcvk_dyn_frame(int scale, int dispW, int dispH, double budget, int world) {
+    const int on = dyn_on() && budget > 0.0 && scale > 2 && scale == dcvk_scale() && dispW <= 400 && dispH <= 256;
+    { static int said = -1;
+      if (dyn_on() != said) { said = dyn_on();
+          if (said) std::fprintf(stderr, "render: dynamic resolution on - down to %dp when the graphics card is late%s%c", 240 * dyn_floor(dcvk_scale()),
+                                 s_tqOk ? "" : " (it has no timestamps - nothing to go by, the picture stays as it is)", 10); } }
+    int s = scale;
+    if (!dyn_on()) s_dyn = DynRes{};
+    else if (on) {
+        if (world) {
+            double in[2] = { -1.0, -1.0 };
+            for (int k = 0; k < 2; k++) { const uint32_t n = s_dynN[k].load(); if (n != s_dyn.seen[k]) { s_dyn.seen[k] = n; in[k] = s_dynMs[k].load(); } }
+            dyn_step(s_dyn, scale, budget, in[0], in[1]);
+        }
+        if (s_dyn.base == scale) s = scale - s_dyn.down;
+    }
+    s_dynW = dcvk_target_w(dispW, s); s_dynH = dispH * s;
+    s_dynFW = dcvk_target_w(dispW, scale); s_dynFH = dispH * scale;
+    return s;
+}
+/* the size of the last frame A -> its size at Render Resolution (main.cpp dsh_frame_begin: the shared texture stays as big); another size
+ * stays as it is */
+extern "C" void dcvk_dyn_full(int* w, int* h) { if (*w == s_dynW && *h == s_dynH) { *w = s_dynFW; *h = s_dynFH; } }
 
 /* Vertical extent of the current stream in draw space — the present gate
  * uses it to tell double-buffered world frames (drawn OUTSIDE the shown
@@ -21177,7 +21328,7 @@ static int warp_pc_make(float alpha, float wpc[16], int* stand, int dbg, double*
 }
 static const unsigned int* warp_render_impl(float alpha_in, int extra, const WarpIn* in_pt) {
     if (ptvk_lost()) return nullptr;    /* 18.10: видеокарта потеряна */
-    if (vk_pending() || s_pendKind) async_guard("warp");     /* 29.10.2026 (async): прошлый кадр в полёте - сначала его */
+    if (s_ahStage != 2 && (vk_pending() || s_pendKind)) async_guard("warp");     /* 29.10.2026 (async): прошлый кадр в полёте - сначала его */
     const int asyncReq = (in_pt || extra) ? 0 : s_asyncFrame;   /* main.cpp: кадр B такта - заданием показа */
     if (!in_pt) s_asyncFrame = 0;
     static int en = -1, dbg = -1; static float alpha_env = -1.f;
@@ -21472,9 +21623,15 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
         vkCmdCopyImageToBuffer(s_cmd, s_colImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s_rbBuf, 1, &out);
     }
     pp_ts(5);                 /* 29.10.2026: после копии кадра B - для строки perf: (pp_ts_split) */
+    if (s_ahStage) { AheadWarp& f = s_ahStage == 2 ? s_ah : s_ahCur; f.w = w; f.h = h; f.shared = shFrameB ? 1 : 0; }
+    if (s_ahStage == 2) return (const unsigned int*)s_rbMap;   /* 22.12.2026: recorded, dcvk_warp_ahead_send sends it */
     const int asyncNow = asyncReq && s_asyncMode && shFrameB && !s_carryMesh;   /* 29.10.2026 (async): как у кадра A */
     s_subKindDbg = 2;
     bool subOk = cmdSubmitAsync(1);
+    if (subOk && s_ahStage == 1) {                             /* 22.12.2026: the card draws it, ah_end waits for it */
+        g_vk_last_rec_ms = (double)(s_vk_last_tq0.QuadPart - t0.QuadPart) * 1000.0 / (double)qpf.QuadPart;
+        return (const unsigned int*)s_rbMap;
+    }
     if (subOk && !asyncNow) subOk = cmdWaitPending() != 0;
     if (!subOk) { rlog("[VKR] warp submit/hang\n"); rp_keep_forget(); return nullptr; }   /* 30.10.2026: rp_keep_forget */
     if (!asyncNow) test_gpu_slow(extra);
@@ -21547,6 +21704,88 @@ extern "C" const unsigned int* dcvk_render_warp_pt(float alpha) {
     if (s_wiPubFrame != s_wsnap.frame) return nullptr;
     return warp_render_impl(alpha, 1, &s_wiPub);
 }
+/* ===== 22.12.2026: the next frame between ticks recorded ahead (the description - at s_ahStage) ===== */
+extern "C" int dcvk_warp_ahead_ok(void) {          /* its blocks go through the copies in memory, frames in flight are known to everybody; a carried mesh - as in warp_render_impl */
+    return s_asyncMode && s_shUboGpu && s_shUboMap == s_shUboShadow && s_rgF <= 0 && !s_carryMesh && !ptvk_lost();
+}
+/* the frame on the card is done: what the end of warp_render_impl does for a frame it waits for */
+static int ah_end(void) {
+    const uint64_t ser = s_subSerial.load();
+    const int ok = cmdWaitPending() && !ptvk_lost();
+    if (!ok) { rlog("[VKR] warp submit/hang\n"); rp_keep_forget(); s_pendKind = 0; return 0; }
+    test_gpu_slow(1);
+    s_lastShared = s_ahCur.shared;
+    if (s_pendKind) dcvk_after_fence(ser); else pp_ts_read(2);
+    s_outW = s_ahCur.w; s_outH = s_ahCur.h;
+    return 1;
+}
+/* a recorded frame nobody will show: sent all the same - what the next frames know of the layouts of the images already counts on its
+ * commands. mutex = 0 - the shared texture is being given up. Under the queue's lock */
+static void ah_flush(int mutex) {
+    if (!s_ah.rec) return;
+    s_ah.rec = 0; s_ah.sent = 0;
+    if (!mutex) s_kmPending = 0;
+    if (ptvk_lost() || !cmdSubmitAsync(1)) { s_kmPending = 0; rp_keep_forget(); return; }
+    s_ahLost++;
+    if (cmdWaitPending() == 0) rp_keep_forget();
+}
+/* 1 - the frame at alpha of this snapshot has been sent ahead and nothing has been sent after it */
+extern "C" int dcvk_warp_ahead_have(unsigned long long frame, float alpha) {
+    return s_ah.sent && s_ah.ser == s_subSerial.load() && s_ah.frame == frame && s_ah.alpha == alpha && !ptvk_lost();
+}
+extern "C" void dcvk_warp_ahead_cancel(void) {                  /* the tick is over: the recorded frame is not to be shown */
+    if (!s_ah.rec) return;
+    struct GpuGuard { GpuGuard() { ptvk_gpu_lock(); } ~GpuGuard() { ptvk_gpu_unlock(); } } gpu_guard;
+    ah_flush(1);
+}
+/* the frame at alpha - drawn, or taken if it has been sent ahead; while the card draws it, the one at next is recorded (next < 0 - none).
+ * light(arg) - called before the one at next is recorded: a shot's flash fades by the clock (dc_flash_put), it has to be at the moment
+ * of that frame. As dcvk_render_warp_pt: returns when the frame is ready, NULL - none */
+extern "C" const unsigned int* dcvk_render_warp_pt_ahead(float alpha, float next, void (*light)(const void*), const void* arg) {
+    if (s_wiPubFrame != s_wsnap.frame) return nullptr;          /* the queue's lock is taken inside: it is not recursive */
+    dcvk_warp_ahead_cancel();
+    const int have = dcvk_warp_ahead_have(s_wsnap.frame, alpha);
+    s_ah.sent = 0;
+    if (have) { s_ahCur = s_ah; g_vk_last_rec_ms = 0.0; }
+    else {
+        if (next < 0.f || !dcvk_warp_ahead_ok()) return warp_render_impl(alpha, 1, &s_wiPub);
+        s_ahStage = 1;
+        const unsigned int* r = warp_render_impl(alpha, 1, &s_wiPub);
+        s_ahStage = 0;
+        if (!r) return nullptr;
+    }
+    if (next >= 0.f && dcvk_warp_ahead_ok()) {
+        if (s_cmdAltOf != s_pool || !s_cmdAlt) {
+            VkCommandBufferAllocateInfo ai{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
+            ai.commandPool = s_pool; ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; ai.commandBufferCount = 1;
+            s_cmdAlt = VK_NULL_HANDLE; s_cmdAltOf = s_pool;
+            if (vkAllocateCommandBuffers(C->device, &ai, &s_cmdAlt) != VK_SUCCESS) s_cmdAlt = VK_NULL_HANDLE;
+        }
+        if (s_cmdAlt) {
+            if (light) light(arg);
+            s_ahStage = 2;
+            warp_render_impl(next, 1, &s_wiPub);
+            s_ahStage = 0;
+            s_ah.frame = s_wsnap.frame; s_ah.alpha = next;
+        }
+    }
+    if (ah_end()) return (const unsigned int*)s_rbMap;
+    s_ah.rec = 0; s_kmPending = 0;                              /* the card is lost: nothing of it will be sent */
+    return nullptr;
+}
+/* the frame before it has been copied out: send the recorded one. 1 - sent */
+extern "C" int dcvk_warp_ahead_send(void) {
+    if (!s_ah.rec) return 0;
+    struct GpuGuard { GpuGuard() { ptvk_gpu_lock(); } ~GpuGuard() { ptvk_gpu_unlock(); } } gpu_guard;
+    s_ah.rec = 0;
+    s_subKindDbg = 2;
+    if (ptvk_lost() || !cmdSubmitAsync(1)) { s_kmPending = 0; rp_keep_forget(); return 0; }
+    s_pendKind = 2;                                             /* a frame in flight, as those of the present job: whoever comes next waits for it */
+    s_ah.sent = 1; s_ah.ser = s_subSerial.load();
+    s_ahN++;
+    return 1;
+}
+extern "C" void dcvk_warp_ahead_stats(long* n, long* lost) { if (n) *n = s_ahN; if (lost) *lost = s_ahLost; }
 /* 25.11.2026 ночь (DC_STAIRS_BURST_SHOW): кадр удержания на прогоне смены комнаты на лестнице (main.cpp bshow_frame) - кадр
  * между тактами из снимка последнего кадра, камера - с ходом живой орбиты (warp_pc_make, фаза 1) */
 extern "C" const unsigned int* dcvk_render_warp_hold(float alpha) {

@@ -133,6 +133,7 @@ int dc_diag_log(void)
 typedef struct { const char *pat; int budget; } LogKeep;
 static const LogKeep s_keep[] = {
     /* the graphics card, the renderer, the output */
+    { "render: dynamic resolution*", 60 },   /* 22.12.2026: its steps (gpu_vk_raster.cpp dyn_step) */
     { "render: *", 24 }, { "raster: ready*", 2 }, { "raster: bring-up*", 4 }, { "[VKR] shared:*", 6 },
     { "renderer: *", 2 },              /* 25.10.2026: the modern graphics did not start - the reason shown to the player */
     { "present thread: *", 4 },        /* 26.10.2026: frames between ticks on their own thread, or why not (main.cpp) */

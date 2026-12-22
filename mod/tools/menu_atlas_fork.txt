@@ -21,6 +21,9 @@ HINT	The title, menus, pictures and videos are filtered smoothly. Off: pixel by 
 HDR	Screen Crispness
 LBL	Screen Crispness
 HINT	How crisp the smooth screens and videos are: 0% soft, 100% crisp
+HDR	Dynamic Resolution
+LBL	Dynamic Resolution
+HINT	Draws the 3D picture with fewer lines while the video card cannot keep up with the Frame Rate, and at full Render Resolution when it can
 HDR	Upscaling Filter
 LBL	Upscaling Filter
 HINT	How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture

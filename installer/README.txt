@@ -50,8 +50,8 @@ KNOWN ISSUES
 
   Integrated graphics. At the first start the game turns its graphics
   down once: Shadows, Surface Relief, Smooth Outlines and Close-Up
-  Detail off, Ambient Occlusion Low, Anti-Aliasing SMAA, and Render
-  Resolution 720p if it is still slow.
+  Detail off, Ambient Occlusion Low, Anti-Aliasing SMAA, Dynamic
+  Resolution on, and Render Resolution 720p if it is still slow.
   You can change them in Modern Options > Graphics.
 
   Windows 11 Smart App Control. If setup stops at "Recompiling the game
@@ -176,6 +176,9 @@ smooth stretch - crisp edges, fine detail, each pixel on a pixel of the
 screen. Upscaling Filter - FSR 1.0 or Bilinear; FSR Sharpness (80%,
 0% - none) takes the place of Sharpening. On a docked Steam Deck a
 lower Render Resolution with FSR gives more frames for little loss.
+Dynamic Resolution (there too, off unless chosen): while the graphics
+card cannot keep up with the Frame Rate, the 3D picture is drawn with
+fewer lines, and at the full Render Resolution again when it can.
 Close up (there too): Smooth Outlines - slanted lines, letters and
 outlines of the textures and screens become slopes, not steps;
 Close-Up Detail - a fine grain of the material on surfaces near the
@@ -223,7 +226,8 @@ the noise fades in a minute or two. noise.max in data\dc_user.cfg
 Steam Deck: Faster on Steam Deck (there too) lowers the heavy settings
 in one press - Render Resolution 720p, FXAA, Ambient Occlusion Low;
 Shadows, Lamp Haze, Materials, Smooth Outlines, Surface Relief and
-Close-Up Detail off. Each can be turned back by hand.
+Close-Up Detail off; Dynamic Resolution on. Each can be turned back
+by hand.
 Install again into the same folder (an update): the saves, the settings
 and your buttons stay (data\dc_user.cfg); input.ini is this version's,
 the old one kept as input.ini.bak.

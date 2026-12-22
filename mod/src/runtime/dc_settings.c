@@ -2157,6 +2157,22 @@ static const char *const s_tr8[][DC_LANG_COUNT] = {
       "Mise à l'échelle", "Ampliação",
       "アップスケーリング", "画面放大",
       "Ridimensionamento", "تكبير الصورة" },
+    /* 22.12.2026: GRAPHICS > Dynamic Resolution (gpu_vk_raster.cpp dcvk_dyn_frame) */
+    { "Dynamic Resolution", "Динамическое разрешение",
+      "Dynamische Auflösung", "Resolución dinámica",
+      "Résolution dynamique", "Resolução dinâmica",
+      "動的解像度", "动态分辨率",
+      "Risoluzione dinamica", "دقة ديناميكية" },
+    { "Draws the 3D picture with fewer lines while the video card cannot keep up with the Frame Rate, and at full Render Resolution when it can",
+      "Рисует 3D-картинку меньшим числом строк, пока видеокарта не успевает за частотой кадров, и снова в полном разрешении рендера, когда успевает",
+      "Zeichnet das 3D-Bild mit weniger Zeilen, solange die Grafikkarte die Bildrate nicht schafft, und wieder in voller Renderauflösung, sobald sie es schafft",
+      "Dibuja la imagen 3D con menos líneas mientras la tarjeta gráfica no alcanza la velocidad de fotogramas, y de nuevo a la resolución de renderizado completa cuando puede",
+      "Dessine l'image 3D avec moins de lignes tant que la carte graphique ne suit pas la fréquence d'images, puis de nouveau en pleine résolution de rendu",
+      "Desenha a imagem 3D com menos linhas enquanto a placa de vídeo não acompanha a taxa de quadros, e de novo na resolução de renderização completa quando consegue",
+      "ビデオカードがフレームレートに追いつかない間は3D映像の行数を減らして描画し、余裕が戻ると元のレンダリング解像度に戻します",
+      "显卡跟不上帧率时以更少的行数绘制 3D 画面，有余力时恢复完整的渲染分辨率",
+      "Disegna l'immagine 3D con meno righe finché la scheda video non regge la frequenza dei fotogrammi, e di nuovo alla risoluzione di rendering piena quando ce la fa",
+      "يرسم الصورة ثلاثية الأبعاد بعدد أسطر أقل ما دامت بطاقة الرسومات لا تلحق بمعدل الإطارات، ثم يعود إلى دقة التصيير الكاملة عندما تستطيع" },
     { "Upscaling Filter", "Фильтр масштабирования",
       "Skalierungsfilter", "Filtro de escalado",
       "Filtre de mise à l'échelle", "Filtro de ampliação",
@@ -4424,6 +4440,7 @@ static struct { const char *id; float v, lo, hi, d; } s_extra[] = {
     { "gfx.hurt_pad",  1.0f,  0.f, 1.f, 1.0f },    /* in danger the pad beats with her heart (DC_HURT_PAD wins) */
     { "hurt.from",     0.6f, 0.2f, 1.f, 0.6f },    /* her share of HP where the edges begin to darken (no menu row) */
     { "hurt.red",      0.45f, 0.15f, 1.f, 0.45f }, /* and where the red begins */
+    { "gfx.dynres",    0.0f,  0.f, 1.f, 0.0f },    /* 22.12.2026: fewer lines while the graphics card is late: 0 - off, 1 - on (DC_DYNRES wins) */
     { "gfx.upscale",   1.0f,  0.f, 1.f, 1.0f },    /* 09.12.2026: the picture onto a bigger screen: 0 - bilinear, 1 - AMD FSR 1.0 (DC_FSR wins) */
     { "gfx.fsr_sharp", 0.8f,  0.f, 1.f, 0.8f },    /* FSR's own sharpening (RCAS) in place of gfx.sharpen, 0 - none (DC_FSR_SHARP wins) */
     { "gfx.texedge",   1.0f,  0.f, 1.f, 1.0f },    /* 03.12.2026: close up the blend follows the picture's diagonals (DC_TEX_EDGE) */
@@ -4510,6 +4527,7 @@ MINE_ROW(mine_hurtpad, "gfx.hurt_pad")
 extern void dc_pad_test_buzz(void);
 static void mine_hurtpad_buzz_set(float v) { mine_hurtpad_set(v); if (v >= 0.5f) dc_pad_test_buzz(); }
 static const char *s_ch_hurtstyle[] = { "Classic", "Remake", NULL };
+MINE_ROW(mine_dynres, "gfx.dynres")                  /* 22.12.2026: the dynamic resolution */
 MINE_ROW(mine_upscale, "gfx.upscale")                /* 09.12.2026: FSR 1.0 */
 MINE_ROW(mine_fsrsharp, "gfx.fsr_sharp")
 static const char *s_ch_upscale[] = { "Bilinear", "FSR 1.0", NULL };
@@ -4568,6 +4586,10 @@ static const DcOpt s_mine_gfx[] = {
       0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 1, NULL, mine_scrfilter_get, mine_scrfilter_set, 0, NULL },
     { NULL, "Screen Crispness", "How crisp the smooth screens and videos are: 0% soft, 100% crisp",
       0, DC_OPT_FLOAT, DC_APPLY_LIVE, 0, 1, 0.05f, 0.5f, NULL, mine_scrsharp_get, mine_scrsharp_set, 100.0f, NULL },
+    /* 22.12.2026: gpu_vk_raster.cpp dcvk_dyn_frame */
+    { NULL, "Dynamic Resolution",
+      "Draws the 3D picture with fewer lines while the video card cannot keep up with the Frame Rate, and at full Render Resolution when it can",
+      0, DC_OPT_BOOL, DC_APPLY_LIVE, 0, 1, 1, 0, NULL, mine_dynres_get, mine_dynres_set, 0, NULL },
     /* 09.12.2026 (player: a monitor now - "do 1"): gpu_vk_raster.cpp fsr_*, main.cpp dc_raster_copy */
     { NULL, "Upscaling Filter",
       "How the picture is enlarged to the screen: a smooth stretch, or AMD FSR 1.0 - crisp edges and fine detail. Only when the screen is bigger than the picture",
@@ -4689,7 +4711,7 @@ static const struct { float (*get)(void); const char *key; } s_mine_key[] = {
     MK(mine_texsharp), MK(mine_texfar), MK(mine_scrfilter), MK(mine_scrsharp), MK(mine_sharpen), MK(mine_dither),
     MK(mine_lightsoft), MK(mine_aolit), MK(mine_texdump), MK(mine_relief), MK(mine_maps), MK(mine_bloom), MK(mine_grade),
     MK(mine_grain), MK(mine_vignette), MK(mine_lens), MK(mine_lensca), MK(mine_vhs), MK(mine_vhschaos), MK(mine_vhstape),
-    MK(mine_hurt), MK(mine_hurtstyle), MK(mine_hurtpad), MK(mine_upscale), MK(mine_fsrsharp), MK(mine_texedge),
+    MK(mine_hurt), MK(mine_hurtstyle), MK(mine_hurtpad), MK(mine_dynres), MK(mine_upscale), MK(mine_fsrsharp), MK(mine_texedge),
     MK(mine_detail), MK(mine_contact), MK(mine_rim), MK(mine_depthfog), MK(mine_mist), MK(mine_smoke), MK(mine_flashlight), MK(mine_flashbeam), MK(mine_bloodmist),
     MK(mine_hudammo), MK(mine_hudhealth), MK(mine_crit), MK(mine_shake), MK(mine_noise), MK(mine_casings),
     { mine_aniso_get, "gfx.aniso" },
@@ -5529,12 +5551,13 @@ static int fast_off(const char *id) {
     return 1;
 }
 /* 22.12.2026: the costliest of ours, off - here and in the first start check of a weak graphics card (main.cpp gfx_autolow_apply:
- * it lowered only the settings of the original, and integrated graphics kept these three on) */
+ * it lowered only the settings of the original, and integrated graphics kept these three on); and Dynamic Resolution on */
 int dc_cfg_extra_heavy_off(void) {
     static const char *const ours[] = { "gfx.texedge", "gfx.relief", "gfx.detail" };
     int n = 0;
     for (size_t i = 0; i < sizeof ours / sizeof ours[0]; i++)
         if (dc_cfg_extra(ours[i], 0.0f) > 0.0f) { extra_set(ours[i], 0.0f); n++; }
+    if (dc_cfg_extra("gfx.dynres", 0.0f) < 0.5f) { extra_set("gfx.dynres", 1.0f); n++; }
     return n;
 }
 /* 09.12.2026: the room mist and the gun smoke stay as they are - one pass over the pixels and a few hundred particles, light for the Deck */
