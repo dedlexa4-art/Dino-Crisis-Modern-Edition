@@ -49,8 +49,9 @@ INSTALL
 KNOWN ISSUES
 
   Integrated graphics. At the first start the game turns its graphics
-  down once: Shadows off, Ambient Occlusion Low, Anti-Aliasing SMAA,
-  and Render Resolution 720p if it is still slow.
+  down once: Shadows, Surface Relief, Smooth Outlines and Close-Up
+  Detail off, Ambient Occlusion Low, Anti-Aliasing SMAA, and Render
+  Resolution 720p if it is still slow.
   You can change them in Modern Options > Graphics.
 
   Windows 11 Smart App Control. If setup stops at "Recompiling the game

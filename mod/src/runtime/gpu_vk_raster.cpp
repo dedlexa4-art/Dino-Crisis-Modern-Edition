@@ -236,6 +236,7 @@ static VkPipeline      s_shPipe = VK_NULL_HANDLE;
 static int             s_shSize = 1024;
 static int             s_shOk   = 0;          /* ресурсы созданы */
 static int             s_shN    = 0;          /* ламп в этом кадре */
+static int             s_shClr[SH_MAX] = {};  /* 22.12.2026: 1 - the layer has been cleared and nothing has been drawn into it since (sh_layers_record) */
 /* 09.10.2026: рамка заслонивших на слое карты (sh_occ_rects перед dcvk_render) — проходы луны и пирамид только в ней */
 enum { SHR_FULL = 0, SHR_EMPTY = 1, SHR_RECT = 2 };
 static int             s_shrSt[SH_MAX] = {};      /* слой в этом кадре: весь / пустой / рамка */
@@ -787,7 +788,9 @@ static int s_nverts = 0;
  * теней (sh_occ_rects). s_vmap процессору читать нельзя: это память видеокарты, чтение идёт мимо кэша (13 мс на кадр).
  * На вершину 5 чисел: x, y, u (метка точки вида -1000), w, флаги. */
 static std::vector<float> s_occCpu;
-static void occ_note(const float* v, int nv) {
+/* 22.12.2026: and where they lie in the frame's vertex stream - the first vertex of each (sh_runs_make: the shadow maps draw only them) */
+static std::vector<int> s_occTri;
+static void occ_note(const float* v, int nv, int first) {   /* first - the place of v[0] in the stream */
     for (int t = 0; t + 2 < nv; t += 3) {
         const float* tv = v + (size_t)t * 13;
         int hit = 0;
@@ -797,6 +800,7 @@ static void occ_note(const float* v, int nv) {
             hit = (fl & (16 | 8388608)) != 0 && (fl & 2) == 0 && (q[2] < -500.f || q[12] >= 1.5f);
         }
         if (!hit) continue;
+        s_occTri.push_back(first + t);
         for (int k = 0; k < 3; k++) { const float* q = tv + k * 13; s_occCpu.insert(s_occCpu.end(), { q[0], q[1], q[2], q[12], q[11] }); }
     }
 }
@@ -11285,6 +11289,7 @@ static bool raster_sets(void) {
  * (UNDEFINED), образы эффектов снова переводятся из UNDEFINED на ближайшем кадре (их пишет заново каждый кадр, где они
  * нужны). DC_RP_KEEP_LAYOUT=0 - ничего */
 static void rp_keep_forget(void) {
+    memset(s_shClr, 0, sizeof s_shClr);   /* 22.12.2026: the clears of this frame may not have happened - the empty shadow layers anew */
     if (!rp_keep_on()) return;
     s_layCol = s_layDep = s_layMsCol = s_layMsDep = VK_IMAGE_LAYOUT_UNDEFINED;
     s_zUsed = s_aoUsed = s_vUsed = s_aaSrcUsed = s_aaEWUsed = s_ao2Used = 0;
@@ -13990,7 +13995,7 @@ extern "C" void dcvk_frame_reset(void) {
     pt_rfx_reset();                                   /* 24.11.2026: и хвост отражения (pt_renderer.c rfx_add) */
     s_awDrawn = 0;                                    /* 29.10.2026 (разбор 1): слоты актёров в потоке кадра */
     s_hbHave = 0; s_hbDone = 0; s_hbRegDone = 0;      /* 06.12.2026: шкалы здоровья - тела этого кадра */
-    s_occCpu.clear();                                 /* 09.10: заслонившие кадра (рамка на картах теней) */
+    s_occCpu.clear(); s_occTri.clear();               /* 09.10: заслонившие кадра (рамка на картах теней) */
     s_bfTris.clear(); s_bfRoom.clear();               /* 01.12.2026 ночь: кровь игры и пол комнаты кадра (DC_BLOOD_ON_FLOOR) */
     s_draws.clear();
     s_semiLate.clear();
@@ -15329,7 +15334,7 @@ static void dcvk_push_tri_raw(const float* v, int semi_mode, int ztest) {
                 s_awDrawn |= 1u << ((int)(gq - 63.5f) / ACTW_NMAX);                       /* разбор 1: его слот нарисован в этом кадре */
                 if ((s_hbOn & 2) && !s_hbPush && !s_fuse_replaying && ztest)              /* 06.12: шкалы здоровья - тело этого кадра */
                     hb_note(v + (size_t)i * VERT_FLOATS, (int)(gq - 63.5f), s_pairTri[i]); } } }
-    occ_note(v, 3);                                /* 09.10: заслонивший — и в память процессора (рамка на картах теней) */
+    occ_note(v, 3, s_nverts);                      /* 09.10: заслонивший — и в память процессора (рамка на картах теней) */
 
     /* LIFT THE GAME'S DECALS OFF THE FLOOR.
      * The shadow blob and the blood are see-through primitives the game lays
@@ -15681,6 +15686,7 @@ extern "C" char          g_dcvk_primdump_path[260];
  * (F_ACTOR) едет вместе с пивотом, то есть на экране стоит на месте, как и при жёсткой привязке плеча. 2D (w = 1) не трогаем.
  * Отставания нет: кадр B показывает промежуточную позу между двумя уже посчитанными. DC_FRAME_WARP=0 — как было,
  * DC_FRAME_WARP_ALPHA — доля пути (0.5), DC_WARP_DBG=1 — строка на кадр. */
+struct ShRun { uint32_t first, count; };   /* 22.12.2026: vertices of the stream the shadow maps draw (sh_runs_make) */
 struct WarpSnap {
     int valid = 0, used = 1, world = 0, nverts = 0;
     int dropped = 0;                       /* 10.10 (кадры с частотой монитора): кадр A удержан - его снимок не показывать */
@@ -15701,6 +15707,7 @@ struct WarpSnap {
      * (0 - без гладкой луны) и слои пирамид (s_spfMask; 0 - без них) кадра A */
     int nshx = 0, nsh = 0, mpf = 0, spf = 0;
     int nrfx = 0, rfxN[3] = { 0, 0, 0 };   /* 24.11.2026: хвост отражения за хвостом shx (fx_geom_pass) */
+    std::vector<ShRun> shRuns;             /* 22.12.2026: the casters of frame A in its vertices (sh_runs_make) */
 };
 static WarpSnap s_wsnap;
 static unsigned long long scap_ws_frame(void) { return s_wsnap.frame; }   /* 29.11.2026: см. объявление у s_scapStream */
@@ -15968,7 +15975,8 @@ static void sh_occ_rects(int nShx) {
  * заслонившие идут ту же долю пути в виде кадра A (dc_shadow.vert: её кости, доворот и пивот, в прицеле - за камерой; враги и
  * NPC - строки актёров); nullptr - поза такта, как было. Кадр между тактами снимает карту заново (warp_render_impl), рамки
  * заслонивших - кадра A с запасом на путь. vb/rv - вершины кадра и второй буфер, nv - вершин с хвостом shx, wp4 - проекция
- * кадра A, draws/mrefs - его draw (меши из mods - с позы такта, как было). DC_SHADOW_WARP=0 - как было. */
+ * кадра A, draws/mrefs - его draw (меши из mods - с позы такта, как было). DC_SHADOW_WARP=0 - как было.
+ * 22.12.2026: runs in place of nv - the casters among those vertices (sh_runs_make). */
 static int s_shWarpOn = -1;
 static int sh_warp_on(void) {
     if (s_shWarpOn < 0) { const char* e = getenv("DC_SHADOW_WARP"); s_shWarpOn = (e && *e == '0') ? 0 : 1;
@@ -15978,7 +15986,52 @@ static int sh_warp_on(void) {
 }
 static int s_shxLast = 0;                         /* хвост shx (dc_shadow.vert метка u = -1000) последнего кадра A */
 static int s_rfxLast = 0, s_rfxN[3] = { 0, 0, 0 };   /* 24.11.2026: хвост отражения за хвостом shx (вершин; группы fx_geom_pass) */
-static void sh_layers_record(VkBuffer vb, VkBuffer rv, uint32_t nv, const float wp4[4], const float* wpc,
+/* 22.12.2026: THE SHADOW MAPS DRAW THE CASTERS ONLY. Each layer (a cube map's face too, up to 4 to a layer) drew the whole vertex
+ * stream of the frame, the room included, and dc_shadow.vert threw all but the characters away - the same vertices again for every
+ * lamp and face, in each in-between frame as well. occ_note already finds the casters' triangles by the shader's own rule, as they go
+ * into the stream; here their places become runs, and the layers draw those. A short gap between two runs is drawn with them (the
+ * shader throws it away, as before): at most SH_RUNS draws to a face. The rule is applied before the lift of the see-through (it only
+ * brings w down, and they cast nothing) - so no caster can be missed; a place written anew since (the shx tail of an earlier render of
+ * the same stream) is only drawn for nothing.
+ * And an empty layer is cleared once, not in every frame: s_shClr. DC_SHADOW_CASTERS=0 - as before. */
+static int sh_casters_on(void) {
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("DC_SHADOW_CASTERS"); on = (e && *e == '0') ? 0 : 1;
+                  if (!on) std::fprintf(stderr, "raster: shadow maps draw the whole vertex stream, as before (DC_SHADOW_CASTERS=0)%c", 10); }
+    return on;
+}
+#define SH_RUNS 64
+static std::vector<ShRun> s_shRuns;               /* of the last frame A */
+static void sh_runs_make(uint32_t nv) {
+    s_shRuns.clear();
+    if (!sh_casters_on()) { if (nv > 0) s_shRuns.push_back({ 0, nv }); return; }
+    static std::vector<int> tri;
+    tri = s_occTri;
+    if (!std::is_sorted(tri.begin(), tri.end())) std::sort(tri.begin(), tri.end());
+    for (uint32_t gap = 96; ; gap *= 2) {         /* too many runs - longer gaps are drawn */
+        s_shRuns.clear();
+        for (const int f : tri) {
+            const uint32_t a = (uint32_t)f, b = a + 3;
+            if (b > nv) break;
+            if (!s_shRuns.empty()) {
+                ShRun& r = s_shRuns.back();
+                const uint32_t e = r.first + r.count;
+                if (a <= e + gap) { if (b > e) r.count = b - r.first; continue; }
+            }
+            s_shRuns.push_back({ a, 3 });
+        }
+        if (s_shRuns.size() <= SH_RUNS) break;
+    }
+    static int said = 0;
+    if (!said && !s_shRuns.empty()) {
+        said = 1;
+        uint32_t n = 0;
+        for (const ShRun& r : s_shRuns) n += r.count;
+        std::fprintf(stderr, "raster: shadow maps draw the casters only - %u of the frame's %u vertices, %u runs; an empty layer is cleared once "
+                             "(DC_SHADOW_CASTERS=0 - as before)%c", n, nv, (unsigned)s_shRuns.size(), 10);
+    }
+}
+static void sh_layers_record(VkBuffer vb, VkBuffer rv, const std::vector<ShRun>& runs, const float wp4[4], const float* wpc,
                              const std::vector<Draw>& draws, const std::vector<MeshRef>* mrefs, int nL) {
     const VkViewport svp{ 0.f, 0.f, (float)s_shSize, (float)s_shSize, 0.f, 1.f };
     const VkRect2D ssc{ { 0, 0 }, { (uint32_t)s_shSize, (uint32_t)s_shSize } };
@@ -15999,10 +16052,19 @@ static void sh_layers_record(VkBuffer vb, VkBuffer rv, uint32_t nv, const float 
             }
     const int moonL = (s_cubeOn && s_shUboMap && s_shUboMap[115] > -0.5f) ? (int)(s_shUboMap[115] + 0.5f) : -1;
     const uint32_t hs = (uint32_t)(s_shSize / 2);
+    int casters = runs.empty() ? 0 : 1;                            /* 22.12.2026: anything to draw at all */
+    if (!casters && s_shMeshPipe != VK_NULL_HANDLE)
+        for (const Draw& dm : draws) if (dm.mesh >= 0 && dm.mocc) { casters = 1; break; }
     /* ⛔ 18.09 вечер: слои проходим ВСЕ, даже пустые. Слой, который в этом
      * кадре не рисовали, держит мусор видеопамяти, а шейдер читает его,
-     * как только ламп стало больше — по кадру расползались чёрные блоки. */
+     * как только ламп стало больше — по кадру расползались чёрные блоки.
+     * 22.12.2026: an empty layer is cleared once; it stays empty until something is drawn into it (s_shClr). */
     for (int li = 0; li < SH_MAX; li++) {
+        int used = li < nL && casters;
+        if (used && s_cubeOn && li != moonL)
+            used = hs > 0 && (tq[li * 4] >= 0 || tq[li * 4 + 1] >= 0 || tq[li * 4 + 2] >= 0 || tq[li * 4 + 3] >= 0);
+        if (!used && s_shClr[li] && sh_casters_on()) continue;
+        s_shClr[li] = !used;
         /* номер лампы едет в свободном поле wd.w — из него вершинная ступень берёт матрицу этой лампы; wp нужен ей для
          * восстановления видовой точки */
         wb[11] = (float)li;
@@ -16026,11 +16088,11 @@ static void sh_layers_record(VkBuffer vb, VkBuffer rv, uint32_t nv, const float 
                 vkCmdSetScissor(s_cmd, 0, 1, &qs);
                 wb[11] = (float)(8 + fi);
                 vkCmdPushConstants(s_cmd, s_plLay, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 64, 64, wb);
-                if (nv > 0) {
+                if (!runs.empty()) {
                     vkCmdBindPipeline(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_shPipe);
                     vkCmdBindVertexBuffers(s_cmd, 0, 2, vbs, vofs);
                     vkCmdBindDescriptorSets(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_plLay, 0, 1, &s_dset, 0, nullptr);
-                    vkCmdDraw(s_cmd, nv, 1, 0, 0);
+                    for (const ShRun& r : runs) vkCmdDraw(s_cmd, r.count, 1, r.first, 0);
                 }
                 if (s_shMeshPipe != VK_NULL_HANDLE)
                     for (const Draw& dm : draws)
@@ -16042,10 +16104,10 @@ static void sh_layers_record(VkBuffer vb, VkBuffer rv, uint32_t nv, const float 
             vkCmdEndRenderPass(s_cmd);
             continue;
         }
-        if (li < nL && nv > 0) {
+        if (li < nL && !runs.empty()) {
             vkCmdBindVertexBuffers(s_cmd, 0, 2, vbs, vofs);
             vkCmdBindDescriptorSets(s_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_plLay, 0, 1, &s_dset, 0, nullptr);
-            vkCmdDraw(s_cmd, nv, 1, 0, 0);
+            for (const ShRun& r : runs) vkCmdDraw(s_cmd, r.count, 1, r.first, 0);
         }
         if (li < nL && s_shMeshPipe != VK_NULL_HANDLE)             /* 06.10.2026: меш-персонаж из mods тоже отбрасывает тень */
             for (const Draw& dm : draws)
@@ -17253,6 +17315,7 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
     s_frame_alpha_used = (warpA || pairA || s_scapAA > 0.f) ? s_frame_alpha : 0.f;
     s_frame_alpha = 0.f;
     s_shxLast = 0;
+    s_shRuns.clear();
     if (s_shOk && s_shN > 0) {
         /* 25.09 ночь (игрок: «за кадром полигоны персонажей режутся и с ними режется их тень»): полигоны персонажей, которые
          * игра не рисует (за краем кадра, спиной к камере), дописываются за вершинами кадра — ни один draw их не касается,
@@ -17266,11 +17329,12 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
             nShx = pt_shx_take(shxCpu.data(), cap, VERT_FLOATS);
             if (nShx > 0) {
                 memcpy(s_vmap + (size_t)s_nverts * VERT_FLOATS, shxCpu.data(), (size_t)nShx * VERT_FLOATS * sizeof(float));
-                occ_note(shxCpu.data(), nShx);
+                occ_note(shxCpu.data(), nShx, s_nverts);
             }
         }
         s_shxLast = nShx;
-        sh_layers_record(s_vbuf, s_rvBuf, (uint32_t)(s_nverts + nShx), s_shWp, (warpA && sh_warp_on()) ? wpcA : nullptr, s_draws, nullptr,
+        sh_runs_make((uint32_t)(s_nverts + nShx));          /* 22.12.2026: the casters of this frame and of its shx tail */
+        sh_layers_record(s_vbuf, s_rvBuf, s_shRuns, s_shWp, (warpA && sh_warp_on()) ? wpcA : nullptr, s_draws, nullptr,
                          s_shN);
         if (warpA && sh_warp_on()) wpcA[7] = 2.f;          /* 04.11.2026 (слот 19): dc_raster.vert - карта на ту же долю пути */
         pp_ts(8);             /* 09.10 (2): после карт ламп (DC_VK_STAGES) */
@@ -18305,6 +18369,8 @@ extern "C" const unsigned int* dcvk_render(int dispX, int dispY,
         s_wsnap.nrfx = s_rfxLast;                        /* 24.11.2026: хвост отражения (fx_geom_pass кадра B) */
         s_wsnap.rfxN[0] = s_rfxN[0]; s_wsnap.rfxN[1] = s_rfxN[1]; s_wsnap.rfxN[2] = s_rfxN[2];
         s_wsnap.nsh = (s_shOk && s_shUboMap && s_shUboMap[96] > 0.5f) ? s_shN : 0;
+        s_wsnap.shRuns = s_shRuns;                       /* 22.12.2026: the casters for the shadow maps of the in-between frames */
+        if (!sh_casters_on()) s_wsnap.shRuns.assign(1, ShRun{ 0, (uint32_t)(s_wsnap.nverts + s_wsnap.nshx) });
         s_wsnap.mpf = mpfFrame ? 1 + (int)(s_shUboMap[115] + 0.5f) : 0;
         s_wsnap.spf = spfFrame ? s_spfMask : 0;
         s_wsnap.dispX = dispX; s_wsnap.dispY = dispY; s_wsnap.dispW = dispW; s_wsnap.dispH = dispH; s_wsnap.w = w; s_wsnap.h = h;
@@ -21238,7 +21304,7 @@ static const unsigned int* warp_render_impl(float alpha_in, int extra, const War
      * в рамках кадра A с запасом на путь (sh_rects_between); растру wt.w = 2 (dc_raster.vert: точка тени - сдвинутая, как у всех).
      * Пары кусков (двери) - карта кадра A, как было. DC_SHADOW_WARP=0 - как было. */
     if (s_shOk && s_wsnap.nsh > 0 && s_shUboMap && s_shUboMap[96] > 0.5f && !pairB && sh_warp_on()) {
-        sh_layers_record(wvb, wrv, (uint32_t)(s_wsnap.nverts + s_wsnap.nshx), wpc + 12, wpc, s_wsnap.draws, &s_wsnap.mrefs, s_wsnap.nsh);
+        sh_layers_record(wvb, wrv, s_wsnap.shRuns, wpc + 12, wpc, s_wsnap.draws, &s_wsnap.mrefs, s_wsnap.nsh);
         memcpy(s_shrSt, s_shrStB, sizeof s_shrSt); memcpy(s_shrRc, s_shrRcB, sizeof s_shrRc);
         if (s_wsnap.mpf > 0 && s_wsnap.mpf - 1 < s_wsnap.nsh) mpf_run(s_wsnap.mpf - 1);
         if (s_wsnap.spf)

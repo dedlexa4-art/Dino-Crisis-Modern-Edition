@@ -5528,14 +5528,21 @@ static int fast_off(const char *id) {
     o->set(off);
     return 1;
 }
+/* 22.12.2026: the costliest of ours, off - here and in the first start check of a weak graphics card (main.cpp gfx_autolow_apply:
+ * it lowered only the settings of the original, and integrated graphics kept these three on) */
+int dc_cfg_extra_heavy_off(void) {
+    static const char *const ours[] = { "gfx.texedge", "gfx.relief", "gfx.detail" };
+    int n = 0;
+    for (size_t i = 0; i < sizeof ours / sizeof ours[0]; i++)
+        if (dc_cfg_extra(ours[i], 0.0f) > 0.0f) { extra_set(ours[i], 0.0f); n++; }
+    return n;
+}
 /* 09.12.2026: the room mist and the gun smoke stay as they are - one pass over the pixels and a few hundred particles, light for the Deck */
 static void mine_fast(float v) {
     (void)v;
     int n = fast_choice("scr.render", "720p", 1) + fast_choice("gfx.aa", "FXAA", 0) + fast_choice("gfx.ao", "Low", 1);
     n += fast_off("gfx.shadows") + fast_off("gfx.haze") + fast_off("gfx.materials");
-    static const char *const ours[] = { "gfx.texedge", "gfx.relief", "gfx.detail" };
-    for (size_t i = 0; i < sizeof ours / sizeof ours[0]; i++)
-        if (dc_cfg_extra(ours[i], 0.0f) > 0.0f) { extra_set(ours[i], 0.0f); n++; }
+    n += dc_cfg_extra_heavy_off();
     fprintf(stderr, "dc_settings: Faster on Steam Deck, changed %d\n", n);
     note_en(n ? "Lighter settings for Steam Deck are on" : "These settings are already light");
 }

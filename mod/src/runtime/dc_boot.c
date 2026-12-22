@@ -144,6 +144,7 @@ static const LogKeep s_keep[] = {
     /* 31.10.2026 (v1.07): which speed paths are on - the 1x raster thread, AMD render passes, the shadow block, frames without a flash, the animation cap */
     { "sw1x: the 1x software raster runs*", 1 }, { "sw1x: off*", 1 },
     { "raster: render passes keep image layouts*", 1 }, { "raster: shadow and light data block*", 1 },
+    { "raster: shadow maps draw*", 1 },   /* 22.12.2026: the casters only (gpu_vk_raster.cpp sh_runs_make) */
     { "raster: pipelines without the flash relief*", 2 }, { "raster: frames without a flash*", 1 },
     { "anim cap: *", 2 },
     { "graphics: *", 4 },              /* 24.10.2026: the first start check - lowered for a weak graphics card or not (main.cpp) */
